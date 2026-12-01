@@ -1,0 +1,1161 @@
+﻿# conversation_state.py - Structured, disease-agnostic consultation state.
+#
+# Design:
+#  * One Complaint record per problem (fever, headache, ...) with its own duration/severity/location.
+#    Multiple complaints live side by side; adding one never wipes another.
+#  * Existing conditions, medicines and allergies are stored separately from complaints, so
+#    "I have diabetes too" or "I have a kidney problem" never hijacks the topic.
+#  * Slots are filled by TYPED parsers: an answer only fills the slot it is valid for
+#    (102F can only be a temperature; 7/10 can only be severity). If an answer cannot be
+#    parsed, the question is repeated once politely, then skipped - never guessed.
+#  * Which questions are asked comes from the registry (DiseaseCategory.intake_slots).
+#    A new disease document needs no code here.
+
+from __future__ import annotations
+
+import re
+import time
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from threading import Lock
+
+from backend.chat.disease_registry import DISEASE_CATEGORIES, detect_categories
+from backend.chat.nutrition import get_patient_restrictions, patient_safety_notes
+
+MAX_STATES = 500
+STATE_TTL_SECONDS = 24 * 3600
+MAX_COMPLAINT_QUESTIONS = 7
+MAX_ATTEMPTS = 2
+MAX_COMPLAINTS = 4
+
+
+# ==========================================================
+# TEXT NORMALISATION (spelling / Telugu-influenced English)
+# ==========================================================
+
+_PHRASE_FIXES: dict[str, str] = {
+    "yestraday": "yesterday", "yestrday": "yesterday", "yestarday": "yesterday",
+    "yesterdy": "yesterday", "ystrday": "yesterday", "yesterday's": "yesterday",
+    "todai": "today", "tody": "today", "mornng": "morning", "mrng": "morning", "nite": "night",
+    "dys": "days", "hrs": "hours", "wk": "week", "wks": "weeks",
+    "temprature": "temperature", "tempature": "temperature", "temparature": "temperature",
+    "fevr": "fever", "fiver": "fever", "faver": "fever", "feaver": "fever",
+    "hedache": "headache", "headche": "headache", "headach": "headache",
+    "weekness": "weakness", "weaknes": "weakness",
+    "bdy pain": "body pain", "bodypain": "body pain", "body ache": "body pain",
+    "bodyache": "body pain", "body pains": "body pain",
+    "diabets": "diabetes", "diabetis": "diabetes", "diabeties": "diabetes",
+    "allegries": "allergies", "itchng": "itching", "acitidy": "acidity", "gastrik": "gastric",
+    "vomting": "vomiting", "vomitings": "vomiting", "loose motions": "diarrhea",
+    "giddiness": "dizziness", "head reeling": "dizziness",
+    "stomak": "stomach", "stomac": "stomach", "stomuck": "stomach",
+    "kideny": "kidney", "kidny": "kidney", "kidnee": "kidney",
+    "backside": "back of head", "back side": "back of head",
+    "front side": "forehead", "one side only": "one side",
+    "full cold": "severe cold", "full fever": "high fever", "full cough": "severe cough",
+    "too much pain": "severe pain", "very much pain": "severe pain", "full pain": "severe pain",
+    "little pain": "mild pain", "little bit": "mild", "koncham": "mild", "chala": "severe",
+    "from yesterday": "since yesterday", "from morning": "since this morning",
+    "from night": "since last night", "since morning": "since this morning",
+    "stomach burning": "heartburn", "chest burning": "heartburn",
+    "throat pain": "sore throat", "eyes burning": "burning eyes",
+    "eye paining": "eye pain", "head paining": "headache", "stomach paining": "stomach pain",
+}
+_PHRASE_RE = [
+    (re.compile(rf"(?<![a-z]){re.escape(k)}(?![a-z])"), v)
+    for k, v in sorted(_PHRASE_FIXES.items(), key=lambda kv: -len(kv[0]))
+]
+
+
+def normalize_patient_text(text: str) -> str:
+    s = " " + text.lower().replace("’", "'").strip() + " "
+    for pattern, repl in _PHRASE_RE:
+        s = pattern.sub(repl, s)
+    return " ".join(s.split())
+
+
+_NEG_WORDS = {"no", "not", "never", "without", "dont", "don't", "nope", "nahi", "ledu", "ledhu"}
+_BREAKERS = {"but", "and", "however", "although", "though", "yet", "also", "or"}
+
+
+def _negated_before(text: str, start: int) -> bool:
+    words = re.findall(r"[a-z']+|[,.;:!?]", text[:start])
+    window: list[str] = []
+    for w in reversed(words):
+        if w in {",", ".", ";", ":", "!", "?"} or w in _BREAKERS:
+            break
+        window.append(w)
+        if len(window) == 3:
+            break
+    return any(w in _NEG_WORDS for w in window)
+
+
+_NEG_MASK = re.compile(r"\b(?:no|not|without|never|nope)\s+(?:any\s+|a\s+|much\s+)?[a-z']+(?:\s+(?!and\b|but\b|or\b)[a-z']+)?")
+
+
+def _mask_negated(norm: str) -> str:
+    """Remove 'no fever', 'not anymore', 'without cough' ... so negated words are not picked up as symptoms."""
+    return _NEG_MASK.sub(" ", norm)
+
+
+# ==========================================================
+# EMOTION, UNWELL, CONDITIONS, MEDICINES, ALLERGIES
+# ==========================================================
+
+_EMOTION_CUES: dict[str, tuple[str, ...]] = {
+    "fear": ("scared", "afraid", "worried", "worry", "anxious", "panic", "panicking", "nervous",
+             "frightened", "tensed", "tension", "scary", "fear", "afraid of"),
+    "pain": ("severe pain", "unbearable", "hurts so much", "hurting a lot", "in pain", "so much pain",
+             "crying in pain", "pain is killing"),
+    "alone": ("nobody is helping", "no one is helping", "nobody helps", "no one helps", "nobody cares",
+              "no one cares", "i am alone", "im alone", "nobody is there", "alone", "lonely"),
+    "sad": ("sad", "crying", "feeling low", "hopeless", "helpless", "tired of this", "stressed",
+            "cannot sleep", "can't sleep", "depressed", "down"),
+}
+
+
+def detect_emotional_tone(norm_text: str) -> str | None:
+    t = f" {norm_text} "
+    for cue, phrases in _EMOTION_CUES.items():
+        for p in phrases:
+            if re.search(rf"(?<![a-z]){re.escape(p)}(?![a-z])", t):
+                return cue
+    return None
+
+
+GENERAL_UNWELL_PHRASES: tuple[str, ...] = (
+    "not feeling well", "not feeling good", "feeling unwell", "feeling sick", "feel sick",
+    "not well", "feeling bad", "something is wrong", "i am sick", "im sick", "body not well",
+    "not keeping well", "unwell", "not okay", "not ok",
+)
+
+
+def has_generic_symptom(text: str) -> bool:
+    t = normalize_patient_text(text)
+    return any(rx.search(t) for rx in _SYMPTOM_RE.values())
+
+
+def is_general_unwell_message(text: str) -> bool:
+    t = normalize_patient_text(text)
+    return any(p in t for p in GENERAL_UNWELL_PHRASES)
+
+
+_CONDITION_PATTERNS: list[tuple[str, str]] = [
+    (r"\bkidney\b|\brenal\b|\bdialysis\b", "Kidney problem"),
+    (r"\bheart\b|\bcardiac\b", "Heart condition"),
+    (r"\bliver\b", "Liver condition"),
+    (r"\bthyroid\b", "Thyroid condition"),
+    (r"\basthma\b", "Asthma"),
+    (r"\bblood pressure\b|\bhypertension\b|\bbp\b", "Blood pressure problem"),
+    (r"\bpregnan(?:t|cy)\b", "Pregnancy"),
+    (r"\ban(?:a)?emi(?:a|c)\b", "Anaemia"),
+]
+
+_DIAG_PHRASE = re.compile(
+    r"\b(?:i have|i am|i'm|im|i got|known|diagnosed|suffering from|history of|also have|have had|since \d+ years?)\b"
+)
+_QUESTION_START = re.compile(r"^(?:do i have|am i|could i have|might i have|what is|what are|can diabetes)\b")
+
+
+def _diabetes_condition(norm: str) -> str | None:
+    if re.search(r"\bpre[- ]?diabet\w*\b", norm):
+        return "Pre-diabetes"
+    m = re.search(r"\bdiabet(?:es|ic)\b", norm)
+    if not m or _QUESTION_START.search(norm.strip()):
+        return None
+    if _negated_before(norm, m.start()):
+        return None
+    t1 = re.search(r"\btype[\s-]?(?:1|i|one)\b", norm)
+    t2 = re.search(r"\btype[\s-]?(?:2|ii|two)\b", norm)
+    if t2:
+        return "Type 2 diabetes"
+    if t1:
+        return "Type 1 diabetes"
+    if "diabetic" in norm or _DIAG_PHRASE.search(norm) or "too" in norm.split() or "also" in norm.split():
+        return "Diabetes"
+    return None
+
+
+def extract_chronic_conditions(norm_text: str) -> list[str]:
+    found: list[str] = []
+    for pattern, label in _CONDITION_PATTERNS:
+        m = re.search(pattern, norm_text)
+        if m and not _negated_before(norm_text, m.start()) and label not in found:
+            found.append(label)
+    d = _diabetes_condition(norm_text)
+    if d:
+        found.append(d)
+    return found
+
+
+_MEDICINES = (
+    "metformin", "insulin", "glimepiride", "glipizide", "amlodipine", "telmisartan", "losartan",
+    "atenolol", "paracetamol", "dolo", "crocin", "ibuprofen", "aspirin", "thyronorm", "thyroxine",
+    "atorvastatin", "steroids", "steroid", "antibiotics", "antibiotic", "cetirizine",
+)
+_MED_TAKE = re.compile(
+    r"\b(?:take|taking|takes|took|taken|on|using|use|had|have been taking)\s+(?:a\s+|the\s+|some\s+)?("
+    + "|".join(_MEDICINES) + r")\b"
+)
+_MED_TABLET = re.compile(r"\b(" + "|".join(_MEDICINES) + r")\s+(?:tablets?|daily|every day|regularly)\b")
+
+
+def extract_medicines(norm: str) -> list[str]:
+    found: list[str] = []
+    for pat in (_MED_TAKE, _MED_TABLET):
+        for m in pat.finditer(norm):
+            name = m.group(1).title()
+            if name not in found:
+                found.append(name)
+    return found
+
+
+_ALLERGY = re.compile(r"\ballerg(?:ic|y)\s+(?:to|with)\s+([a-z]+(?:\s+[a-z]+){0,2}?)(?=\s+(?:and|but|so|because)\b|[.,;!?]|$)")
+
+
+def extract_allergies(norm: str) -> list[str]:
+    out = []
+    for m in _ALLERGY.finditer(norm):
+        item = m.group(1).strip()
+        if item and item not in out:
+            out.append(item)
+    return out
+
+
+# ==========================================================
+# SYMPTOMS WITHOUT A DOCUMENT CATEGORY (tracked generically)
+# ==========================================================
+
+_SYMPTOM_LEXICON: dict[str, str] = {
+    "nausea": r"nausea|nauseous",
+    "vomiting": r"vomit(?:ing|s)?",
+    "dizziness": r"dizz(?:y|iness)",
+    "weakness": r"weak(?:ness)?|fatigue|tiredness|exhausted|tired(?! of)",
+    "body pain": r"body pain|joint pain|muscle pain",
+    "diarrhea": r"diarrh?o?ea",
+    "constipation": r"constipation",
+    "loss of appetite": r"loss of appetite|no appetite|not hungry",
+    "swelling": r"swelling|swollen",
+    "burning urination": r"burning (?:while|during) (?:urinat\w+|peeing)|burning urination|painful urination",
+    "frequent urination": r"frequent urination|urinating frequently|urinate frequently",
+    "back pain": r"back pain",
+    "ear pain": r"ear pain|earache",
+    "toothache": r"toothache|tooth pain",
+}
+_SYMPTOM_RE = {k: re.compile(rf"(?<![a-z])(?:{v})(?![a-z])") for k, v in _SYMPTOM_LEXICON.items()}
+
+
+# ==========================================================
+# TYPED PARSERS - each returns a value only if the text really is that kind of answer
+# ==========================================================
+
+_YES = {"yes", "yeah", "yep", "yup", "ya", "haan", "avunu", "correct", "right", "sure", "ok yes", "yes i do", "i do"}
+_NO = {"no", "nope", "nah", "nahi", "ledu", "ledhu", "none", "nothing", "nothing else", "not really",
+       "no other", "no thanks", "i dont", "i don't", "no i dont", "no i don't"}
+
+
+def _parse_yes_no(norm: str) -> bool | None:
+    t = norm.strip(" .!?,")
+    if t in _YES or t.startswith(("yes ", "yeah ", "yep ")):
+        return True
+    if t in _NO or t.startswith(("no ", "nope ", "nah ", "no,")):
+        return False
+    return None
+
+
+_DUR_WORDS = r"(?:\d+|one|two|three|four|five|six|seven|a|an|couple of|few)"
+_DURATION_PATTERNS = [
+    re.compile(r"\bsince\s+(?:yesterday(?:\s+\w+)?|this morning|last night|last week|today|\d+\s*(?:days?|hours?|weeks?|months?|years?)(?:\s+ago)?|\w+day)\b"),
+    re.compile(rf"\b({_DUR_WORDS}\s*(?:to\s*\d+\s*)?(?:hours?|days?|weeks?|months?|years?))(?:\s+ago)?\b"),
+    re.compile(r"\b(day before yesterday|yesterday(?:\s+(?:morning|afternoon|evening|night))?|this morning|last night|tonight|this evening|today)\b"),
+]
+
+
+def _parse_duration(norm: str) -> str | None:
+    for pat in _DURATION_PATTERNS:
+        m = pat.search(norm)
+        if m:
+            return m.group(0).strip()
+    return None
+
+
+_SEVERITY_SCALE = re.compile(r"\b(10|[0-9])\s*(?:out of|/)\s*10\b")
+_SEVERITY_WORDS = re.compile(r"\b(mild|moderate|medium|severe|unbearable|very bad|slight|slightly|bearable)\b")
+
+
+def _parse_severity(norm: str) -> str | None:
+    m = _SEVERITY_SCALE.search(norm)
+    if m:
+        score = int(m.group(1))
+        band = "severe" if score >= 7 else ("moderate" if score >= 4 else "mild")
+        return f"{band} ({score}/10)"
+    # Check for standalone number (likely out of 10 if 1-10)
+    standalone_num = re.search(r"^\s*([1-9]|10)\s*$", norm.strip())
+    if standalone_num:
+        score = int(standalone_num.group(1))
+        band = "severe" if score >= 7 else ("moderate" if score >= 4 else "mild")
+        return f"{band} ({score}/10)"
+    m = _SEVERITY_WORDS.search(norm)
+    if m:
+        w = m.group(1)
+        return {"medium": "moderate", "slight": "mild", "slightly": "mild", "bearable": "mild",
+                "very bad": "severe", "unbearable": "severe"}.get(w, w)
+    return None
+
+
+_LOCATION_TERMS = re.compile(
+    r"\b(forehead|temples?|back of (?:my |the )?head|top of (?:my |the )?head|left side|right side|one side|"
+    r"both sides|whole head|all over|behind (?:my )?eyes|front|"
+    r"upper (?:stomach|abdomen)|lower (?:stomach|abdomen)|stomach|abdomen|chest|throat|"
+    r"arms?|hands?|legs?|face|neck|back|foot|feet|fingers?|scalp|palms?|body)\b"
+)
+_STRONG_HEAD_LOCATION = re.compile(
+    r"\b(forehead|temples?|back of (?:my |the )?head|top of (?:my |the )?head|behind (?:my )?eyes|whole head)\b"
+)
+
+
+def _parse_location(norm: str, pending: bool) -> str | None:
+    if _parse_temperature(norm, True) or _SEVERITY_SCALE.search(norm):
+        return None  # 102F or 7/10 can never be a location
+    m = _LOCATION_TERMS.search(norm)
+    if m:
+        return m.group(1)
+    if pending and _parse_yes_no(norm) is None and re.search(r"[a-z]{3}", norm) and len(norm.split()) <= 5:
+        if not _parse_duration(norm):
+            return norm.strip(" .!?")
+    return None
+
+
+_GLUCOSE_CTX = re.compile(r"\b(?:sugar|glucose|mg\s*/?\s*dl|mmol|hba1c)\b")
+_TEMP_UNIT = re.compile(r"\b(\d{2,3}(?:\.\d)?)\s*(?:°|º|degrees?|deg)?\s*([fc])\b")
+_TEMP_DEG = re.compile(r"\b(\d{2,3}(?:\.\d)?)\s*(?:°|º|degrees?)\b")
+_TEMP_BARE = re.compile(r"\b(\d{2,3}(?:\.\d)?)\b")
+
+
+def _parse_temperature(norm: str, allow_bare: bool) -> str | None:
+    if _GLUCOSE_CTX.search(norm):
+        return None
+    for pat, has_unit in ((_TEMP_UNIT, True), (_TEMP_DEG, False)):
+        m = pat.search(norm)
+        if m:
+            v = float(m.group(1))
+            unit = m.group(2).upper() if has_unit else ("F" if v >= 90 else "C")
+            if (unit == "F" and 94 <= v <= 109) or (unit == "C" and 34 <= v <= 43):
+                return f"{m.group(1)}°{unit}"
+    if allow_bare:
+        for m in _TEMP_BARE.finditer(norm):
+            v = float(m.group(1))
+            if 94 <= v <= 109:
+                return f"{m.group(1)}°F"
+            if 34 <= v <= 43:
+                return f"{m.group(1)}°C"
+    return None
+
+
+_GLUCOSE_UNIT = re.compile(r"\b(\d{2,3}(?:\.\d)?)\s*(mg\s*/?\s*dl|mmol\s*/?\s*l)\b")
+_GLUCOSE_BARE = re.compile(r"\b(\d{2,3}(?:\.\d)?)\b")
+
+
+def _parse_glucose(norm: str, allow_bare: bool) -> str | None:
+    m = _GLUCOSE_UNIT.search(norm)
+    if m:
+        unit = "mg/dL" if m.group(2).startswith("mg") else "mmol/L"
+        return f"{m.group(1)} {unit}"
+    if allow_bare:
+        for b in _GLUCOSE_BARE.finditer(norm):
+            v = float(b.group(1))
+            if 40 <= v <= 700:
+                return f"{b.group(1)} (unit not stated)"
+    return None
+
+
+def _parse_meal_relation(norm: str) -> str | None:
+    if re.search(r"empty stomach|before (?:eating|food|meals?)|skipp\w+ meals?|hungry", norm):
+        return "worse on an empty stomach"
+    if re.search(r"after (?:eating|food|meals?|lunch|dinner|breakfast)|spicy|oily", norm):
+        return "worse after eating"
+    if re.search(r"\bboth\b|any ?time|always|all the time", norm):
+        return "at any time"
+    return None
+
+
+_RESOLVED = re.compile(r"\b(?:not now|not anymore|no longer|gone now|better now|its gone|it is gone)\b")
+
+
+# ==========================================================
+# STATE
+# ==========================================================
+
+@dataclass
+class Complaint:
+    key: str
+    kind: str = "topic"
+    data: dict[str, str] = field(default_factory=dict)
+    skipped: set[str] = field(default_factory=set)
+    resolved: bool = False
+
+    @property
+    def label(self) -> str:
+        cat = DISEASE_CATEGORIES.get(self.key)
+        return cat.symptom_label if cat else self.key
+
+
+@dataclass
+class PatientConsultationState:
+    conversation_id: str
+    active_topic: str | None = None
+    age: str | None = None
+    gender: str | None = None
+    complaints: "OrderedDict[str, Complaint]" = field(default_factory=OrderedDict)
+    conditions: list[str] = field(default_factory=list)
+    medicines: list[str] = field(default_factory=list)
+    allergies: list[str] = field(default_factory=list)
+    other_notes: list[str] = field(default_factory=list)
+    temperature: str | None = None
+    glucose: str | None = None
+    uploaded_skin_photo: str | None = None
+    uploaded_medical_records: list[dict] = field(default_factory=list)
+
+    pending_slot: str | None = None
+    pending_target: str | None = None
+    pending_question: str = ""
+    attempts: dict[str, int] = field(default_factory=dict)
+    warning_checked: bool = False
+    warning_flag: bool = False
+    urgent_delivered: bool = False
+    conditions_checked: bool = False
+    complaint_questions: int = 0
+    guidance_given: bool = False
+    food_offered: bool = False
+    food_given: bool = False
+    renal_restrictions_status: str = 'not_asked'
+    renal_restrictions_detail: str = ''
+    ambiguous_clarification: str | None = None
+
+    emotional_cue: str | None = None
+    new_facts: list[tuple[str, str]] = field(default_factory=list)
+    previous_answers: list[str] = field(default_factory=list)
+    asked_questions: list[str] = field(default_factory=list)
+    last_lead: str = ""
+    turn_count: int = 0
+    last_touched: float = field(default_factory=time.time)
+
+    @property
+    def last_pending_slot(self) -> str | None:
+        return self.pending_slot
+
+    @property
+    def diagnosed_conditions(self) -> str:
+        return ", ".join(self.conditions) if self.conditions else "None reported"
+
+    @property
+    def current_symptoms(self) -> list[str]:
+        return [c.key for c in self.complaints.values() if not c.resolved]
+
+    def reset(self) -> None:
+        fresh = PatientConsultationState(conversation_id=self.conversation_id)
+        self.__dict__.update(fresh.__dict__)
+
+
+_STATES: "OrderedDict[str, PatientConsultationState]" = OrderedDict()
+_STATE_LOCK = Lock()
+
+
+def get_or_create_state(conversation_id: str) -> PatientConsultationState:
+    cid = conversation_id or "default"
+    now = time.time()
+    with _STATE_LOCK:
+        for old in [k for k, s in _STATES.items() if now - s.last_touched > STATE_TTL_SECONDS]:
+            del _STATES[old]
+        state = _STATES.get(cid)
+        if state is None:
+            state = PatientConsultationState(conversation_id=cid)
+            _STATES[cid] = state
+            while len(_STATES) > MAX_STATES:
+                _STATES.popitem(last=False)
+        else:
+            _STATES.move_to_end(cid)
+        state.last_touched = now
+        return state
+
+
+def reset_state(conversation_id: str) -> None:
+    cid = conversation_id or "default"
+    with _STATE_LOCK:
+        if cid in _STATES:
+            _STATES[cid].reset()
+
+
+def _add_unique(items: list[str], value: str) -> bool:
+    if value and value.lower() not in (i.lower() for i in items):
+        items.append(value)
+        return True
+    return False
+
+
+def sync_profile_to_state(state: PatientConsultationState, history: list[dict]) -> None:
+    for message in history:
+        if message.get("role") != "system":
+            continue
+        for line in str(message.get("content", "")).splitlines():
+            if ":" not in line:
+                continue
+            key, val = line.split(":", 1)
+            k, v = key.strip().lower(), val.strip()
+            if not v or v.lower() in {"none", "none reported", "n/a"}:
+                continue
+            if k == "age":
+                state.age = v
+            elif k == "gender":
+                state.gender = v
+            elif k.startswith("allergies"):
+                for item in re.split(r"[,;]", v):
+                    _add_unique(state.allergies, item.strip().lower())
+            elif k.startswith("ongoing health"):
+                for item in re.split(r"[,;]", v):
+                    _add_unique(state.conditions, item.strip())
+
+
+def _is_correction(norm: str) -> bool:
+    return any(p in norm for p in ("actually", "sorry i meant", "i meant", "correction", "instead", "change that", "it is now", "not anymore"))
+
+
+_EXPLICIT_NEW = ("also", " too", "another", "as well", "i have", "i am having", "i've got", "ive got",
+                 "along with", "and i", "now i")
+
+
+# ==========================================================
+# STATE UPDATE
+# ==========================================================
+
+def _snapshot(state: PatientConsultationState) -> str:
+    return repr((
+        [(c.key, sorted(c.data.items()), c.resolved) for c in state.complaints.values()],
+        state.conditions, state.medicines, state.allergies, state.temperature, state.glucose,
+        state.warning_checked, state.conditions_checked, state.other_notes,
+    ))
+
+
+def _add_complaint(state: PatientConsultationState, key: str, kind: str = "topic") -> Complaint | None:
+    if key in state.complaints:
+        c = state.complaints[key]
+        if c.resolved:
+            c.resolved = False
+        return None
+    if len(state.complaints) >= MAX_COMPLAINTS:
+        return None
+    c = Complaint(key=key, kind=kind)
+    state.complaints[key] = c
+    if not state.active_topic or state.active_topic == "general_unwell":
+        state.active_topic = key if kind == "topic" else state.active_topic
+    state.guidance_given = False
+    state.new_facts.append(("complaint", c.label))
+    return c
+
+
+def _fill_pending(state: PatientConsultationState, norm: str) -> bool:
+    slot, target = state.pending_slot, state.pending_target
+    if not slot:
+        return False
+    c = state.complaints.get(target) if target else None
+
+    if slot == "symptoms":
+        return False
+    if slot == "warning":
+        yn = _parse_yes_no(norm)
+        if yn is None:
+            return False
+        state.warning_checked = True
+        state.warning_flag = bool(yn)
+        return True
+    if slot == "conditions":
+        yn = _parse_yes_no(norm)
+        if yn is False:
+            state.conditions_checked = True
+            return True
+        return False
+    if c is None:
+        return False
+
+    if _RESOLVED.search(norm) and slot in {"severity", "duration", "location", "detail"}:
+        c.resolved = True
+        return True
+    if slot == "duration_same":
+        yn = _parse_yes_no(norm)
+        if yn is None and "same" not in norm:
+            return False
+        c.data["_same_asked"] = "1"
+        if yn or "same" in norm:
+            first = next(iter(state.complaints.values()))
+            if first.data.get("duration"):
+                c.data["duration"] = first.data["duration"]
+        return True
+    if slot == "duration":
+        v = _parse_duration(norm)
+        if v:
+            c.data["duration"] = v
+        return bool(v)
+    if slot == "severity":
+        v = _parse_severity(norm)
+        if v:
+            c.data["severity"] = v
+            c.skipped.discard("severity")  # Ensure not marked as skipped
+        return bool(v)
+    if slot == "location":
+        v = _parse_location(norm, pending=True)
+        if v:
+            c.data["location"] = v
+        return bool(v)
+    if slot == "temperature":
+        v = _parse_temperature(norm, allow_bare=True)
+        if v:
+            state.temperature = v
+            state.new_facts.append(("temperature", v))
+            return True
+        if _parse_yes_no(norm) is False or re.search(r"not checked|dont have|don't have|no thermometer|didnt check|didn't check|not yet", norm):
+            state.temperature = "not checked"
+            return True
+        return False
+    if slot == "glucose":
+        v = _parse_glucose(norm, allow_bare=True)
+        if v:
+            state.glucose = v
+            state.new_facts.append(("glucose", v))
+            return True
+        if _parse_yes_no(norm) is False or re.search(r"not checked|dont know|don't know|not yet", norm):
+            state.glucose = "not checked"
+            return True
+        return False
+    if slot == "diagnosis":
+        cond = _diabetes_condition(norm)
+        if cond:
+            _add_unique(state.conditions, cond)
+            return True
+        if re.search(r"\btype[\s-]?(?:1|2|one|two)\b", norm):
+            _add_unique(state.conditions, "Type 1 diabetes" if re.search(r"type[\s-]?(?:1|one)", norm) else "Type 2 diabetes")
+            return True
+        yn = _parse_yes_no(norm)
+        if yn is True:
+            _add_unique(state.conditions, "Diabetes")
+            return True
+        if yn is False:
+            c.data["diagnosis"] = "not diagnosed"
+            return True
+        return False
+    if slot == "meal_relation":
+        v = _parse_meal_relation(norm)
+        if v:
+            c.data["meal_relation"] = v
+        return bool(v)
+    if slot == "detail":
+        words = [w for w in re.findall(r"[a-z]+", norm) if w not in {"yes", "no", "ok", "okay", "the", "it", "is"}]
+        if words and len(words) <= 14:
+            c.data["detail"] = norm.strip(" .!?")
+            return True
+        return False
+    return False
+
+
+def update_state_from_turn(
+    state: PatientConsultationState,
+    question: str,
+    history: list[dict],
+) -> None:
+    _raw_norm = normalize_patient_text(question)
+    _clean_words = re.findall(r"[a-z]+", _raw_norm)
+
+    # Track kidney restriction responses
+    if any("kidney" in c.lower() for c in state.conditions) or "kidney restriction" in _raw_norm:
+        if any(p in _raw_norm for p in ("don't know", "dont know", "not sure", "no idea", "unknown", "never told")):
+            _add_unique(state.conditions, "Kidney problem")
+            state.renal_restrictions_status = "unknown"
+        elif state.pending_slot == "kidney_restrictions":
+            if _parse_yes_no(_raw_norm) is False:
+                state.renal_restrictions_status = "none_prescribed"
+            else:
+                state.renal_restrictions_status = "known"
+                state.renal_restrictions_detail = question.strip()
+
+    # 1. Ambiguous "breathing" -> immediate safety clarification
+    if _clean_words == ["breathing"] or (_raw_norm in {"breathing", "my breathing", "breathing issue", "breathing problem"} and "no " not in _raw_norm):
+        state.pending_slot = "confirm_breathing_emergency"
+        state.ambiguous_clarification = "breathing"
+        state.previous_answers.append(question.strip())
+        return
+    if state.pending_slot == "confirm_breathing_emergency":
+        if _parse_yes_no(_raw_norm) is False or "no breathing" in _raw_norm:
+            state.pending_slot = None
+            state.ambiguous_clarification = None
+            state.warning_checked = True
+            state.previous_answers.append("No breathing difficulty")
+            return
+
+    # 2. Ambiguous bare "pain" -> clarify without losing state
+    if _clean_words == ["pain"] or _raw_norm in {"pain", "i have pain", "having pain", "some pain"}:
+        state.pending_slot = "clarify_pain"
+        state.ambiguous_clarification = "pain"
+        state.previous_answers.append(question.strip())
+        return
+    if state.pending_slot == "clarify_pain":
+        if _parse_yes_no(_raw_norm) is False:
+            state.pending_slot = None
+            state.ambiguous_clarification = None
+            state.warning_checked = True
+            state.previous_answers.append("No severe/specific pain")
+            return
+        state.ambiguous_clarification = None
+        state.pending_slot = None
+
+    """Update structured patient state from the latest message (and the profile in history)."""
+    sync_profile_to_state(state, history)
+    for msg in history:
+        if msg.get("role") in ("user", "human"):
+            c = str(msg.get("content") or "")
+            if c.startswith("Uploaded skin photo:"):
+                state.uploaded_skin_photo = c.split(":", 1)[1].strip()
+
+    state.turn_count += 1
+    state.new_facts = []
+    norm = normalize_patient_text(question)
+    masked = _mask_negated(norm)
+    state.emotional_cue = detect_emotional_tone(norm)
+    correction = _is_correction(norm)
+    before = _snapshot(state)
+
+    # 1. Answer to the question we asked (typed parsing, pending slot first)
+    answered = _fill_pending(state, norm)
+
+    # 2. Conditions / medicines / allergies (never become the active topic)
+    for label in extract_chronic_conditions(norm):
+        if _add_unique(state.conditions, label):
+            state.new_facts.append(("condition", label))
+    for med in extract_medicines(norm):
+        if _add_unique(state.medicines, med):
+            state.new_facts.append(("medicine", med))
+    for allergy in extract_allergies(norm):
+        if _add_unique(state.allergies, allergy):
+            state.new_facts.append(("allergy", allergy))
+    if state.pending_slot == "conditions" and (
+        state.conditions or state.medicines or state.allergies
+    ):
+        state.conditions_checked = True
+        answered = True
+
+    # 3. New complaints (skipped when a short reply simply answered the pending question)
+    explicit_new = any(cue in f" {norm}" for cue in _EXPLICIT_NEW)
+    newly_added: list[Complaint] = []
+    if not (answered and not explicit_new):
+        history_diabetes = _diabetes_condition(norm) is not None
+        for cat in detect_categories(masked):
+            if cat.key == "diabetes" and (history_diabetes or any("diabet" in x.lower() for x in state.conditions)) and state.complaints:
+                continue
+            created = _add_complaint(state, cat.key, "topic")
+            if created:
+                newly_added.append(created)
+        topic_present = any(c.kind == "topic" for c in state.complaints.values())
+        for name, pat in _SYMPTOM_RE.items():
+            m = pat.search(masked)
+            if m and not _negated_before(norm, norm.find(m.group(0))):
+                created = _add_complaint(state, name, "symptom")
+                if created:
+                    newly_added.append(created)
+        _ = topic_present
+
+    if not state.complaints and (is_general_unwell_message(norm) or state.emotional_cue):
+        state.active_topic = "general_unwell"
+
+    # 4. Explicit values volunteered outside the pending question
+    temp = _parse_temperature(norm, allow_bare=bool(re.search(r"\b(?:temp|temperature|fever|thermometer)\b", norm)))
+    if temp and (not state.temperature or state.temperature == "not checked" or correction):
+        state.temperature = temp
+        if not answered or state.pending_slot != "temperature":
+            state.new_facts.append(("temperature", temp))
+        if "fever" in DISEASE_CATEGORIES and "fever" not in state.complaints:
+            _add_complaint(state, "fever", "topic")
+    gl = _parse_glucose(norm, allow_bare=bool(_GLUCOSE_CTX.search(norm)))
+    if gl and (not state.glucose or state.glucose == "not checked" or correction):
+        state.glucose = gl
+        if not (answered and state.pending_slot == "glucose"):
+            state.new_facts.append(("glucose", gl))
+
+    dur = _parse_duration(norm)
+    if dur and not (answered and state.pending_slot in {"duration", "duration_same"}):
+        targets = newly_added or [c for c in state.complaints.values() if not c.data.get("duration") and not c.resolved]
+        targets = [c for c in targets if c.kind == "topic"] or targets
+        if newly_added or len(targets) == 1:
+            for c in targets:
+                if not c.data.get("duration") or correction:
+                    c.data["duration"] = dur
+
+    if not (answered and state.pending_slot == "severity"):
+        sev = _parse_severity(norm)
+        pain = [c for c in state.complaints.values() if not c.data.get("severity") and not c.resolved]
+        if sev and len(pain) > 1:
+            named = [c for c in pain if c.key in norm or c.label in norm]
+            located = [c for c in pain if c.data.get("location")]
+            pain = named or located or pain
+        if sev and len(pain) == 1:
+            pain[0].data["severity"] = sev
+
+    head = state.complaints.get("headache")
+    if head and not head.data.get("location") and _STRONG_HEAD_LOCATION.search(norm):
+        head.data["location"] = _STRONG_HEAD_LOCATION.search(norm).group(1)
+
+    # 5. Corrections to earlier values
+    # (handled above through the `correction` flag on duration/temperature/glucose)
+
+    # 6. Clarification bookkeeping: unanswered pending question -> count the attempt
+    if state.pending_slot and not answered:
+        progressed = _snapshot(state) != before
+        key0 = f"{state.pending_slot}:{state.pending_target}"
+        if state.pending_slot == "duration_same" and state.pending_target in state.complaints:
+            sc = state.complaints[state.pending_target]
+            sc.data["_same_asked"] = "1"
+            sc.skipped.add("duration")
+        soft = state.attempts.get(key0 + "!soft", 0) + 1
+        state.attempts[key0 + "!soft"] = soft
+        if soft >= 3 and state.pending_slot in {"warning", "conditions"}:
+            state.attempts[key0] = MAX_ATTEMPTS
+            if state.pending_slot == "warning":
+                state.warning_checked = True
+            else:
+                state.conditions_checked = True
+        if not progressed and not state.emotional_cue and state.pending_slot != "symptoms":
+            key = f"{state.pending_slot}:{state.pending_target}"
+            state.attempts[key] = state.attempts.get(key, 0) + 1
+            if state.attempts[key] >= MAX_ATTEMPTS and state.pending_slot in {"warning", "conditions"}:
+                if state.pending_slot == "warning":
+                    state.warning_checked = True
+                else:
+                    state.conditions_checked = True
+                    state.other_notes.append(norm[:120])
+    if state.pending_slot == "conditions" and answered:
+        state.conditions_checked = True
+
+    state.previous_answers.append(question.strip()[:200])
+    del state.previous_answers[:-8]
+
+
+# ==========================================================
+# WHICH QUESTION NEXT (generic, registry-driven)
+# ==========================================================
+
+_DEFAULT_SLOTS = ("duration", "severity")
+
+_SLOT_QUESTIONS = {
+    "duration": "When did your {label} start?",
+    "severity": "How strong is the {label} - mild, moderate or severe? You can also give a number out of 10.",
+    "location": "Where exactly do you feel the {label}?",
+    "temperature": "Have you been able to check your temperature? If so, what did the thermometer show?",
+    "glucose": "What was your latest blood sugar reading?",
+    "diagnosis": "Has a doctor told you that you have diabetes? If yes, which type?",
+    "detail": "Could you tell me a little more - {hint}?",
+    "meal_relation": "Does it feel worse on an empty stomach or after eating?",
+    "warning": "Just to be safe - have you noticed any trouble breathing, confusion, severe vomiting, a stiff neck, or pain that is getting much worse?",
+    "conditions": "Do you have any other health conditions, take any regular medicines, or have any allergies I should know about?",
+    "symptoms": "What is bothering you the most right now?",
+}
+
+
+def _slot_filled(state: PatientConsultationState, c: Complaint, slot: str) -> bool:
+    if slot in c.skipped:
+        return True
+    if state.attempts.get(f"{slot}:{c.key}", 0) >= MAX_ATTEMPTS:
+        return True
+    if slot == "temperature":
+        return bool(state.temperature)
+    if slot == "glucose":
+        return bool(state.glucose)
+    if slot == "diagnosis":
+        return any("diabet" in x.lower() for x in state.conditions) or bool(c.data.get("diagnosis"))
+    if slot == "location" and c.key == "skin" and state.uploaded_skin_photo:
+        return True
+    if slot == "severity":
+        return bool(c.data.get("severity"))
+    return bool(c.data.get(slot))
+
+
+def _intake_targets(state: PatientConsultationState) -> list[Complaint]:
+    live = [c for c in state.complaints.values() if not c.resolved]
+    topics = [c for c in live if c.kind == "topic"]
+    return topics or live
+
+
+def _next_question(state: PatientConsultationState) -> tuple[str, str | None] | None:
+    targets = _intake_targets(state)
+    if not targets and not state.complaints:
+        return ("symptoms", None)
+    if state.complaint_questions < MAX_COMPLAINT_QUESTIONS:
+        for idx, c in enumerate(targets):
+            cat = DISEASE_CATEGORIES.get(c.key)
+            slots = cat.intake_slots if (cat and c.kind == "topic") else _DEFAULT_SLOTS
+            for slot in slots:
+                if slot == "duration" and idx > 0:
+                    first = targets[0]
+                    if first.data.get("duration") and not c.data.get("duration") and not c.data.get("_same_asked"):
+                        return ("duration_same", c.key)
+                if not _slot_filled(state, c, slot):
+                    return (slot, c.key)
+    if not state.warning_checked and state.attempts.get("warning:None", 0) < MAX_ATTEMPTS:
+        return ("warning", None)
+    if (not state.conditions_checked and not state.conditions and not state.medicines
+            and state.attempts.get("conditions:None", 0) < MAX_ATTEMPTS):
+        return ("conditions", None)
+    return None
+
+
+def _question_for(state: PatientConsultationState, slot: str, target: str | None) -> str:
+    c = state.complaints.get(target) if target else None
+    cat = DISEASE_CATEGORIES.get(target) if target else None
+    label = c.label if c else "problem"
+    if slot == "duration_same":
+        first = next(iter(_intake_targets(state))).label
+        text = f"Did your {label} start around the same time as your {first}?"
+    else:
+        overrides = dict(cat.question_overrides) if cat else {}
+        template = overrides.get(slot) or _SLOT_QUESTIONS.get(slot, "Could you tell me a little more about how you are feeling?")
+        text = template.format(label=label, hint=(cat.detail_hint if cat else "what you notice most"))
+    if state.attempts.get(f"{slot}:{target}", 0) > 0:
+        text = "I want to be sure I understood. " + text
+    return text
+
+
+# ==========================================================
+# DIRECTIVE, PROMPT STATE, FALLBACK WORDING
+# ==========================================================
+
+def is_accepting_food_offer(state: PatientConsultationState, question: str) -> bool:
+    norm = normalize_patient_text(question).strip("!.?, ")
+    accept = {"yes", "yeah", "yep", "ok", "okay", "sure", "please", "tell me", "yes please",
+              "give", "give me", "suggest", "show", "show me", "go ahead"}
+    return state.food_offered and not state.food_given and (norm in accept or norm.startswith(("yes ", "give ")))
+
+
+def determine_consultation_directive(
+    state: PatientConsultationState,
+    is_nutrition: bool,
+) -> tuple[str, str]:
+    cue = f" The patient seems {state.emotional_cue}; acknowledge that gently first." if state.emotional_cue else ""
+    safety = " ".join(patient_safety_notes(state))
+
+    if state.warning_flag and not state.urgent_delivered:
+        state.urgent_delivered = True
+        state.pending_slot = None
+        return ("URGENT_ADVICE", "Warn kindly and clearly that they should get medical care urgently.")
+
+    if is_nutrition and (state.guidance_given or not state.complaints):
+        state.pending_slot = None
+        again = (" You already shared food ideas earlier - do NOT repeat them; add only something new or ask what else they want."
+                 if state.food_given else "")
+        state.food_given = True
+        return ("NUTRITION_PLAN",
+                "Reply in 2-3 short, warm lines about food and drink for right now, grounded ONLY in the retrieved notes." + again + cue + " " + safety)
+
+    nxt = _next_question(state)
+    if nxt:
+        slot, target = nxt
+        state.pending_slot, state.pending_target = slot, target
+        state.pending_question = _question_for(state, slot, target)
+        if slot not in {"warning", "conditions", "symptoms"}:
+            state.complaint_questions += 1
+        return (
+            "INTAKE_" + slot.upper(),
+            "Acknowledge what the patient just said in one short, warm sentence." + cue +
+            f' Then ask exactly this ONE question, rephrased naturally if you like: "{state.pending_question}". '
+            "No advice, no diagnosis, no second question. " + safety,
+        )
+
+    state.pending_slot = state.pending_target = None
+    if not state.guidance_given:
+        state.guidance_given = True
+        offer = ("" if get_patient_restrictions(state)["fluid_restricted"]
+                 else " End by gently offering light food and drink ideas.")
+        state.food_offered = not get_patient_restrictions(state)["fluid_restricted"]
+        names = " and ".join(c.label for c in state.complaints.values() if not c.resolved) or "their symptoms"
+        return (
+            "COMPLETE_GUIDANCE",
+            f"In 2-3 short, caring lines, using ONLY the retrieved notes, help with {names}: say what it may be in cautious "
+            "words (never a confirmed diagnosis), one gentle self-care step the notes support, and when to see a doctor. "
+            "If the notes do not cover something, say so and recommend a doctor. Do not name medicines or doses." + offer + cue + " " + safety,
+        )
+    return (
+        "FOLLOW_UP",
+        "Answer the patient's latest question directly in 2-3 short, caring lines using ONLY the retrieved notes. "
+        "Do not repeat earlier advice or food ideas." + cue + " " + safety,
+    )
+
+
+def format_state_for_prompt(state: PatientConsultationState, stage: str, next_action: str) -> str:
+    lines = [
+        f"CONSULTATION STAGE: {stage}",
+        f"REQUIRED NEXT STEP: {next_action}",
+        f"Patient: age {state.age or 'unknown'}, gender {state.gender or 'unknown'}",
+    ]
+    for c in state.complaints.values():
+        facts = ", ".join(f"{k}: {v}" for k, v in c.data.items() if not k.startswith("_"))
+        lines.append(f"Complaint - {c.label}{' (resolved)' if c.resolved else ''}: {facts or 'no details yet'}")
+    if state.temperature:
+        lines.append(f"Temperature: {state.temperature}")
+    if state.glucose:
+        lines.append(f"Blood sugar: {state.glucose}")
+    lines.append(f"Existing conditions: {', '.join(state.conditions) or 'none reported'}")
+    lines.append(f"Medicines mentioned: {', '.join(state.medicines) or 'none reported'}")
+    lines.append(f"Allergies: {', '.join(state.allergies) or 'none reported'}")
+    if state.other_notes:
+        lines.append("Other notes from patient: " + " | ".join(state.other_notes[-2:]))
+    if state.emotional_cue:
+        lines.append(f"Emotional cue: {state.emotional_cue}")
+    if state.uploaded_skin_photo:
+        lines.append(f"Uploaded skin photo clues: {state.uploaded_skin_photo}")
+    for rec in state.uploaded_medical_records[-3:]:
+        lines.append(f"Uploaded {rec.get('recordType', 'record')} ({rec.get('title', '')}): {rec.get('summary', '')}")
+    if state.asked_questions:
+        lines.append("Questions already asked (do not repeat unless clarifying): " + " | ".join(state.asked_questions[-4:]))
+    if state.guidance_given:
+        lines.append("Guidance was already given earlier in this conversation.")
+    if state.food_given:
+        lines.append("Food ideas were already given earlier.")
+    for note in patient_safety_notes(state):
+        lines.append("SAFETY: " + note)
+
+    if any("kidney" in c.lower() for c in state.conditions):
+        lines.append(
+            "SAFETY: Patient has a kidney problem. NEVER recommend or prohibit bananas, potassium-rich foods, protein, "
+            "juices, ORS, or extra fluids automatically. NEVER recommend NSAID painkillers without doctor guidance. "
+            f"Renal dietary/fluid restriction status: {state.renal_restrictions_status}. "
+            "If restrictions are unknown or not asked, explain that their doctor or renal dietitian should guide safe food "
+            "and fluid limits, and advise prompt medical assessment for fever with kidney disease."
+        )
+    if state.active_topic == "fever" or "fever" in state.complaints:
+        lines.append(
+            "SAFETY: Do NOT diagnose or assume the fever is viral. State clearly that fever can have different causes "
+            "and cannot be diagnosed from temperature alone."
+        )
+    return "\n".join(lines)
+
+
+# ==========================================================
+# ENHANCED EMOTION LEADS AND NATURAL ACKNOWLEDGMENTS
+# ==========================================================
+
+_EMOTION_LEADS = {
+    "fear": [
+        "That sounds worrying. Let's take this one step at a time together.",
+        "I understand - it can feel scary when you're unwell. I'm here with you.",
+        "It's okay to feel worried. Let's go through this carefully, one question at a time.",
+        "I hear you're concerned. We'll figure this out together, slowly and carefully.",
+    ],
+    "pain": [
+        "I'm sorry you're in so much pain. Let me understand how severe it feels and what might help most.",
+        "That sounds really uncomfortable. Tell me more about the pain so I can understand it better.",
+        "I'm sorry you're hurting. Let's see what we can figure out about your pain.",
+        "I hear that's painful. Let me understand the details so we can help you feel better.",
+    ],
+    "alone": [
+        "I'm sorry you're feeling alone. I'm here to listen and help you through this.",
+        "You matter, and I'm here with you. Let's work through this together.",
+        "I'm listening. You're not alone in understanding what's happening with your health.",
+        "I'm here with you. Let's take this one step at a time.",
+    ],
+    "sad": [
+        "I'm sorry you're feeling this way. I'm here to listen.",
+        "That sounds heavy. I'm sorry you're carrying that weight.",
+        "I hear you're having a tough time. I'm here to help however I can.",
+        "Thank you for sharing that. Let's take things gently from here.",
+    ],
+}
+
+_NATURAL_ACKNOWLEDGMENTS = [
+    "I see what you're describing.",
+    "Thank you for explaining that.",
+    "I understand. Tell me a little more if you'd like.",
+    "Okay, I see.",
+    "Thank you, that helps me understand.",
+    "Got it, thanks for sharing.",
+    "I see - let's understand this together.",
+    "Alright, I'm following along with you.",
+    "I understand how that could be uncomfortable.",
+]
+
+_HEALTH_INFO_ACKS = {
+    "condition": "Thank you for telling me about your health condition. I'll keep it in mind as we talk.",
+    "medicine": "Thanks for letting me know about your medication. I've noted that.",
+    "allergy": "I've noted your allergy. Thank you for sharing that important information.",
+    "temperature": "Thank you for sharing your temperature reading. Let's look at what that means for you.",
+    "glucose": "I've noted your blood sugar reading. Let's understand how that relates to what you're feeling.",
+}
+
+_UNWELL_RESPONSES = [
+    "I'm sorry you're not feeling well. Let's understand what's happening together.",
+    "I'm sorry to hear you're unwell. I'm here, and we'll figure this out together.",
+    "I hear you're not feeling your best. Let's take this slowly and understand what's going on.",
+    "I'm sorry you're feeling off. Let's start by understanding what's bothering you most.",
+]
+
+_GENERIC_LEADS = _NATURAL_ACKNOWLEDGMENTS
+
+
+def _fever_is_real(temp: str) -> bool:
+    m = re.match(r"(\d+(?:\.\d)?)°([FC])", temp)
+    if not m:
+        return False
+    v = float(m.group(1))
+    return v >= 100.4 if m.group(2) == "F" else v >= 38.0
+
+
+def _lead_in(state: PatientConsultationState) -> str:
+    """Generate a contextual, warm lead-in based on what the patient just shared."""
+    if state.emotional_cue in _EMOTION_LEADS:
+        options = _EMOTION_LEADS[state.emotional_cue]
+    elif state.active_topic == "general_unwell" and not state.complaints and state.turn_count <= 2:
+        options = _UNWELL_RESPONSES[:2]
+    elif state.new_facts:
+        kind, value = state.new_facts[0]
+        if kind == "complaint":
+            names = " and ".join(v for k, v in state.new_facts if k == "complaint")
+            options = [f"I'm sorry you're dealing with {names}. That must be uncomfortable."]
+        elif kind == "condition":
+            options = [_HEALTH_INFO_ACKS["condition"]]
+        elif kind == "medicine":
+            options = [_HEALTH_INFO_ACKS["medicine"]]
+        elif kind == "allergy":
+            options = [_HEALTH_INFO_ACKS["allergy"]]
+        elif kind == "temperature":
+            options = [_HEALTH_INFO_ACKS["temperature"]]
+        elif kind == "glucose":
+            options = [_HEALTH_INFO_ACKS["glucose"]]
+        elif kind == "breathing_emergency":
+            options = [
+                "I'm concerned about your breathing. Have you been having trouble catching your breath?",
+                "I notice you mentioned breathing - can you tell me if you're having any difficulty breathing?",
+                "Breathing difficulty can be important to check. Are you finding it hard to breathe?"
+            ]
+        else:
+            options = _GENERIC_LEADS
+    else:
+        options = _GENERIC_LEADS
+
+    # Rotate through options fairly, avoiding repetition
+    start = state.turn_count % len(options)
+    for i in range(len(options)):
+        choice = options[(start + i) % len(options)]
+        if choice != state.last_lead:
+            state.last_lead = choice
+            return choice
+    return options[0]
+
+
+def build_deterministic_intake_reply(state: PatientConsultationState, stage: str) -> str:
+    """Safe fallback wording (used when the LLM is unavailable or returns an invalid reply)."""
+    question = state.pending_question or _SLOT_QUESTIONS["symptoms"]
+    text = f"{_lead_in(state)} {question}"
+    if text not in state.asked_questions:
+        state.asked_questions.append(question)
+        del state.asked_questions[:-8]
+    return text
+
+
+def record_asked_question(state: PatientConsultationState) -> None:
+    if state.pending_question and state.pending_question not in state.asked_questions:
+        state.asked_questions.append(state.pending_question)
+        del state.asked_questions[:-8]

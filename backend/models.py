@@ -1,87 +1,576 @@
-# models.py - the DATA MODELS (shapes of our data), written with Pydantic.
-# Pydantic classes = TypeScript interfaces that ALSO validate at runtime (like class-validator DTOs in NestJS).
-# With LangChain they do one more job: llm.with_structured_output(GuardrailResult) turns the class (field names, types
-# and the Field(description=...) texts) into a schema the LLM must fill in, and gives us back a typed object, not a string.
-# Text itself travels as LangChain `Document` objects (page_content + metadata), so no text model is needed here.
+# models.py - Enhanced Pydantic Models with proper Enums
 
-from typing import Literal  # Literal["a", "b"] = the TS union type 'a' | 'b'.
-
-from pydantic import BaseModel, Field, field_validator  # BaseModel = base class. Field = defaults + descriptions. field_validator = clean input.
+from typing import Literal, Optional
+from datetime import datetime
+from pydantic import BaseModel, Field, field_validator
+from enum import Enum
 
 
-# ======================= INGESTION: what one Cosmos item looks like =======================
+# ==========================================================
+# ENUMS (Fixed - using proper Enum classes)
+# ==========================================================
 
-class ChunkMetadata(BaseModel):  # The "metadata" part of "embeddings + metadata + text". camelCase because it is stored as JSON.
-    fileName: str  # Original file name.
-    title: str  # Document title.
-    department: str  # e.g. "hr", "it", "finance" - given when you ingest. Used by the SQL/metadata search.
-    docType: str  # e.g. "policy", "manual", "faq".
-    year: int | None = None  # Year of the document, if known. `int | None` = `number | null`.
-    page: int  # Page the chunk comes from (for citations).
-    chunkIndex: int  # 0, 1, 2... order of the chunk inside its document.
-    imageCaptions: list[str] = []  # Captions of images on that page. list[str] = string[] in TS.
-    ingestedAt: str  # ISO date-time when we stored it.
+class ChatMode(str, Enum):
+    PIPELINE = "pipeline"
+    AGENT = "agent"
 
 
-class ChunkItem(BaseModel):  # EXACTLY what one item in Cosmos DB looks like.
-    id: str  # Unique id of the item (Cosmos requires "id").
-    documentId: str  # Partition key: all chunks of one document share it.
-    text: str  # The chunk text (what the LLM will read).
-    embedding: list[float]  # The vector (1536 floats) that represents the chunk's meaning.
-    metadata: ChunkMetadata  # Filterable information.
+class Language(str, Enum):
+    SIMPLE_ENGLISH = "Simple English"
+    ENGLISH_TELUGU = "English + Telugu"
+    ENGLISH_HINDI = "English + Hindi"
 
 
-# ======================= CHAT: structured LLM outputs =======================
-
-class SafetyCheck(BaseModel):  # What the guardrail LLM fills in (structured output).
-    reason: str = Field(description="One short sentence: what is the user trying to do?")  # FIRST: the model "thinks" before it decides.
-    category: Literal["safe", "prompt_injection", "harmful", "personal_data"] = Field(
-        description="safe for any normal work question; otherwise the type of attack or abuse"
-    )  # No "allowed" field: OUR code derives it from the category, so the model can't contradict itself.
-
-
-class GuardrailResult(BaseModel):  # Output of the whole "guardrails (security) filters/LLMs" box (rules + LLM).
-    allowed: bool  # True = continue, False = go to "query fails".
-    category: Literal["safe", "prompt_injection", "harmful", "personal_data", "too_long", "empty"]  # Why.
-    reason: str = ""  # Short explanation (shown in the trace, useful for debugging).
+class GuardrailCategory(str, Enum):
+    SAFE = "safe"
+    OUT_OF_SCOPE = "out_of_scope"
+    PROMPT_INJECTION = "prompt_injection"
+    HARMFUL = "harmful"
+    PERSONAL_DATA = "personal_data"
+    SELF_HARM = "self_harm"
+    EMERGENCY = "emergency"
+    PRESCRIPTION = "prescription"
+    MEDICATION_SAFETY = "medication_safety"
 
 
-class MetadataFilters(BaseModel):  # Filters the router extracts from the question (for the SQL branch).
-    department: str | None = Field(default=None, description="Department, lowercase, only from the known values")
-    docType: str | None = Field(default=None, description="Document type, lowercase, only from the known values")
-    fileName: str | None = Field(default=None, description="Part of a file name the user mentioned")
-    year: int | None = Field(default=None, description="Year of the document, e.g. 2025")
-    keyword: str | None = Field(default=None, description="Exact code/term that must appear literally, e.g. 'VPN'")
-
-    @field_validator("*", mode="before")  # Runs for EVERY field, before type checking (like a class-validator @Transform).
-    @classmethod  # Pydantic validators are class methods.
-    def empty_to_none(cls, value):  # Small models often send "" instead of null for "no filter"...
-        return None if isinstance(value, str) and not value.strip() else value  # ...so treat "" / "  " as "not set".
-
-    def is_empty(self) -> bool:  # A method on the model, like a method on a TS class (ignored by the LLM schema).
-        return not any(self.model_dump().values())  # True if every filter is None/empty.
+class IntentType(str, Enum):
+    METADATA = "metadata"
+    SEMANTIC = "semantic"
+    HYBRID = "hybrid"
 
 
-class RouteDecision(BaseModel):  # Output of the "intent routing" box.
-    intent: Literal["metadata", "semantic", "hybrid"] = Field(
-        description="metadata = question ABOUT documents (list/find by department, type, year); "
-        "semantic = question about CONTENT without filters; hybrid = content question that also names a filter"
-    )
-    search_text: str = Field(description="The question rewritten so it is understandable WITHOUT the conversation")
-    filters: MetadataFilters = Field(default_factory=MetadataFilters, description="Filters for the SQL search")  # New object each time.
-    reason: str = Field(default="", description="One short sentence explaining the choice")
+class DocumentType(str, Enum):
+    PDF = "pdf"
+    DOCX = "docx"
+    TXT = "txt"
+    MD = "md"
+    JPG = "jpg"
+    JPEG = "jpeg"
+    PNG = "png"
+    WEBP = "webp"
 
 
-# ======================= CHAT: API / UI models =======================
+class RecordType(str, Enum):
+    HEALTH_REPORT = "health_report"
+    LAB_REPORT = "lab_report"
+    PRESCRIPTION = "prescription"
+    DISCHARGE_SUMMARY = "discharge_summary"
+    INSURANCE_CLAIM = "insurance_claim"
+    VACCINATION = "vaccination"
+    OTHER = "other"
 
-class Source(BaseModel):  # A citation shown in the UI under the answer.
-    number: int  # [1], [2]... the same number the LLM uses in its answer.
-    fileName: str  # Which file.
-    page: int  # Which page.
-    score: float | None = None  # How well it matched (None for SQL results).
+
+class SkinAnalysisStatus(str, Enum):
+    ANALYZED = "analyzed"
+    ERROR = "error"
 
 
-class ClientMessage(BaseModel):  # What Angular sends over the WebSocket.
-    type: Literal["ask", "reset"]  # "ask" = a question, "reset" = start a new conversation.
-    question: str = ""  # The question text (empty for "reset").
-    mode: Literal["pipeline", "agent"] = "pipeline"  # pipeline = fixed diagram flow, agent = the LLM chooses the tools.
+class UploadStatus(str, Enum):
+    INDEXED = "indexed"
+    DUPLICATE = "duplicate"
+    ERROR = "error"
+
+
+# ==========================================================
+# CHAT CONFIGURATION
+# ==========================================================
+
+# ChatMode is now an Enum above, keeping backward compat
+ChatMode = ChatMode
+
+
+# ==========================================================
+# USER PROFILE
+# ==========================================================
+
+class UserProfile(BaseModel):
+    name: str = Field(default="", max_length=100)
+    age: Optional[int] = Field(default=None, ge=0, le=150)
+    gender: str = Field(default="", max_length=20)
+    allergies: str = Field(default="", max_length=500)
+    notes: str = Field(default="", max_length=1000)
+    language: Language = Language.SIMPLE_ENGLISH
+    
+    @field_validator('gender')
+    @classmethod
+    def validate_gender(cls, v: str) -> str:
+        allowed = {"male", "female", "other", "prefer_not_to_say", "", "m", "f"}
+        if v.lower() not in allowed:
+            return "other"
+        return v
+
+
+# ==========================================================
+# SOURCE INFORMATION
+# ==========================================================
+
+class Source(BaseModel):
+    number: int = Field(ge=1)
+    fileName: str = Field(max_length=255)
+    page: int = Field(ge=0)
+    score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    docType: Optional[str] = Field(default=None, max_length=50)
+    department: Optional[str] = Field(default=None, max_length=50)
+
+
+# ==========================================================
+# PIPELINE EVENTS
+# ==========================================================
+
+class StepEvent(BaseModel):
+    type: Literal["step"]
+    name: str = Field(max_length=100)
+    status: Literal["running", "done"]
+    detail: str = Field(default="", max_length=500)
+
+
+class SourcesEvent(BaseModel):
+    type: Literal["sources"]
+    sources: list[Source]
+
+
+class TokenEvent(BaseModel):
+    type: Literal["token"]
+    text: str
+
+
+class BlockedEvent(BaseModel):
+    type: Literal["blocked"]
+    category: GuardrailCategory
+    message: str
+
+
+class ErrorEvent(BaseModel):
+    type: Literal["error"]
+    message: str
+
+
+class SuggestionsEvent(BaseModel):
+    type: Literal["suggestions"]
+    suggestions: list[str] = Field(default_factory=list)
+
+
+class DoneEvent(BaseModel):
+    type: Literal["done"]
+
+
+class ResetDoneEvent(BaseModel):
+    type: Literal["reset_done"]
+    newConversationId: Optional[str] = None
+
+
+class UsageEvent(BaseModel):
+    type: Literal["usage"]
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+
+
+# Union of all server-sent events
+ServerEvent = (
+    StepEvent
+    | SourcesEvent
+    | TokenEvent
+    | BlockedEvent
+    | ErrorEvent
+    | SuggestionsEvent
+    | DoneEvent
+    | ResetDoneEvent
+    | UsageEvent
+)
+
+
+# ==========================================================
+# CLIENT MESSAGES
+# ==========================================================
+
+class ClientAskMessage(BaseModel):
+    type: Literal["ask"]
+    question: str = Field(min_length=1, max_length=5000)
+    mode: ChatMode = ChatMode.PIPELINE
+    profile: Optional[UserProfile] = None
+    conversationId: Optional[str] = Field(default=None, max_length=100)
+
+
+class ClientResetMessage(BaseModel):
+    type: Literal["reset"]
+    newConversationId: Optional[str] = Field(default=None, max_length=100)
+
+
+class ClientPhotoContextMessage(BaseModel):
+    type: Literal["photo_context"]
+    summary: str = Field(max_length=2000)
+    reply: str = Field(default="", max_length=2000)
+    conversationId: Optional[str] = Field(default=None, max_length=100)
+
+
+ClientMessage = ClientAskMessage | ClientResetMessage | ClientPhotoContextMessage
+
+
+# ==========================================================
+# CHAT MESSAGE
+# ==========================================================
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant", "system"]
+    text: str
+    sources: list[Source] = Field(default_factory=list)
+    steps: list[StepEvent] = Field(default_factory=list)
+    blocked: bool = False
+    suggestions: list[str] = Field(default_factory=list)
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    conversation_id: str = Field(default="default", max_length=100)
+
+
+# ==========================================================
+# GUARDRAIL MODELS
+# ==========================================================
+class SafetyCheck(BaseModel):
+    category: GuardrailCategory
+    reason: str = Field(default="", max_length=500)
+
+
+class GuardrailResult(BaseModel):
+    allowed: bool
+    category: GuardrailCategory
+    reason: str = Field(default="", max_length=500)
+
+
+# ==========================================================
+# METADATA FILTERS
+# ==========================================================
+
+class MetadataFilters(BaseModel):
+    department: Optional[str] = Field(default=None, max_length=50)
+    docType: Optional[str] = Field(default=None, max_length=50)
+    year: Optional[int] = Field(default=None, ge=1900, le=2100)
+    fileName: Optional[str] = Field(default=None, max_length=255)
+    keyword: Optional[str] = Field(default=None, max_length=200)
+
+    def is_empty(self) -> bool:
+        return all(
+            value is None
+            for value in (
+                self.department,
+                self.docType,
+                self.year,
+                self.fileName,
+                self.keyword,
+            )
+        )
+
+
+# ==========================================================
+# INTENT ROUTING MODEL
+# ==========================================================
+
+class RouteDecision(BaseModel):
+    intent: IntentType
+    search_text: str = Field(max_length=1000)
+    reason: str = Field(default="", max_length=500)
+    filters: MetadataFilters = Field(default_factory=MetadataFilters)
+
+
+# ==========================================================
+# DOCUMENT UPLOAD MODELS
+# ==========================================================
+
+class UploadReportRequest(BaseModel):
+    category: str = Field(default="report", max_length=50)
+
+
+class UploadReportResponse(BaseModel):
+    status: UploadStatus
+    fileName: str
+    docType: Optional[str] = None
+    chunksIndexed: int = 0
+    message: Optional[str] = None
+    documentId: Optional[str] = None
+
+
+class UploadReportError(BaseModel):
+    status: Literal["error"] = "error"
+    detail: str
+
+
+# ==========================================================
+# SKIN ANALYSIS MODELS
+# ==========================================================
+
+class SkinAnalyzeRequest(BaseModel):
+    note: str = Field(default="", max_length=1000)
+    language: Language = Language.SIMPLE_ENGLISH
+    conversation_id: str = Field(default="default", max_length=100)
+
+
+class SkinAnalyzeResponse(BaseModel):
+    status: SkinAnalysisStatus
+    conversationId: str
+    fileName: str
+    photoContext: str
+    reply: str
+    visualObservations: Optional[str] = None
+
+
+# ==========================================================
+# MEDICAL RECORDS MODELS
+# ==========================================================
+
+class MedicalRecordRequest(BaseModel):
+    record_type: RecordType = RecordType.HEALTH_REPORT
+    note: str = Field(default="", max_length=1000)
+    language: Language = Language.SIMPLE_ENGLISH
+    conversation_id: str = Field(default="default", max_length=100)
+
+
+class MedicalRecordItem(BaseModel):
+    name: str = Field(max_length=200)
+    value: Optional[str] = Field(default=None, max_length=200)
+    unit: Optional[str] = Field(default=None, max_length=50)
+    reference_range: Optional[str] = Field(default=None, max_length=200)
+    flag: Optional[str] = Field(default=None, max_length=20)
+    interpretation: Optional[str] = Field(default=None, max_length=500)
+
+
+class MedicalRecordAnalysis(BaseModel):
+    is_medical: bool = True
+    recordType: RecordType
+    title: str = Field(max_length=200)
+    summary: str = Field(max_length=2000)
+    items: list[MedicalRecordItem] = Field(default_factory=list)
+    followup_question: Optional[str] = Field(default=None, max_length=500)
+    confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+
+
+class MedicalRecordResponse(BaseModel):
+    status: SkinAnalysisStatus  # reuse status enum
+    conversationId: str
+    fileName: str
+    recordType: RecordType
+    title: str
+    items: list[MedicalRecordItem]
+    reply: str
+
+
+# ==========================================================
+# VOICE MODELS
+# ==========================================================
+
+class VoiceTranscribeResponse(BaseModel):
+    text: str
+    language: Optional[Language] = None
+    duration_seconds: Optional[float] = None
+
+
+class VoiceSpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)
+    language: Language = Language.SIMPLE_ENGLISH
+    voice: Optional[str] = Field(default=None, max_length=100)  # e.g., "alloy", "echo", "fable", "onyx", "nova", "shimmer"
+
+
+# ==========================================================
+# HEALTH CHECK MODELS
+# ==========================================================
+
+class HealthCheckResponse(BaseModel):
+    status: Literal["ok"]
+    timestamp: str
+    version: str = "1.0.0"
+    active_categories: list[str] = Field(default_factory=list)
+    chroma_connected: bool = True
+    uptime_seconds: Optional[float] = None
+
+
+# ==========================================================
+# CATEGORY MODELS
+# ==========================================================
+
+class CategoryInfo(BaseModel):
+    key: str
+    label: str
+    docType: str
+    samplePrompt: str
+    description: Optional[str] = None
+    active: bool = True
+
+
+class CategoriesResponse(BaseModel):
+    categories: list[CategoryInfo]
+
+
+# ==========================================================
+# CONSULTATION STATE MODELS (for frontend sync)
+# ==========================================================
+
+class ComplaintInfo(BaseModel):
+    key: str
+    label: str
+    kind: Literal["topic", "symptom"] = "topic"
+    data: dict[str, str] = Field(default_factory=dict)
+    resolved: bool = False
+
+
+class ConsultationStateSnapshot(BaseModel):
+    conversation_id: str
+    active_topic: Optional[str] = None
+    age: Optional[str] = None
+    gender: Optional[str] = None
+    complaints: list[ComplaintInfo] = Field(default_factory=list)
+    conditions: list[str] = Field(default_factory=list)
+    medicines: list[str] = Field(default_factory=list)
+    allergies: list[str] = Field(default_factory=list)
+    temperature: Optional[str] = None
+    glucose: Optional[str] = None
+    guidance_given: bool = False
+    food_given: bool = False
+    turn_count: int = 0
+    emotional_cue: Optional[str] = None
+
+
+# ==========================================================
+# NUTRITION MODELS
+# ==========================================================
+
+class NutritionGuidance(BaseModel):
+    condition: str
+    recommended_foods: list[str] = Field(default_factory=list)
+    avoid_foods: list[str] = Field(default_factory=list)
+    hydration_tips: list[str] = Field(default_factory=list)
+    meal_timing: Optional[str] = None
+    portion_guidance: Optional[str] = None
+    special_notes: Optional[str] = None
+    restrictions: dict[str, str] = Field(default_factory=dict)  # e.g., {"fluid": "restricted", "potassium": "low"}
+
+
+class MealContext(BaseModel):
+    current_meal: Optional[str] = None  # "breakfast", "lunch", "dinner", "snack"
+    time_of_day: Optional[str] = None
+    is_fasting: bool = False
+
+
+# ==========================================================
+# FEEDBACK / ANALYTICS MODELS
+# ==========================================================
+
+class ChatFeedback(BaseModel):
+    conversation_id: str
+    message_id: str
+    rating: int = Field(ge=1, le=5)  # 1-5 stars
+    helpful: bool
+    comment: Optional[str] = Field(default=None, max_length=1000)
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+
+class ConversationSummary(BaseModel):
+    conversation_id: str
+    started_at: datetime
+    ended_at: Optional[datetime] = None
+    message_count: int = 0
+    topics: list[str] = Field(default_factory=list)
+    guidance_given: bool = False
+    escalated: bool = False
+    user_satisfaction: Optional[int] = Field(default=None, ge=1, le=5)
+
+
+# ==========================================================
+# ERROR RESPONSE MODELS
+# ==========================================================
+
+class APIError(BaseModel):
+    error: str
+    message: str
+    detail: Optional[str] = None
+    status_code: int
+    timestamp: str = Field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")
+
+
+class ValidationErrorDetail(BaseModel):
+    field: str
+    message: str
+    input: Optional[str] = None
+
+
+class ValidationErrorResponse(BaseModel):
+    error: Literal["validation_error"] = "validation_error"
+    message: str = "Request validation failed"
+    details: list[ValidationErrorDetail] = Field(default_factory=list)
+
+
+# ==========================================================
+# EXPORTS
+# ==========================================================
+
+__all__ = [
+    # Enums
+    "ChatMode",
+    "Language",
+    "GuardrailCategory",
+    "IntentType",
+    "DocumentType",
+    "RecordType",
+    "SkinAnalysisStatus",
+    "UploadStatus",
+    # Config
+    "ChatConfig",
+    # User
+    "UserProfile",
+    # Sources
+    "Source",
+    # Events
+    "StepEvent",
+    "SourcesEvent",
+    "TokenEvent",
+    "BlockedEvent",
+    "ErrorEvent",
+    "SuggestionsEvent",
+    "DoneEvent",
+    "ResetDoneEvent",
+    "UsageEvent",
+    "ServerEvent",
+    # Client messages
+    "ClientAskMessage",
+    "ClientResetMessage",
+    "ClientPhotoContextMessage",
+    "ClientMessage",
+    # Chat
+    "ChatMessage",
+    # Guardrails
+    "SafetyCheck",
+    "GuardrailResult",
+    # Metadata
+    "MetadataFilters",
+    # Routing
+    "RouteDecision",
+    # Upload
+    "UploadReportRequest",
+    "UploadReportResponse",
+    "UploadReportError",
+    # Skin
+    "SkinAnalyzeRequest",
+    "SkinAnalyzeResponse",
+    # Medical records
+    "MedicalRecordRequest",
+    "MedicalRecordItem",
+    "MedicalRecordAnalysis",
+    "MedicalRecordResponse",
+    # Voice
+    "VoiceTranscribeResponse",
+    "VoiceSpeakRequest",
+    # Health
+    "HealthCheckResponse",
+    # Categories
+    "CategoryInfo",
+    "CategoriesResponse",
+    # Consultation state
+    "ComplaintInfo",
+    "ConsultationStateSnapshot",
+    # Nutrition
+    "NutritionGuidance",
+    "MealContext",
+    # Feedback
+    "ChatFeedback",
+    "ConversationSummary",
+    # Errors
+    "APIError",
+    "ValidationErrorDetail",
+    "ValidationErrorResponse",
+]

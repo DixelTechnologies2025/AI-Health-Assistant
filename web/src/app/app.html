@@ -1,59 +1,677 @@
-<!-- app.html - chat UI. Each assistant answer shows a live "trace" of the diagram steps it went through. -->
-<main class="chat">
-  <header class="top">
-    <h1>Company Docs Assistant</h1>
-    <!-- Connection status dot (green = WebSocket open). -->
-    <span class="status" [class.online]="connected()">{{ connected() ? 'Connected' : 'Connecting…' }}</span>
-  </header>
+@if (!started()) {
+  <!-- ==================== ONBOARDING ==================== -->
+  <div class="onboard-shell">
+    <div class="onboard-panel anim-fade-up">
+      <div class="onboard-header">
+        <div class="logo-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+            <path d="M12 4v16M4 12h16" stroke-linecap="round" />
+          </svg>
+        </div>
+        <span class="pill-tag">Personal Clinical Companion</span>
+      </div>
 
-  <!-- Choose how the backend answers: fixed pipeline (your diagram) or AI agent with tools. -->
-  <div class="toolbar">
-    <label><input type="radio" name="mode" [checked]="mode() === 'pipeline'" (change)="mode.set('pipeline')" /> Pipeline (diagram flow)</label>
-    <label><input type="radio" name="mode" [checked]="mode() === 'agent'" (change)="mode.set('agent')" /> Agent (LLM picks tools)</label>
-    <button type="button" class="ghost" (click)="newChat()">New chat</button>
+      <h1>Set Up Your Care Profile</h1>
+      <p class="onboard-lead">
+        Your profile helps tailor symptom check-ins, allergy checks, and condition-safe Indian meal guidance.
+      </p>
+
+      <form class="form-stack" (submit)="$event.preventDefault(); startChat()">
+        <label class="input-group">
+          <span>Full Name *</span>
+          <input
+            type="text"
+            placeholder="e.g., Srikanth"
+            [value]="userName()"
+            (input)="userName.set($any($event.target).value)"
+            required
+          />
+        </label>
+
+        <div class="grid-2">
+          <label class="input-group">
+            <span>Age (years) *</span>
+            <input
+              type="number"
+              min="1"
+              max="120"
+              placeholder="20"
+              [value]="age()"
+              (input)="age.set($any($event.target).value)"
+              required
+            />
+          </label>
+
+          <label class="input-group">
+            <span>Gender *</span>
+            <select [value]="gender()" (change)="gender.set($any($event.target).value)" required>
+              <option value="">Select</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="input-group">
+          <span>Preferred Language</span>
+          <select [value]="language()" (change)="language.set($any($event.target).value)">
+            <option value="Simple English">Simple English</option>
+            <option value="English + Telugu">English + Telugu</option>
+            <option value="English + Hindi">English + Hindi</option>
+          </select>
+        </label>
+
+        <label class="input-group">
+          <span>Known Allergies (optional)</span>
+          <input
+            type="text"
+            placeholder="e.g., Penicillin, peanuts, dust"
+            [value]="allergies()"
+            (input)="allergies.set($any($event.target).value)"
+          />
+        </label>
+
+        <label class="input-group">
+          <span>Ongoing Conditions / Medicines (optional)</span>
+          <input
+            type="text"
+            placeholder="e.g., Kidney problem, diabetes, BP"
+            [value]="healthNotes()"
+            (input)="healthNotes.set($any($event.target).value)"
+          />
+        </label>
+
+        <button
+          type="submit"
+          class="btn-accent btn-block"
+          [disabled]="!userName().trim() || !age().trim() || !gender()"
+        >
+          Enter Care Portal
+        </button>
+      </form>
+    </div>
   </div>
+} @else {
+  <!-- ==================== TOP-NAV CLINICAL PORTAL ==================== -->
+  <div class="portal-shell">
+    <!-- Floating Glass Header -->
+    <header class="portal-nav">
+      <div class="nav-left">
+        <button type="button" class="brand-lockup" (click)="selectSection('Chat')">
+          <span class="logo-badge sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path d="M12 4v16M4 12h16" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>CarePulse AI</strong>
+            <small>Health Assistant</small>
+          </span>
+        </button>
 
-  <section class="messages">
-    @for (message of messages(); track $index) { <!-- One bubble per message. -->
-      <article class="bubble" [class.user]="message.role === 'user'" [class.blocked]="message.blocked">
-        @if (message.steps.length) { <!-- Trace: which diagram boxes ran, with details. -->
-          <details class="trace">
-            <summary>Flow trace ({{ message.steps.length }} steps)</summary>
-            <ol>
-              @for (step of message.steps; track step.name) {
-                <li>
-                  <span class="dot" [class.done]="step.status === 'done'"></span>
-                  <strong>{{ step.name }}</strong> {{ step.detail }}
-                </li>
-              }
-            </ol>
-          </details>
+        <span class="status-chip" [class.is-live]="connected()">
+          <span class="live-dot"></span>
+          {{ connected() ? 'Live' : 'Connecting' }}
+        </span>
+      </div>
+
+      <!-- Center Segmented Tabs -->
+      <nav class="nav-tabs" aria-label="Primary sections">
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeSection() === 'Chat'"
+          (click)="selectSection('Chat')"
+        >
+          Consultation
+        </button>
+
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeSection() === 'History'"
+          (click)="selectSection('History')"
+        >
+          History
+          @if (chatHistory().length > 0) {
+            <span class="tab-count">{{ chatHistory().length }}</span>
+          }
+        </button>
+
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeSection() === 'Health Reports'"
+          (click)="selectSection('Health Reports')"
+        >
+          Records
+          @if (reports().length > 0) {
+            <span class="tab-count">{{ reports().length }}</span>
+          }
+        </button>
+
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeSection() === 'Settings'"
+          (click)="selectSection('Settings')"
+        >
+          Profile
+        </button>
+      </nav>
+
+      <!-- Right Controls -->
+      <div class="nav-right">
+        <label for="langPicker" class="sr-only">Reply language</label>
+        <select
+          id="langPicker"
+          class="lang-pill"
+          [value]="language()"
+          (change)="language.set($any($event.target).value)"
+        >
+          <option value="Simple English">Simple English</option>
+          <option value="English + Telugu">English + Telugu</option>
+          <option value="English + Hindi">English + Hindi</option>
+        </select>
+
+        @if (activeSection() === 'Chat' && messages().length > 0) {
+          <button
+            type="button"
+            class="new-chat-pill"
+            (click)="newChat()"
+            [disabled]="busy()"
+          >
+            + New Chat
+          </button>
         }
 
-        <p class="text">{{ message.text || (message.role === 'assistant' ? 'Thinking…' : '') }}</p>
+        <button
+          type="button"
+          class="avatar-pill"
+          (click)="selectSection('Settings')"
+          title="Open patient profile"
+        >
+          <span class="avatar-circle">{{ userName().slice(0, 2).toUpperCase() || 'PT' }}</span>
+          <span class="avatar-label">{{ userName() }}</span>
+        </button>
+      </div>
+    </header>
 
-        @if (message.sources.length) { <!-- Citation chips, decided by the backend code (not the LLM). -->
-          <div class="sources">
-            @for (source of message.sources; track source.number) {
-              <span class="chip">[{{ source.number }}] {{ source.fileName }} · p.{{ source.page }}
-                @if (source.score !== null) { · {{ source.score }} }
-              </span>
+    <!-- ==================== VIEW 1: CONSULTATION ==================== -->
+    @if (activeSection() === 'Chat') {
+      <main class="stage-scroll" #messagesContainer>
+        @if (messages().length === 0) {
+          <div class="hero-grid">
+            <!-- Left Column: Greeting & Active Patient Snapshot -->
+            <div class="hero-left anim-fade-up">
+              <div class="greeting-badge">
+                <span class="live-dot"></span>
+                Personalized for {{ language() }}
+              </div>
+
+              <h1 class="hero-title">
+                Hello, <span class="cap-name">{{ userName() }}</span>
+              </h1>
+              <p class="hero-copy">
+                Describe your symptoms for a calm, guided check-in, ask for condition-safe Indian meals, or upload a report or skin photo for clear explanations.
+              </p>
+
+              <div class="patient-snapshot">
+                <div class="snapshot-top">
+                  <span class="snapshot-heading">ACTIVE PATIENT CONTEXT</span>
+                  <button type="button" class="link-btn" (click)="selectSection('Settings')">
+                    Edit profile
+                  </button>
+                </div>
+                <div class="snapshot-chips">
+                  <span class="meta-chip">{{ age() }} yrs &bull; {{ gender() }}</span>
+                  <span class="meta-chip">Allergies: {{ allergies() || 'None reported' }}</span>
+                  @if (healthNotes()) {
+                    <span class="meta-chip highlight">Notes: {{ healthNotes() }}</span>
+                  }
+                </div>
+              </div>
+
+              <div class="emergency-strip">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 8v4M12 16h.01" stroke-linecap="round" />
+                </svg>
+                <span>
+                  For chest pain, trouble breathing, or severe symptoms, call <strong>112 / 108</strong> immediately.
+                </span>
+              </div>
+            </div>
+
+            <!-- Right Column: Interactive Care Cards & Condition Pills -->
+            <div class="hero-right">
+              <div class="care-cards">
+                <button
+                  type="button"
+                  class="care-tile anim-fade-up delay-1"
+                  (click)="useSuggestion('I have a fever since yesterday')"
+                  [disabled]="busy() || !connected()"
+                >
+                  <div class="tile-icon teal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />
+                    </svg>
+                  </div>
+                  <div class="tile-copy">
+                    <strong>Symptom Check-In</strong>
+                    <span>Step-by-step triage for fever, pain, cough & more</span>
+                  </div>
+                  <span class="tile-chevron" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
+                      <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  class="care-tile anim-fade-up delay-2"
+                  (click)="useSuggestion('What food should I eat right now?')"
+                  [disabled]="busy() || !connected()"
+                >
+                  <div class="tile-icon emerald">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M3 11h18M5 11a7 7 0 0 0 14 0M8 21h8M12 18v3" stroke-linecap="round" />
+                    </svg>
+                  </div>
+                  <div class="tile-copy">
+                    <strong>Condition-Safe Meal Plan</strong>
+                    <span>Time-aware Indian meals & safety-checked fluids</span>
+                  </div>
+                  <span class="tile-chevron" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
+                      <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  class="care-tile anim-fade-up delay-3"
+                  (click)="useSuggestion('I have skin rashes')"
+                  [disabled]="busy() || !connected()"
+                >
+                  <div class="tile-icon indigo">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </div>
+                  <div class="tile-copy">
+                    <strong>Skin Photo & Lab Review</strong>
+                    <span>Upload a rash photo, lab report, or prescription</span>
+                  </div>
+                  <span class="tile-chevron" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
+                      <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </span>
+                </button>
+              </div>
+
+              <div class="condition-cloud anim-fade-up delay-4">
+                <div class="cloud-label">QUICK START BY CONDITION</div>
+                <div class="cloud-items">
+                  @for (cat of activeCategories(); track cat.key) {
+                    <button
+                      type="button"
+                      class="cond-pill"
+                      (click)="useSuggestion(cat.samplePrompt)"
+                      [disabled]="busy() || !connected()"
+                    >
+                      {{ cat.label }}
+                    </button>
+                  }
+                </div>
+              </div>
+            </div>
+          </div>
+        } @else {
+          <!-- Active Consultation Stream -->
+          <div class="chat-stream">
+            @for (msg of messages(); track $index) {
+              @if (msg.role === 'user') {
+                <div class="msg-user-wrap anim-msg-in">
+                  <div class="msg-user">
+                    @if (msg.imageUrl) {
+                      <img [src]="msg.imageUrl" alt="Uploaded skin photo" class="uploaded-thumb" />
+                    }
+                    <div>{{ msg.text }}</div>
+                  </div>
+                </div>
+              } @else {
+                <div class="msg-ai-wrap anim-msg-in">
+                  <div class="ai-emblem" [class.is-thinking]="busy() && $last" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                      <path d="M12 4v16M4 12h16" stroke-linecap="round" />
+                    </svg>
+                  </div>
+
+                  <div class="msg-ai" [class.is-blocked]="msg.blocked">
+                    <div class="msg-ai-meta">
+                      <span class="ai-title">CarePulse Assistant</span>
+                      @if (getResponseTime($index); as elapsed) {
+                        <span class="latency-badge">{{ elapsed }}s</span>
+                      }
+                      @if (msg.text && !busy()) {
+                        <button
+                          type="button"
+                          class="tts-btn"
+                          (click)="speakMessage(msg.text, $index)"
+                        >
+                          {{ speakingIndex() === $index ? 'Stop' : 'Listen' }}
+                        </button>
+                      }
+                    </div>
+
+                    @if (msg.text) {
+                      <div class="msg-markdown" [innerHTML]="formatMessage(msg.text)"></div>
+                    } @else {
+                      <div class="ecg-loader" role="status" aria-label="Reviewing symptoms and clinical safety checks">
+                        <svg class="ecg-svg" viewBox="0 0 180 42" fill="none">
+                          <path
+                            class="ecg-track"
+                            d="M0 22 H42 L50 22 L56 10 L64 34 L72 6 L80 36 L87 22 H125 L133 22 L139 13 L146 31 L153 22 H180"
+                            stroke="currentColor"
+                            stroke-width="2.4"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                          <path
+                            class="ecg-wave"
+                            d="M0 22 H42 L50 22 L56 10 L64 34 L72 6 L80 36 L87 22 H125 L133 22 L139 13 L146 31 L153 22 H180"
+                            stroke="currentColor"
+                            stroke-width="2.6"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                        <span class="ecg-label">Checking symptoms &amp; safety guidelines...</span>
+                      </div>
+                    }
+
+                    @if (msg.sources.length > 0) {
+                      <div class="source-list">
+                        @for (src of msg.sources; track src.number) {
+                          <span class="source-badge">{{ src.fileName }} &bull; p.{{ src.page }}</span>
+                        }
+                      </div>
+                    }
+
+                    @if (msg.steps.length > 0) {
+                      <details class="checks-accordion">
+                        <summary>Safety & clinical checks ({{ msg.steps.length }})</summary>
+                        <div class="checks-grid">
+                          @for (st of msg.steps; track st.name) {
+                            @if (st.name) {
+                              <div class="check-row">
+                                <strong>{{ st.name }}:</strong> {{ st.detail }}
+                              </div>
+                            }
+                          }
+                        </div>
+                      </details>
+                    }
+                  </div>
+                </div>
+              }
             }
           </div>
         }
-      </article>
-    } @empty {
-      <p class="hint">Ask about your documents, e.g. “Which HR policies do we have?” or “How many leave days do I get?”</p>
-    }
-  </section>
+      </main>
 
-  <form class="composer" (submit)="$event.preventDefault(); send()">
-    <input
-      [value]="question()"
-      (input)="question.set($any($event.target).value)"
-      placeholder="Ask a question…"
-      [disabled]="busy()"
-    />
-    <button type="submit" [disabled]="busy() || !question().trim() || !connected()">Send</button>
-  </form>
-</main>
+      <!-- Floating Bottom Composer -->
+      <footer class="dock-wrap">
+        @if (messages().length > 0 && !busy()) {
+          <div class="reply-chips anim-fade-up" aria-label="One-tap replies">
+            <button type="button" class="reply-chip" (click)="useSuggestion('Yes')">Yes</button>
+            <button type="button" class="reply-chip" (click)="useSuggestion('No')">No</button>
+            <button type="button" class="reply-chip" (click)="useSuggestion('Since yesterday')">Since yesterday</button>
+            <button type="button" class="reply-chip" (click)="useSuggestion('Mild')">Mild</button>
+            <button type="button" class="reply-chip" (click)="useSuggestion('Moderate')">Moderate</button>
+            <button type="button" class="reply-chip" (click)="useSuggestion('What food can I eat?')">Safe foods</button>
+          </div>
+        }
+
+        <form class="dock-bar" (submit)="$event.preventDefault(); send()">
+          <div class="dock-tools">
+            <label class="dock-tool" title="Upload Health Report (PDF/DOCX/TXT)" aria-label="Upload Health Report">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" stroke-linecap="round" />
+              </svg>
+              <span>Report</span>
+              <input type="file" accept=".pdf,.docx,.txt,.md" (change)="onReportSelected($event)" hidden />
+            </label>
+
+            <label class="dock-tool" title="Upload Skin Photo" aria-label="Upload Skin Photo">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <span>Photo</span>
+              <input type="file" accept="image/*" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
+            </label>
+
+            <label class="dock-tool" title="Upload Prescription" aria-label="Upload Prescription">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10.5 20.5L3.5 13.5a4.95 4.95 0 1 1 7-7l7 7a4.95 4.95 0 1 1-7 7z" />
+                <path d="M8.5 8.5l7 7" />
+              </svg>
+              <span>Rx</span>
+              <input type="file" accept=".pdf,image/*" (change)="onMedicalRecordSelected($event, 'prescription')" [disabled]="busy()" hidden />
+            </label>
+          </div>
+
+          <input
+            type="text"
+            class="dock-input"
+            placeholder="Describe your symptoms, temperature, or question..."
+            [value]="question()"
+            (input)="question.set($any($event.target).value)"
+            [disabled]="busy() || !connected()"
+            aria-label="Message AI Health Assistant"
+          />
+
+          <button
+            type="button"
+            class="icon-circle mic"
+            [class.is-recording]="recording()"
+            (click)="toggleVoiceRecording()"
+            [disabled]="busy() || !connected()"
+            [title]="recording() ? 'Stop recording' : 'Voice input'"
+            aria-label="Voice input"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="2" width="6" height="11" rx="3" />
+              <path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8" stroke-linecap="round" />
+            </svg>
+          </button>
+
+          <button
+            type="submit"
+            class="icon-circle send"
+            [disabled]="busy() || !connected() || !question().trim()"
+            aria-label="Send message"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </form>
+
+        <div class="dock-footnote">
+          Informational health guidance only &mdash; not a medical diagnosis. In an emergency, call <strong>112 / 108</strong>.
+        </div>
+      </footer>
+    }
+
+    <!-- ==================== VIEW 2: HISTORY ==================== -->
+    @if (activeSection() === 'History') {
+      <main class="subpage-scroll">
+        <div class="subpage-box anim-fade-up">
+          <div class="subpage-head">
+            <div>
+              <h2>Consultation History</h2>
+              <p>Reopen or review any previous symptom check-in.</p>
+            </div>
+            @if (chatHistory().length > 0) {
+              <button type="button" class="btn-danger-soft" (click)="clearAllHistory()">Clear All</button>
+            }
+          </div>
+
+          <input
+            type="search"
+            class="filter-input"
+            placeholder="Search saved consultations..."
+            [value]="historySearch()"
+            (input)="historySearch.set($any($event.target).value)"
+          />
+
+          @if (filteredHistory().length === 0) {
+            <div class="empty-state">No consultations found yet.</div>
+          } @else {
+            <div class="item-list">
+              @for (item of filteredHistory(); track item.id) {
+                <div class="item-row">
+                  <div class="item-info" (click)="openHistoryItem(item)">
+                    <strong>{{ item.title }}</strong>
+                    <span>{{ item.messages.length }} messages</span>
+                  </div>
+                  <div class="item-btns">
+                    <button type="button" class="btn-teal-soft" (click)="openHistoryItem(item)">Open</button>
+                    <button type="button" class="btn-danger-soft" (click)="deleteHistoryItem(item.id, $event)">Delete</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </main>
+    }
+
+    <!-- ==================== VIEW 3: HEALTH REPORTS ==================== -->
+    @if (activeSection() === 'Health Reports') {
+      <main class="subpage-scroll">
+        <div class="subpage-box anim-fade-up">
+          <div class="subpage-head">
+            <div>
+              <h2>Health Reports & Prescriptions</h2>
+              <p>Upload lab reports or prescriptions to ask grounded questions.</p>
+            </div>
+            <label class="btn-accent">
+              + Upload Report
+              <input type="file" accept=".pdf,.docx,.txt,.md" (change)="onReportSelected($event)" hidden />
+            </label>
+          </div>
+
+          @if (uploadMessage()) {
+            <div class="toast-ok">{{ uploadMessage() }}</div>
+          }
+
+          @if (reports().length === 0) {
+            <div class="empty-state">No health reports uploaded yet.</div>
+          } @else {
+            <div class="item-list">
+              @for (rep of reports(); track rep.id) {
+                <div class="item-row">
+                  <div class="item-info">
+                    <strong>{{ rep.name }}</strong>
+                    <span>{{ rep.sizeLabel }} &bull; {{ rep.status }}</span>
+                    @if (rep.summary) {
+                      <p class="item-desc">{{ rep.summary }}</p>
+                    }
+                  </div>
+                  <div class="item-btns">
+                    <button type="button" class="btn-teal-soft" (click)="askAboutReport(rep)">Ask AI</button>
+                    <button type="button" class="btn-danger-soft" (click)="removeReport(rep.id)">Remove</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </main>
+    }
+
+    <!-- ==================== VIEW 4: PROFILE & SETTINGS ==================== -->
+    @if (activeSection() === 'Settings') {
+      <main class="subpage-scroll">
+        <div class="subpage-box anim-fade-up">
+          <div class="subpage-head">
+            <div>
+              <h2>Patient Profile & Settings</h2>
+              <p>Keep your allergies, age, and chronic conditions accurate for safer guidance.</p>
+            </div>
+          </div>
+
+          @if (settingsSaved()) {
+            <div class="toast-ok">Profile saved successfully.</div>
+          }
+
+          <form class="profile-form-card" (submit)="$event.preventDefault(); saveSettings()">
+            <div class="grid-2">
+              <label class="input-group">
+                <span>Full Name</span>
+                <input type="text" [value]="userName()" (input)="userName.set($any($event.target).value)" />
+              </label>
+
+              <label class="input-group">
+                <span>Age (years)</span>
+                <input type="number" [value]="age()" (input)="age.set($any($event.target).value)" />
+              </label>
+            </div>
+
+            <div class="grid-2">
+              <label class="input-group">
+                <span>Gender</span>
+                <select [value]="gender()" (change)="gender.set($any($event.target).value)">
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
+              </label>
+
+              <label class="input-group">
+                <span>Reply Language</span>
+                <select [value]="language()" (change)="language.set($any($event.target).value)">
+                  <option value="Simple English">Simple English</option>
+                  <option value="English + Telugu">English + Telugu</option>
+                  <option value="English + Hindi">English + Hindi</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="input-group">
+              <span>Allergies</span>
+              <input type="text" [value]="allergies()" (input)="allergies.set($any($event.target).value)" placeholder="None reported" />
+            </label>
+
+            <label class="input-group">
+              <span>Ongoing Conditions & Regular Medicines</span>
+              <input type="text" [value]="healthNotes()" (input)="healthNotes.set($any($event.target).value)" placeholder="e.g., Kidney problem, Type 2 diabetes, Metformin" />
+            </label>
+
+            <div class="input-group">
+              <span>Consultation Mode</span>
+              <div class="mode-pills">
+                <button type="button" [class.active]="mode() === 'pipeline'" (click)="mode.set('pipeline')">Clinical Safety Pipeline</button>
+                <button type="button" [class.active]="mode() === 'agent'" (click)="mode.set('agent')">Agent Mode</button>
+              </div>
+            </div>
+
+            <div class="form-footer">
+              <button type="submit" class="btn-accent">Save Profile</button>
+              <button type="button" class="btn-danger-soft" (click)="resetProfile()">Reset Profile</button>
+            </div>
+          </form>
+        </div>
+      </main>
+    }
+  </div>
+}

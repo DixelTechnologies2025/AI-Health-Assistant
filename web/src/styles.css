@@ -1,1 +1,92 @@
-/* You can add global styles to this file, and also import other style files */
+
+/* AI Health Chatbot - Global Styles */
+
+body {
+  background: #f5f7fb;
+}
+
+/* Main chatbot response */
+.markdown-content {
+  font-size: 15px;
+  line-height: 1.5;
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+
+/* Headings */
+.markdown-content h1 {
+  font-size: 23px;
+  color: #155eaa;
+  margin: 12px 0 8px;
+}
+
+.markdown-content h2 {
+  font-size: 20px;
+  color: #155eaa;
+  margin: 10px 0 6px;
+}
+body {
+  margin: 0;
+  background: #f1f5f9;
+  font-family: Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button {
+  transition: all 0.2s ease;
+}
+
+.markdown-content h3,
+.markdown-content h4 {
+  font-size: 17px;
+  color: #2563a6;
+  margin: 8px 0 5px;
+}
+
+/* Paragraphs */
+.markdown-content p {
+  margin: 5px 0;
+}
+
+/* Lists */
+.markdown-content ul,
+.markdown-content ol {
+  margin: 6px 0;
+  padding-left: 24px;
+}
+
+/* Food items */
+.markdown-content li {
+  margin: 5px 0;
+  line-height: 1.5;
+}
+
+/* Bold text */
+.markdown-content strong {
+  color: #174b80;
+  font-weight: 700;
+}
+
+/* Tables */
+.markdown-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+}
+
+.markdown-content th,
+.markdown-content td {
+  border: 1px solid #dbe5f0;
+  padding: 8px;
+  text-align: left;
+}
+
+/* Horizontal lines */
+.markdown-content hr {
+  border: 0;
+  border-top: 1px solid #dbe5f0;
+  margin: 10px 0;
+}

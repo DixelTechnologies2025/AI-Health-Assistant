@@ -5,7 +5,10 @@ import { Observable, map, retry } from 'rxjs'; // RxJS operators.
 import { webSocket, WebSocketSubject } from 'rxjs/webSocket'; // RxJS's WebSocket wrapper.
 import { ClientMessage, ServerEvent } from './chat.models'; // Message types.
 
-const WS_URL = 'ws://localhost:8000/ws/chat'; // Local backend. On Azure: 'wss://<your-app>.azurewebsites.net/ws/chat' (wss = TLS).
+const WS_URL =
+  typeof window !== 'undefined' && window.location.port !== '4200'
+    ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/chat`
+    : 'ws://localhost:8000/ws/chat';
 
 @Injectable({ providedIn: 'root' }) // One shared instance = one shared connection for the whole app.
 export class ChatSocketService {

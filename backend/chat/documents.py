@@ -1,16 +1,31 @@
-# documents.py - converts a Cosmos item into a LangChain Document, so BOTH search branches return the same type.
-# Everything downstream (merge, prompt, citations, agent tools) then only deals with Document(page_content, metadata).
+# documents.py - Document conversion utilities
 
-from langchain_core.documents import Document  # LangChain's text container.
+from langchain_core.documents import Document
 
 
-def to_document(item: dict, source: str, score: float | None = None) -> Document:  # Cosmos dict -> Document.
+def to_document(item: dict, source: str = "semantic", score: float | None = None) -> Document:
+    """Convert store item to LangChain Document."""
+    metadata = item.get("metadata", {})
+    
+    doc_metadata = {
+        "fileName": metadata.get("fileName"),
+        "page": metadata.get("page"),
+        "chunkIndex": metadata.get("chunkIndex"),
+        "docType": metadata.get("docType"),
+        "department": metadata.get("department"),
+        "year": metadata.get("year"),
+        "contentHash": metadata.get("contentHash"),
+        "documentId": metadata.get("documentId"),
+        "source": source,
+    }
+    
+    if score is not None:
+        doc_metadata["score"] = score
+    
+    # Remove None values
+    doc_metadata = {k: v for k, v in doc_metadata.items() if v is not None}
+    
     return Document(
-        page_content=item["text"],  # The chunk text.
-        metadata={  # Stored metadata + a few extra fields we need later:
-            **item["metadata"],  # fileName, title, department, docType, year, page, chunkIndex... (** = spread, like {...obj}).
-            "chunkId": item["id"],  # Cosmos id - used to remove duplicates when merging.
-            "score": score,  # Cosine similarity (semantic search) or None (SQL search).
-            "source": source,  # "semantic" or "metadata": which branch found it.
-        },
+        page_content=item.get("text", ""),
+        metadata=doc_metadata
     )

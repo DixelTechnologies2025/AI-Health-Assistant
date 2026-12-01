@@ -63,22 +63,64 @@ def extract_with_docintel(path: str) -> list[Document]:  # AZURE: Document Intel
     return make_documents(file_name, title or file_name, page_texts, page_images)  # Build the Documents.
 
 
-def extract_locally(path: str) -> list[Document]:  # LOCAL: pypdf for PDFs, plain reading for .md/.txt.
-    file_name = os.path.basename(path)  # File name.
-    if os.path.splitext(path)[1].lower() in (".md", ".txt"):  # A text file? splitext("a.md") = ("a", ".md").
-        with open(path, encoding="utf-8") as file:  # Read it as text.
-            text = file.read()  # Whole file.
-        first_line = text.strip().splitlines()[0] if text.strip() else file_name  # First line, e.g. "# Leave Policy".
-        title = first_line.lstrip("# ").strip() or file_name  # Remove markdown "# " -> "Leave Policy".
-        return make_documents(file_name, title, {1: [text]}, {})  # One "page".
+def extract_locally(path: str) -> list[Document]:
+    file_name = os.path.basename(path)
+    extension = os.path.splitext(path)[1].lower()
 
-    from pypdf import PdfReader  # Imported here: only needed for PDFs in local mode.
+    # Read Word documents
+    if extension == ".docx":
+        from docx import Document as WordDocument
 
-    reader = PdfReader(path)  # Open the PDF.
-    page_texts = {number: [page.extract_text() or ""] for number, page in enumerate(reader.pages, start=1)}  # page -> text.
-    title = (reader.metadata.title if reader.metadata else None) or file_name  # PDF's own title, else the file name.
-    return make_documents(file_name, title, page_texts, {})  # pypdf can't caption images, so none.
+        doc = WordDocument(path)
+        text_parts = []
 
+        for paragraph in doc.paragraphs:
+            if paragraph.text.strip():
+                text_parts.append(paragraph.text)
+
+        for table in doc.tables:
+            for row in table.rows:
+                row_text = " | ".join(
+                    cell.text.strip() for cell in row.cells
+                )
+                text_parts.append(row_text)
+
+        text = "\n\n".join(text_parts)
+        title = file_name.replace(".docx", "")
+
+        return make_documents(file_name, title, {1: [text]}, {})
+
+    # Read Markdown and text files
+    elif extension in (".md", ".txt"):
+        with open(path, encoding="utf-8") as file:
+            text = file.read()
+
+        first_line = text.strip().splitlines()[0] if text.strip() else file_name
+        title = first_line.lstrip("# ").strip()
+
+        return make_documents(file_name, title, {1: [text]}, {})
+
+    # Read PDF documents
+    elif extension == ".pdf":
+        from pypdf import PdfReader
+
+        reader = PdfReader(path)
+        page_texts = {
+            number: [page.extract_text() or ""]
+            for number, page in enumerate(reader.pages, start=1)
+        }
+
+        title = (
+            reader.metadata.title
+            if reader.metadata and reader.metadata.title
+            else file_name
+        )
+
+        return make_documents(file_name, title, page_texts, {})
+
+    else:
+        raise ValueError(f"Unsupported file type: {extension}")
 
 def extract_document(path: str) -> list[Document]:  # The function ingest.py calls.
-    return extract_locally(path) if config.USE_LOCAL else extract_with_docintel(path)  # Pick by AI_PROVIDER.
+    use_azure = getattr(config, "AI_PROVIDER", "").lower() == "azure" and not config.USE_LOCAL
+    return extract_with_docintel(path) if use_azure else extract_locally(path)

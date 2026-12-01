@@ -1,81 +1,126 @@
-# ingest.py - runs the WHOLE top half of the diagram for one file:
-#   pdfs/docs -> extract (meta, paras, images) -> meta + text -> split 1800/200 -> embeddings + metadata + text -> Cosmos DB
-# Usage (from the project folder):
-#   python -m backend.ingestion.ingest "C:\docs\leave-policy.pdf" --department hr --doc-type policy --year 2025
-# Run this ONCE per document (or again when the document changes). Chat never re-reads the PDF - it only reads Cosmos.
+﻿# ingest.py - Expandable document ingestion CLI for ChromaDB (PDF/DOCX, duplicate detection, updates & removal).
+# Usage:
+#   python -m backend.ingestion.ingest "backend\ingestion\health-reports\Fever_Report.docx" --department health --doc-type fever --year 2026
 
-import argparse  # Reads command-line arguments (like yargs/commander in Node).
-import re  # Regular expressions.
-from datetime import datetime, timezone  # For the "ingestedAt" timestamp.
+import argparse
+from datetime import datetime, timezone
+import hashlib
+from pathlib import Path
+import re
 
-from backend import config, store  # AI_PROVIDER + the vector store (Cosmos DB or the local JSON file).
-from backend.ingestion.chunker import split_into_chunks  # Step 2 (LangChain splitter).
-from backend.ingestion.embedder import embed_texts  # Step 3 (LangChain embeddings).
-from backend.ingestion.extract import extract_document  # Step 1 (Document Intelligence / pypdf -> LangChain Documents).
-from backend.models import ChunkItem, ChunkMetadata  # Shape of a stored item.
-
-
-def make_document_id(file_name: str) -> str:  # Cosmos ids must not contain / \ ? #, so make a safe id.
-    return re.sub(r"[^a-zA-Z0-9_-]", "-", file_name.lower())  # "Leave Policy.pdf" -> "leave-policy-pdf".
+from backend import config, store
+from backend.chat.disease_registry import DISEASE_CATEGORIES
+from backend.ingestion.chunker import split_into_chunks
+from backend.ingestion.embedder import embed_texts
+from backend.ingestion.extract import extract_document
 
 
-def ingest_file(path: str, department: str, doc_type: str, year: int | None) -> int:  # The full ingestion pipeline.
-    extractor = "pypdf (local)" if config.USE_LOCAL else "Document Intelligence"  # Which extractor runs.
-    print(f"1) Extracting {path} with {extractor}...")  # f"..." = template string `...${x}...`.
-    pages = extract_document(path)  # BOXES "extracts like meta, paras, images" + "meta + text": one Document per page.
-    if not pages:  # Nothing readable?
-        print("   No text found - nothing to ingest.")  # e.g. an empty or broken file.
-        return 0  # Stop.
-    title = pages[0].metadata["title"]  # Same title on every page.
-    print(f"   {len(pages)} pages with text. Title: {title}")  # Progress.
+def make_document_id(file_name: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]", "-", file_name.lower())
 
-    print("2) Splitting into chunks of max 1800 chars with 200 overlap...")  # BOX: "text -- split them".
-    chunks = split_into_chunks(pages)  # LangChain splitter; each chunk keeps its page's metadata.
-    print(f"   {len(chunks)} chunks.")  # Count.
 
-    print("3) Creating embeddings...")  # BOX: "embeddings".
-    vectors = embed_texts([f"{title}\n{chunk.page_content}" for chunk in chunks])  # Title prefix gives each chunk context.
+def compute_file_hash(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(65536), b""):
+            h.update(block)
+    return h.hexdigest()
 
-    target = config.LOCAL_STORE_PATH if config.USE_LOCAL else "Cosmos DB"  # Where it goes.
-    print(f"4) Saving embeddings + metadata + text to {target}...")  # BOX: "cosmosdb (vector storage)".
-    file_name = chunks[0].metadata["fileName"]  # File name (from the metadata).
-    document_id = make_document_id(file_name)  # Partition key value.
-    removed = store.delete_document(document_id)  # Re-ingesting? Remove the old chunks first (no duplicates).
-    if removed:  # 0 counts as False.
-        print(f"   Removed {removed} old chunks of this document.")  # Only printed when re-ingesting.
 
-    now = datetime.now(timezone.utc).isoformat()  # e.g. "2026-10-25T10:00:00+00:00".
-    items = []  # All items for this document.
-    for index, (chunk, vector) in enumerate(zip(chunks, vectors)):  # zip pairs chunk[i] with vector[i]; enumerate adds i.
-        item = ChunkItem(  # BOX: "embeddings + metadata + text" - one stored item.
-            id=f"{document_id}-{index:04d}",  # e.g. "leave-policy-pdf-0003". :04d = pad with zeros.
-            documentId=document_id,  # Partition key.
-            text=chunk.page_content,  # TEXT.
-            embedding=vector,  # EMBEDDING.
-            metadata=ChunkMetadata(  # METADATA: what LangChain carried along + what you passed on the command line.
-                fileName=file_name,  # File.
-                title=title,  # Title.
-                department=department.lower(),  # Store lowercase so filters match regardless of casing.
-                docType=doc_type.lower(),  # Same.
-                year=year,  # Optional year.
-                page=chunk.metadata["page"],  # Page for citations.
-                chunkIndex=index,  # Order in the document.
-                imageCaptions=chunk.metadata["imageCaptions"],  # Images on that page.
-                ingestedAt=now,  # When.
-            ),
+def remove_document_by_filename(file_name: str) -> int:
+    document_id = make_document_id(file_name)
+    removed = store.delete_document(document_id)
+    print(f"Removed {removed} chunks for '{file_name}' (id: {document_id}).")
+    return removed
+
+
+def ingest_file(
+    path: str,
+    department: str,
+    doc_type: str,
+    year: int | None = None,
+    force: bool = False,
+) -> int:
+    normalized_type = doc_type.strip().lower()
+    if normalized_type in DISEASE_CATEGORIES and not DISEASE_CATEGORIES[normalized_type].active:
+        print(
+            f"Note: Category '{normalized_type}' is currently marked inactive in disease_registry.py. "
+            "Chunks will be stored safely and ignored in chat until activated."
         )
-        items.append(item.model_dump())  # model_dump() = to a plain dict (JSON-ready).
-    store.upsert_chunks(items)  # upsert = insert, or replace if the id already exists.
 
-    print(f"Done: {len(chunks)} chunks stored for '{file_name}'.")  # Finished.
-    return len(chunks)  # Count for callers.
+    content_hash = compute_file_hash(path)
+    if not force:
+        existing = store.document_hash_exists(content_hash)
+        if existing:
+            print(f"Skipped duplicate document: '{Path(path).name}' matches already indexed '{existing}'. Use --force to re-index.")
+            return 0
+
+    extractor = "local extractor (pypdf/docx)" if config.USE_LOCAL else "Document Intelligence"
+    print(f"1) Extracting {path} with {extractor}...")
+    pages = extract_document(path)
+    if not pages:
+        print("   No text found - nothing to ingest.")
+        return 0
+    title = pages[0].metadata["title"]
+    print(f"   {len(pages)} pages with text. Title: {title}")
+
+    print("2) Splitting into chunks of max 1800 chars with 200 overlap...")
+    chunks = split_into_chunks(pages)
+    print(f"   {len(chunks)} chunks.")
+
+    print("3) Creating embeddings...")
+    vectors = embed_texts([f"{title}\n{chunk.page_content}" for chunk in chunks])
+
+    print("4) Saving embeddings + metadata + text to ChromaDB...")
+    file_name = chunks[0].metadata["fileName"]
+    document_id = make_document_id(file_name)
+    removed = store.delete_document(document_id)
+    if removed:
+        print(f"   Updated existing document: removed {removed} old chunks.")
+
+    now = datetime.now(timezone.utc).isoformat()
+    items = []
+    for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
+        metadata = {
+            "fileName": file_name,
+            "title": title,
+            "department": department.lower(),
+            "docType": normalized_type,
+            "page": chunk.metadata["page"],
+            "chunkIndex": index,
+            "imageCaptions": chunk.metadata.get("imageCaptions", []),
+            "ingestedAt": now,
+            "contentHash": content_hash,
+        }
+        if year is not None:
+            metadata["year"] = year
+
+        items.append(
+            {
+                "id": f"{document_id}-{index:04d}",
+                "documentId": document_id,
+                "text": chunk.page_content,
+                "embedding": vector,
+                "metadata": metadata,
+            }
+        )
+
+    store.upsert_chunks(items)
+    print(f"Done: {len(chunks)} chunks stored for '{file_name}' under category '{normalized_type}'.")
+    return len(chunks)
 
 
-if __name__ == "__main__":  # Only when run directly (python -m backend.ingestion.ingest ...), not when imported.
-    parser = argparse.ArgumentParser(description="Ingest a document into Cosmos DB for the RAG chatbot.")  # CLI definition.
-    parser.add_argument("path", help="Path to a PDF / DOCX / image file")  # Required positional argument.
-    parser.add_argument("--department", required=True, help="e.g. hr, it, finance")  # Metadata for the SQL branch.
-    parser.add_argument("--doc-type", required=True, help="e.g. policy, manual, faq")  # Becomes args.doc_type.
-    parser.add_argument("--year", type=int, default=None, help="Year of the document, e.g. 2025")  # Optional.
-    args = parser.parse_args()  # Read sys.argv.
-    ingest_file(args.path, args.department, args.doc_type, args.year)  # Go.
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Ingest, update, or remove a health report in ChromaDB.")
+    parser.add_argument("path", help="Path to a PDF / DOCX file (or filename when using --delete)")
+    parser.add_argument("--department", default="health", help="e.g. health, general")
+    parser.add_argument("--doc-type", default="report", help="e.g. fever, diabetes, headache, skin, or future category")
+    parser.add_argument("--year", type=int, default=None, help="Year of the document, e.g. 2026")
+    parser.add_argument("--force", action="store_true", help="Re-ingest even if identical content hash exists")
+    parser.add_argument("--delete", action="store_true", help="Remove all indexed chunks for the given filename")
+    args = parser.parse_args()
+
+    if args.delete:
+        remove_document_by_filename(Path(args.path).name)
+    else:
+        ingest_file(args.path, args.department, args.doc_type, args.year, force=args.force)

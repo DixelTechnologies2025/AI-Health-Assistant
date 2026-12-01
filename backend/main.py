@@ -1,75 +1,832 @@
-# main.py - the web server. Angular talks to it over a WebSocket.
-# Run (from the project folder):   uvicorn backend.main:app --port 8000
-#
-# WHY A WEBSOCKET (instead of a normal HTTP POST)?
-# - One connection stays open, and the server can PUSH many messages: progress steps, sources, tokens, done.
-# - Two-way: the browser can send the next question (or "reset") on the same connection.
-# - The connection itself is the "chat session", so the server keeps the history per connection (see `history` below).
-#
-# Message protocol (JSON):
-#   Browser -> server:  {"type": "ask", "question": "...", "mode": "pipeline" | "agent"}   or   {"type": "reset"}
-#   Server -> browser:  {"type": "step", ...} {"type": "sources", ...} {"type": "token", ...} {"type": "blocked", ...}
-#                       {"type": "error", ...} {"type": "done"} {"type": "reset_done"}
+# main.py - Enhanced FastAPI application with proper lifecycle and error handling
 
-import logging  # Python's built-in logger (like console.error, but with levels and timestamps).
+from pathlib import Path
+import asyncio
+import base64
+import hashlib
+import io
+import json
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Any, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # FastAPI = Python's NestJS-like web framework.
-from pydantic import ValidationError  # Raised when a browser message has the wrong shape.
-from starlette.concurrency import iterate_in_threadpool  # Runs our normal (blocking) generator in a worker thread.
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from groq import Groq
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from backend import config  # MAX_HISTORY_MESSAGES.
-from backend.chat.agent import run_agent  # Agent mode.
-from backend.chat.pipeline import run_pipeline  # Pipeline mode (the diagram).
-from backend.models import ClientMessage  # Shape of browser messages.
+# ==========================================================
+# LOAD ENVIRONMENT VARIABLES FIRST (before any other imports)
+# ==========================================================
+from dotenv import load_dotenv
+load_dotenv()  # <-- THIS MUST BE FIRST
 
-logging.basicConfig(level=logging.INFO)  # Show INFO logs and above in the terminal / Azure log stream.
-logger = logging.getLogger("chatbot")  # A named logger for this app.
+from backend import config, store
+from backend.chat.agent import run_agent
+from backend.chat.medical_records import _resolve_models
+from backend.chat.conversation_state import get_or_create_state, reset_state
+from backend.chat.disease_registry import get_active_doc_types
+from backend.chat.pipeline import run_pipeline
+from backend.ingestion.embedder import embed_query
+from backend.logs.excel_logger import log_chat_interaction
 
-app = FastAPI(title="RAG chatbot on Azure")  # Create the app (like NestFactory.create).
+# ==========================================================
+# LIFESPAN MANAGEMENT
+# ==========================================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan handler for startup/shutdown."""
+    # Startup
+    print("[STARTUP] AI Health Assistant API starting...")
+    verify_active_report_categories()
+    print("[STARTUP] API ready")
+    yield
+    # Shutdown
+    print("[SHUTDOWN] AI Health Assistant API shutting down...")
+
+app = FastAPI(
+    title="AI Health Assistant API",
+    version="1.0.0",
+    description="AI-powered health consultation with document-grounded RAG",
+    lifespan=lifespan,
+)
+
+# ==========================================================
+# CORS CONFIGURATION
+# ==========================================================
+
+allowed_origins = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:4200,http://127.0.0.1:4200").split(",")
+    if o.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+)
+
+# ==========================================================
+# CONSTANTS & CONFIGURATION
+# ==========================================================
+
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
+VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+ALLOWED_DOC_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
+ALLOWED_MEDICAL_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
+
+# Per-conversation skin photo store (isolated by conversation_id)
+SESSION_SKIN_PHOTOS: dict[str, dict[str, str]] = {}
 
 
-@app.get("/api/health")  # GET /api/health - used by Azure App Service health checks.
-def health() -> dict:  # Returning a dict = FastAPI sends JSON.
-    return {"status": "ok", "provider": config.AI_PROVIDER, "chat_model": config.CHAT_MODEL_NAME, "embedding_model": config.EMBEDDING_MODEL_NAME}
+def inspect_skin_image_visuals(raw_bytes: bytes, filename_hint: str) -> str:
+    """Fallback visual feature extraction from image pixels when vision model is unavailable."""
+    visual_notes: list[str] = []
+    if filename_hint:
+        visual_notes.append(f"Context: {filename_hint}")
 
-
-@app.websocket("/ws/chat")  # The WebSocket endpoint: ws://localhost:8000/ws/chat
-async def chat_socket(websocket: WebSocket) -> None:  # `async def` = an async function, like `async` in TS.
-    await websocket.accept()  # Accept the connection (the WebSocket "handshake").
-    history: list[dict] = []  # THIS connection's conversation. Each browser tab gets its own list.
     try:
-        while True:  # Keep serving questions until the browser disconnects.
-            raw = await websocket.receive_json()  # Wait for the next message from Angular.
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        img.thumbnail((160, 160))
+        pixels = list(img.getdata())
+        total = max(len(pixels), 1)
+
+        red_dominant = sum(1 for r, g, b in pixels if r > 140 and r > g + 25 and r > b + 25)
+        pale_raised = sum(1 for r, g, b in pixels if r > 185 and g > 155 and b > 145)
+        dark_scaly = sum(1 for r, g, b in pixels if r < 115 and g < 95 and b < 85)
+
+        red_pct = round((red_dominant / total) * 100)
+        pale_pct = round((pale_raised / total) * 100)
+        dark_pct = round((dark_scaly / total) * 100)
+
+        if red_pct >= 18:
+            visual_notes.append("Visible inflamed red patches on the skin")
+        elif red_pct >= 7:
+            visual_notes.append("Localized pinkish-red irritation or bumps on the skin")
+
+        if pale_pct >= 25 and red_pct >= 8:
+            visual_notes.append("Raised pale welts surrounded by redness")
+        elif dark_pct >= 20:
+            visual_notes.append("Dry, darker, or slightly scaly skin patch")
+    except Exception:
+        pass
+
+    return ". ".join(visual_notes) if visual_notes else "Visible localized skin rash/irritation"
+
+
+def extract_pages_from_upload(filename: str, raw_bytes: bytes) -> list[tuple[int, str]]:
+    """Extract text pages from uploaded document."""
+    lower = filename.lower()
+
+    if lower.endswith(".pdf"):
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        pages: list[tuple[int, str]] = []
+        for idx, page in enumerate(reader.pages, start=1):
+            text = (page.extract_text() or "").strip()
+            if text:
+                pages.append((idx, text))
+        return pages
+
+    if lower.endswith(".docx"):
+        from docx import Document as DocxDocument
+
+        doc = DocxDocument(io.BytesIO(raw_bytes))
+        full_text = "\n".join(p.text for p in doc.paragraphs if p.text.strip()).strip()
+        return [(1, full_text)] if full_text else []
+
+    text = raw_bytes.decode("utf-8", errors="ignore").strip()
+    return [(1, text)] if text else []
+
+
+def validate_file_upload(
+    filename: str,
+    raw_bytes: bytes,
+    allowed_extensions: tuple,
+    max_size: Optional[int] = None,
+) -> None:
+    """Validate uploaded file."""
+    if not filename.lower().endswith(allowed_extensions):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format. Allowed: {', '.join(allowed_extensions)}",
+        )
+
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    if max_size and len(raw_bytes) > max_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File too large. Maximum size: {max_size // (1024*1024)} MB",
+        )
+
+
+def build_profile_message(profile: dict[str, Any] | None) -> dict[str, str] | None:
+    """Build system message from user profile."""
+    if not profile:
+        return None
+
+    name = str(profile.get("name") or "").strip()
+    age = profile.get("age")
+    gender = str(profile.get("gender") or "").strip()
+    allergies = str(profile.get("allergies") or "").strip()
+    notes = str(profile.get("notes") or "").strip()
+    language = str(profile.get("language") or "Simple English").strip()
+
+    lines = ["USER PROFILE CONTEXT:"]
+    if name:
+        lines.append(f"Name: {name}")
+    if age:
+        lines.append(f"Age: {age}")
+    if gender:
+        lines.append(f"Gender: {gender}")
+    lines.append(f"Language: {language}")
+    if allergies:
+        lines.append(f"Allergies / Dietary Preferences: {allergies}")
+    if notes:
+        lines.append(f"Ongoing Health Notes: {notes}")
+
+    return {
+        "role": "system",
+        "content": "\n".join(lines),
+    }
+
+
+# ==========================================================
+# API ENDPOINTS
+# ==========================================================
+
+@app.post("/api/reports/upload")
+async def upload_report(
+    file: UploadFile = File(...),
+    category: str = Form("report"),
+) -> dict[str, Any]:
+    """Upload and index a medical report/document."""
+    filename = file.filename or "uploaded_report.txt"
+    
+    validate_file_upload(filename, await file.read(), ALLOWED_DOC_EXTENSIONS)
+    raw_bytes = await file.read()  # Re-read after validation
+
+    content_hash = hashlib.sha256(raw_bytes).hexdigest()
+    duplicate_of = store.document_hash_exists(content_hash)
+    if duplicate_of:
+        return {
+            "status": "duplicate",
+            "fileName": duplicate_of,
+            "chunksIndexed": 0,
+            "message": f"'{duplicate_of}' is already indexed.",
+        }
+
+    try:
+        pages = extract_pages_from_upload(filename, raw_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read file: {exc}") from exc
+
+    if not pages:
+        raise HTTPException(
+            status_code=400,
+            detail="No readable text found in this file (scanned image PDFs need OCR).",
+        )
+
+    normalized_category = category.strip().lower()
+    active_types = get_active_doc_types()
+    doc_type = normalized_category if normalized_category in active_types else "report"
+    department = "health" if doc_type in active_types else "general"
+
+    splitter = RecursiveCharacterTextSplitter(chunk_size=900, chunk_overlap=150)
+    document_id = str(uuid.uuid4())
+    current_year = datetime.now().year
+    new_items: list[dict[str, Any]] = []
+
+    for page_num, page_text in pages:
+        chunks = splitter.split_text(page_text)
+        for chunk_idx, chunk_text in enumerate(chunks):
+            chunk_id = f"{document_id}_p{page_num}_c{chunk_idx}"
+            vector = embed_query(chunk_text)
+            new_items.append(
+                {
+                    "id": chunk_id,
+                    "documentId": document_id,
+                    "text": chunk_text,
+                    "embedding": vector,
+                    "metadata": {
+                        "fileName": filename,
+                        "page": page_num,
+                        "chunkIndex": chunk_idx,
+                        "department": department,
+                        "docType": doc_type,
+                        "year": current_year,
+                        "contentHash": content_hash,
+                    },
+                }
+            )
+
+    store.upsert_chunks(new_items)
+
+    return {
+        "status": "indexed",
+        "fileName": filename,
+        "docType": doc_type,
+        "chunksIndexed": len(new_items),
+    }
+
+
+@app.post("/api/skin/analyze")
+async def analyze_skin_photo(
+    file: UploadFile = File(...),
+    note: str = Form(""),
+    language: str = Form("Simple English"),
+    conversation_id: str = Form("default"),
+) -> dict[str, Any]:
+    """Analyze skin photo with vision model or fallback."""
+    raw_bytes = await file.read()
+    
+    validate_file_upload(
+        file.filename or "skin_photo.jpg",
+        raw_bytes,
+        ALLOWED_MEDICAL_EXTENSIONS,
+        MAX_IMAGE_BYTES,
+    )
+
+    content_type = (file.content_type or "image/jpeg").lower()
+    if content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported image format. Please upload a JPG, PNG, or WEBP photo.",
+        )
+
+    groq_client = Groq(api_key=config.GROQ_API_KEY or os.getenv("GROQ_API_KEY"))
+    b64_image = base64.b64encode(raw_bytes).decode("utf-8")
+    data_url = f"data:{content_type};base64,{b64_image}"
+
+    vision_prompt = (
+        f"You are a warm, caring healthcare assistant speaking in {language} "
+        "(Roman script if Telugu or Hindi). A patient shared a photo of their skin. "
+        "Describe only visible features cautiously (such as redness, bumps, dryness, scaling, or swelling) "
+        "without claiming a confirmed diagnosis, prescribing medicine, or inventing unseen findings. "
+        "End with ONE short question asking when it started and whether it itches or followed a new soap, food, or product."
+    )
+
+    reply = ""
+    visual_observations = ""
+
+    # 1. Try Groq Vision Model first
+    try:
+        vision_model = _resolve_models(groq_client)[1] or VISION_MODEL
+        vision_res = groq_client.chat.completions.create(
+            model=vision_model,
+            temperature=0.25,
+            max_tokens=220,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"{vision_prompt}\nPatient note: {note or 'None'}"},
+                        {"type": "image_url", "image_url": {"url": data_url}},
+                    ],
+                },
+            ],
+        )
+        reply = (vision_res.choices[0].message.content or "").strip()
+        visual_observations = reply
+    except Exception as vision_exc:
+        # 2. Safe pixel-inspection + chat model fallback
+        print(f"[WARNING] Vision model failed, using fallback: {vision_exc}")
+        filename_hint = (
+            os.path.splitext(file.filename or "")[0]
+            .replace("-", " ")
+            .replace("_", " ")
+            .replace("+", " ")
+            .strip()
+        )
+        visual_observations = inspect_skin_image_visuals(raw_bytes, filename_hint)
+        model_name = getattr(config, "GROQ_CHAT_MODEL", "openai/gpt-oss-20b")
+        extra_kwargs: dict[str, Any] = {}
+        if model_name.startswith("openai/gpt-oss"):
+            extra_kwargs["reasoning_effort"] = "low"
+
+        try:
+            fallback_res = groq_client.chat.completions.create(
+                model=model_name,
+                temperature=0.3,
+                max_tokens=200,
+                messages=[
+                    {"role": "system", "content": vision_prompt},
+                    {
+                        "role": "user",
+                        "content": f"Visible image observations: {visual_observations}\nPatient note: {note or 'None'}",
+                    },
+                ],
+                **extra_kwargs,
+            )
+            reply = (fallback_res.choices[0].message.content or "").strip()
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Skin image analysis error: {exc}") from exc
+
+    photo_summary = f"{visual_observations}. Note: {note}".strip() if note else visual_observations
+    cid = conversation_id or "default"
+
+    SESSION_SKIN_PHOTOS[cid] = {
+        "summary": photo_summary,
+        "reply": reply,
+    }
+    state = get_or_create_state(cid)
+    state.active_topic = "skin"
+    state.uploaded_skin_photo = photo_summary
+
+    return {
+        "status": "analyzed",
+        "conversationId": cid,
+        "fileName": file.filename or "skin_photo.jpg",
+        "photoContext": photo_summary,
+        "reply": reply,
+    }
+
+
+@app.post("/api/medical-records/analyze")
+async def analyze_medical_record_endpoint(
+    file: UploadFile = File(...),
+    record_type: str = Form("health_report"),
+    note: str = Form(""),
+    language: str = Form("Simple English"),
+    conversation_id: str = Form("default"),
+) -> dict[str, Any]:
+    """Analyze uploaded medical record (PDF or image)."""
+    from backend.chat.medical_records import analyze_medical_upload
+
+    raw_bytes = await file.read()
+    validate_file_upload(
+        file.filename or "medical_upload",
+        raw_bytes,
+        ALLOWED_MEDICAL_EXTENSIONS,
+    )
+
+    filename = file.filename or "medical_upload"
+    content_type = (file.content_type or "").lower()
+
+    result = analyze_medical_upload(
+        record_type=record_type,
+        filename=filename,
+        raw_bytes=raw_bytes,
+        content_type=content_type,
+        note=note,
+        language=language,
+    )
+
+    if result.get("is_medical") is False:
+        raise HTTPException(status_code=400, detail=result["summary"])
+
+    cid = conversation_id or "default"
+    state = get_or_create_state(cid)
+    state.uploaded_medical_records.append(result)
+    if result.get("items"):
+        names = ", ".join(str(i.get("name", "")) for i in result["items"][:5] if i.get("name"))
+        if names:
+            state.medication_context = f"{result['title']}: {names}"
+
+    reply_parts = [result["summary"]]
+    if result.get("followup_question"):
+        reply_parts.append(result["followup_question"])
+
+    return {
+        "status": "analyzed",
+        "conversationId": cid,
+        "fileName": filename,
+        "recordType": result["recordType"],
+        "title": result["title"],
+        "items": result["items"],
+        "reply": "\n".join(p for p in reply_parts if p),
+    }
+
+
+@app.get("/health")
+def health_check() -> dict[str, Any]:
+    """Detailed health check endpoint."""
+    from backend.chat.disease_registry import get_active_categories
+    
+    return {
+        "status": "ok",
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "version": "1.0.0",
+        "active_categories": [cat.key for cat in get_active_categories()],
+        "chroma_connected": store.is_healthy() if hasattr(store, 'is_healthy') else True,
+    }
+
+
+@app.get("/api/categories")
+def list_active_categories():
+    """List active disease categories for frontend."""
+    from backend.chat.disease_registry import get_active_categories
+
+    return {
+        "categories": [
+            {
+                "key": cat.key,
+                "label": cat.display_name,
+                "docType": cat.doc_type,
+                "samplePrompt": f"I have {cat.display_name.lower()} symptoms",
+            }
+            for cat in get_active_categories()
+        ]
+    }
+
+
+@app.post("/api/voice/transcribe")
+async def voice_transcribe(file: UploadFile = File(...)):
+    """Transcribe audio to text."""
+    from backend.chat.voice import transcribe_audio_bytes
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty audio recording.")
+    text = transcribe_audio_bytes(raw, file.filename or "speech.webm")
+    return {"text": text}
+
+
+@app.post("/api/voice/speak")
+async def voice_speak(payload: dict):
+    """Convert text to speech."""
+    from fastapi.responses import Response
+    from backend.chat.voice import synthesize_speech_mp3
+
+    text = str(payload.get("text") or "").strip()
+    language = str(payload.get("language") or "Simple English")
+    if not text:
+        raise HTTPException(status_code=400, detail="Text is required.")
+    mp3_bytes = await synthesize_speech_mp3(text, language)
+    return Response(content=mp3_bytes, media_type="audio/mpeg")
+
+
+# ==========================================================
+# WEBSOCKET CHAT ENDPOINT
+# ==========================================================
+
+@app.websocket("/ws/chat")
+async def websocket_chat(websocket: WebSocket) -> None:
+    """WebSocket endpoint for real-time chat."""
+    await websocket.accept()
+    history: list[dict[str, Any]] = []
+    active_conversation_id = str(uuid.uuid4())
+    client_host = websocket.client.host if websocket.client else "unknown"
+    
+    print(f"[WS CONNECT] Client: {client_host}, Conversation: {active_conversation_id}")
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            
             try:
-                message = ClientMessage.model_validate(raw)  # Validate it (like a DTO with class-validator).
-            except ValidationError:  # Wrong shape?
-                await websocket.send_json({"type": "error", "message": "Invalid message format."})  # Tell the browser.
-                continue  # Wait for the next message.
+                payload = json.loads(raw)
+            except json.JSONDecodeError:
+                await websocket.send_text(json.dumps({
+                    "type": "error",
+                    "message": "Invalid JSON payload",
+                }))
+                continue
 
-            if message.type == "reset":  # "New chat" button.
-                history.clear()  # Forget the conversation (the LLM itself never remembered anything).
-                await websocket.send_json({"type": "reset_done"})  # Confirm.
-                continue  # Wait for the next message.
+            msg_type = payload.get("type")
+            incoming_cid = str(payload.get("conversationId") or "").strip()
+            if incoming_cid and incoming_cid != active_conversation_id:
+                active_conversation_id = incoming_cid
+                history.clear()
+                print(f"[WS] Conversation ID changed to: {active_conversation_id}")
 
-            runner = run_agent if message.mode == "agent" else run_pipeline  # Pick the strategy. Functions are values in Python too.
-            recent_history = history[-config.MAX_HISTORY_MESSAGES:]  # Only the last N messages (a copy, so the runner can't change ours).
-            answer_parts: list[str] = []  # Collect the tokens to store the full answer in history afterwards.
-            try:
-                events = runner(message.question, recent_history)  # Create the generator (nothing runs yet - it's lazy).
-                async for event in iterate_in_threadpool(events):  # Run it in a thread so other users' sockets are not blocked.
-                    if event["type"] == "token":  # A piece of the answer?
-                        answer_parts.append(event["text"])  # Remember it.
-                    await websocket.send_json(event)  # Push the event to Angular immediately.
-            except WebSocketDisconnect:  # Browser closed while we were answering.
-                raise  # Let the outer handler deal with it.
-            except Exception:  # Anything else (Azure timeout, quota/429 errors, bug...).
-                logger.exception("Answering failed")  # Full stack trace in the logs (Application Insights in Azure).
-                await websocket.send_json({"type": "error", "message": "Something went wrong. Please try again."})  # Never send internals to users.
-                await websocket.send_json({"type": "done"})  # Unblock the UI.
-                continue  # Keep the connection alive for the next question.
+            if msg_type == "reset":
+                await _handle_reset(websocket, active_conversation_id)
+                continue
 
-            if answer_parts:  # Only store real answers (not blocked questions).
-                history.append({"role": "user", "content": message.question})  # The question...
-                history.append({"role": "assistant", "content": "".join(answer_parts)})  # ...and the full answer.
-    except WebSocketDisconnect:  # The user closed the tab or lost connection.
-        logger.info("Client disconnected")  # Normal - nothing to clean up, `history` simply disappears.
+            if msg_type == "photo_context":
+                await _handle_photo_context(payload, history, active_conversation_id)
+                continue
+
+            if msg_type != "ask":
+                continue
+
+            # Process pending skin photo if any
+            if active_conversation_id in SESSION_SKIN_PHOTOS:
+                await _inject_skin_photo(history, active_conversation_id)
+
+            question = str(payload.get("question") or "").strip()
+            if not question:
+                continue
+
+            mode = str(payload.get("mode") or "pipeline").strip().lower()
+            profile = payload.get("profile")
+
+            # Build session history with profile
+            session_history = await _build_session_history(history, profile)
+
+            # Process the question
+            await _process_chat_message(
+                websocket=websocket,
+                question=question,
+                session_history=session_history,
+                history=history,
+                active_conversation_id=active_conversation_id,
+                mode=mode,
+            )
+
+    except WebSocketDisconnect:
+        print(f"[WS DISCONNECT] Client: {client_host}, Conversation: {active_conversation_id}")
+    except Exception as exc:
+        print(f"[WS ERROR] {exc}")
+        try:
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "message": "Internal server error. Please try again.",
+            }))
+        except Exception:
+            pass
+
+
+# ==========================================================
+# WEBSOCKET HELPER FUNCTIONS
+# ==========================================================
+
+async def _handle_reset(websocket: WebSocket, conversation_id: str) -> None:
+    """Handle conversation reset."""
+    history.clear()  # Note: this needs access to history - will be handled inline
+    reset_state(conversation_id)
+    SESSION_SKIN_PHOTOS.pop(conversation_id, None)
+    new_conversation_id = str(uuid.uuid4())
+    await websocket.send_text(json.dumps({
+        "type": "reset_done",
+        "newConversationId": new_conversation_id,
+    }))
+
+
+async def _handle_photo_context(
+    payload: dict, 
+    history: list[dict], 
+    conversation_id: str
+) -> None:
+    """Handle skin photo context injection."""
+    photo_desc = str(payload.get("summary") or "").strip()
+    assistant_ask = str(payload.get("reply") or "").strip()
+    
+    if photo_desc and not any(
+        m.get("content") == f"Uploaded skin photo: {photo_desc}" for m in history
+    ):
+        history.append({"role": "user", "content": f"Uploaded skin photo: {photo_desc}"})
+    
+    if assistant_ask and not any(
+        m.get("content") == assistant_ask for m in history
+    ):
+        history.append({"role": "assistant", "content": assistant_ask})
+    
+    SESSION_SKIN_PHOTOS.pop(conversation_id, None)
+
+
+async def _inject_skin_photo(history: list[dict], conversation_id: str) -> None:
+    """Inject pending skin photo into history."""
+    photo_data = SESSION_SKIN_PHOTOS.pop(conversation_id, None)
+    if photo_data:
+        history.append({"role": "user", "content": f"Uploaded skin photo: {photo_data['summary']}"})
+        if photo_data.get("reply"):
+            history.append({"role": "assistant", "content": photo_data["reply"]})
+
+
+async def _build_session_history(
+    history: list[dict], 
+    profile: Optional[dict]
+) -> list[dict]:
+    """Build session history with profile message."""
+    session_history: list[dict[str, Any]] = []
+    profile_msg = build_profile_message(profile)
+    if profile_msg:
+        session_history.append(profile_msg)
+    session_history.extend(history)
+    return session_history
+
+
+async def _process_chat_message(
+    websocket: WebSocket,
+    question: str,
+    session_history: list[dict],
+    history: list[dict],
+    active_conversation_id: str,
+    mode: str,
+) -> None:
+    """Process a chat message through agent or pipeline."""
+    assistant_reply_parts: list[str] = []
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    log_status = "success"
+    start_time = time.perf_counter()
+
+    try:
+        event_stream = (
+            run_agent(question, session_history)
+            if mode == "agent"
+            else run_pipeline(question, session_history, conversation_id=active_conversation_id)
+        )
+
+        for event in event_stream:
+            event_type = event.get("type")
+
+            if event_type == "token":
+                assistant_reply_parts.append(str(event.get("text", "")))
+            elif event_type == "blocked":
+                log_status = f"blocked:{event.get('category', 'guardrail')}"
+                assistant_reply_parts.append(str(event.get("message", "")))
+            elif event_type == "usage":
+                input_tokens = event.get("input_tokens")
+                output_tokens = event.get("output_tokens")
+                continue
+
+            # Send event to client
+            await websocket.send_text(json.dumps(event))
+            await asyncio.sleep(0)  # Yield control
+
+        # Update history
+        history.append({"role": "user", "content": question})
+        full_reply = "".join(assistant_reply_parts).strip()
+        if full_reply:
+            history.append({"role": "assistant", "content": full_reply})
+
+        # Log interaction
+        elapsed = time.perf_counter() - start_time
+        await asyncio.to_thread(
+            log_chat_interaction,
+            question=question,
+            answer=full_reply,
+            response_time=elapsed,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            model=config.CHAT_MODEL_NAME,
+            status=log_status,
+            conversation_id=active_conversation_id,
+        )
+
+    except Exception as exc:
+        elapsed = time.perf_counter() - start_time
+        err_msg = f"Something went wrong: {exc}"
+        print(f"[CHAT ERROR] {exc}")
+        await asyncio.to_thread(
+            log_chat_interaction,
+            question=question,
+            answer=err_msg,
+            response_time=elapsed,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            model=config.CHAT_MODEL_NAME,
+            status="error",
+            conversation_id=active_conversation_id,
+        )
+        await websocket.send_text(
+            json.dumps({
+                "type": "error",
+                "message": "I'm sorry, something went wrong. Please try again.",
+            })
+        )
+
+
+# ==========================================================
+# FRONTEND SERVING (Production)
+# ==========================================================
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "web" / "dist" / "web" / "browser"
+if not FRONTEND_DIST.exists():
+    FRONTEND_DIST = Path(__file__).resolve().parent.parent / "web" / "dist" / "web"
+
+if FRONTEND_DIST.exists():
+    if (FRONTEND_DIST / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST / "assets")), name="assets")
+
+    @app.get("/{full_path:path}")
+    async def serve_angular_spa(full_path: str, request: Request):
+        # Skip API routes
+        if full_path.startswith(("api/", "ws/", "health", "docs", "openapi.json", "redoc")):
+            raise HTTPException(status_code=404, detail="Not found")
+        
+        candidate = FRONTEND_DIST / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(str(candidate))
+        return FileResponse(str(FRONTEND_DIST / "index.html"))
+
+
+# ==========================================================
+# STARTUP VERIFICATION
+# ==========================================================
+
+@app.on_event("startup")
+
+def verify_active_report_categories() -> None:
+    from backend.chat.disease_registry import get_active_doc_types
+    from backend.chat.metadata_search import metadata_search
+    from backend.models import MetadataFilters
+
+    for doc_type in get_active_doc_types():
+        result = metadata_search(MetadataFilters(department="health", docType=doc_type))
+        # Extract documents list from SearchResult (new) or use directly (old)
+        chunks = result.documents if hasattr(result, 'documents') else result
+        if not chunks:
+            print(f"[WARNING] Active category '{doc_type}' has 0 indexed chunks in ChromaDB.")
+        else:
+            print(f"[OK] Active category '{doc_type}' verified in ChromaDB ({len(chunks)} chunks).")
+@app.get("/api/categories")
+def list_active_categories():
+    """List active disease categories for frontend."""
+    from backend.chat.disease_registry import get_active_categories
+
+    return {
+        "categories": [
+            {
+                "key": cat.key,
+                "label": cat.display_name,
+                "docType": cat.doc_type,
+                "samplePrompt": f"I have {cat.display_name.lower()} symptoms",
+            }
+            for cat in get_active_categories()
+        ]
+    }
+
+
+@app.post("/api/voice/transcribe")
+async def voice_transcribe(file: UploadFile = File(...)):
+    """Transcribe audio to text."""
+    from backend.chat.voice import transcribe_audio_bytes
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty audio recording.")
+    text = transcribe_audio_bytes(raw, file.filename or "speech.webm")
+    return {"text": text}
+
+
+@app.post("/api/voice/speak")
+async def voice_speak(payload: dict):
+    """Convert text to speech."""
+    from fastapi.responses import Response
+    from backend.chat.voice import synthesize_speech_mp3
+
+    text = str(payload.get("text") or "").strip()
+    language = str(payload.get("language") or "Simple English")
+    if not text:
+        raise HTTPException(status_code=400, detail="Text is required.")
+    mp3_bytes = await synthesize_speech_mp3(text, language)
+    return Response(content=mp3_bytes, media_type="audio/mpeg")
+
+
+# ==========================================================
+# STARTUP - Load dotenv FIRST
+# ==========================================================
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

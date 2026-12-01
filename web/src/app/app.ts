@@ -1,81 +1,1002 @@
-// app.ts - the chat screen. All state lives in signals; app.html re-renders automatically when they change.
-import { Component, inject, signal } from '@angular/core'; // Angular building blocks.
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop'; // Auto-unsubscribe when the component is destroyed.
-import { ChatSocketService } from './chat-socket.service'; // The WebSocket service.
-import { ChatMessage, ChatMode, ServerEvent, StepEvent } from './chat.models'; // Types.
+import { DatePipe } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  inject,
+  signal,
+  ViewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+import { ChatSocketService } from './chat-socket.service';
+import {
+  ChatMessage,
+  ChatMode,
+  ServerEvent,
+  StepEvent,
+} from './chat.models';
+import { formatMarkdown } from './markdown';
+
+export type ComfortLanguage =
+  | 'Simple English'
+  | 'English + Telugu'
+  | 'English + Hindi';
+
+interface ChatHistoryItem {
+  id: number;
+  title: string;
+  savedAt: string;
+  messages: ChatMessage[];
+}
+
+interface CategoryChip {
+  key: string;
+  label: string;
+  samplePrompt: string;
+}
+
+interface UploadedReportItem {
+  name: string;
+  detail: string;
+  status: string;
+}
+
+interface UploadedReport {
+  id: string;
+  name: string;
+  sizeLabel: string;
+  uploadedAt: string;
+  status: string;
+  recordType?: 'health_report' | 'prescription' | 'medicine';
+  summary?: string;
+  items?: UploadedReportItem[];
+}
+
+const STORAGE_KEYS = {
+  profile: 'ai_health_profile_v1',
+  history: 'ai_health_history_v1',
+  legacyHistory: 'ai_health_chat_sessions_v1',
+  reports: 'ai_health_reports_v1',
+};
+
+const API_BASE =
+  typeof window !== 'undefined' && window.location.port !== '4200'
+    ? ''
+    : 'http://localhost:8000';
+const MAX_SKIN_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
 
 @Component({
-  selector: 'app-root', // <app-root> in index.html.
-  templateUrl: './app.html', // Template.
-  styleUrl: './app.css', // Styles.
+  selector: 'app-root',
+  imports: [DatePipe],
+  templateUrl: './app.html',
+  styleUrl: './app.css',
 })
 export class App {
-  private readonly socket = inject(ChatSocketService); // Dependency injection.
+  @ViewChild('messagesContainer')
+  private messagesContainer?: ElementRef<HTMLElement>;
 
-  protected readonly connected = this.socket.connected; // Re-expose the connection signal to the template.
-  protected readonly messages = signal<ChatMessage[]>([]); // All bubbles, oldest first.
-  protected readonly question = signal(''); // Text in the input box.
-  protected readonly mode = signal<ChatMode>('pipeline'); // Pipeline or agent.
-  protected readonly busy = signal(false); // true while an answer is streaming.
+  private readonly socket = inject(ChatSocketService);
+
+  // User registration & profile
+  protected readonly started = signal(false);
+  protected readonly userName = signal('');
+  protected readonly age = signal('');
+  protected readonly gender = signal('');
+  protected readonly allergies = signal('');
+  protected readonly healthNotes = signal('');
+  protected readonly language = signal<ComfortLanguage>('Simple English');
+  protected readonly settingsSaved = signal(false);
+
+  // Sidebar navigation
+  protected readonly activeSection = signal('Chat');
+
+  protected selectSection(section: string): void {
+    this.activeSection.set(section);
+  }
+
+  // WebSocket connection
+  protected readonly connected = this.socket.connected;
+
+  // Chat state
+  protected readonly activeChatId = signal<number>(Date.now());
+  protected readonly messages = signal<ChatMessage[]>([]);
+  protected readonly question = signal('');
+  protected readonly mode = signal<ChatMode>('pipeline');
+  protected readonly busy = signal(false);
+  protected readonly recording = signal(false);
+  protected readonly speakingIndex = signal<number | null>(null);
+  private mediaRecorder?: MediaRecorder;
+  private audioChunks: Blob[] = [];
+  private activeAudio?: HTMLAudioElement;
+  private ttsAbortController?: AbortController;
+  private ttsRequestId = 0;
+  private lastInputWasVoice = false;
+  protected readonly responseTimes = signal<number[]>([]);
+
+  // History & Reports
+  protected readonly chatHistory = signal<ChatHistoryItem[]>([]);
+  protected readonly historySearch = signal('');
+  protected readonly reports = signal<UploadedReport[]>([]);
+  protected readonly uploadMessage = signal('');
+  protected readonly activeCategories = signal<CategoryChip[]>([
+    { key: 'fever', label: 'Fever', samplePrompt: 'I have a fever since yesterday' },
+    { key: 'diabetes', label: 'Diabetes', samplePrompt: 'My fasting blood sugar is 160 mg/dL' },
+    { key: 'headache', label: 'Headache', samplePrompt: 'I have a headache since morning' },
+    { key: 'skin', label: 'Skin Allergies', samplePrompt: 'I have skin rashes' },
+    { key: 'gastric', label: 'Gastric Problems', samplePrompt: 'I have gastric problem' },
+  ]);
+
+  private responseStartTime = 0;
 
   constructor() {
-    this.socket.events$ // Listen to EVERYTHING the server pushes...
-      .pipe(takeUntilDestroyed()) // ...until this component is destroyed...
-      .subscribe((event) => this.handleEvent(event)); // ...and handle each event.
+    this.restoreFromStorage();
+    void this.loadActiveCategories();
+
+    this.socket.events$
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => this.handleEvent(event));
   }
 
-  protected send(): void { // Enter key or Send button.
-    const question = this.question().trim(); // Read the signal (call it like a function).
-    if (!question || this.busy()) return; // Ignore empty input or double clicks.
-    this.messages.update((list) => [ // Add two bubbles:
-      ...list, // the old ones,
-      { role: 'user', text: question, sources: [], steps: [], blocked: false }, // the question,
-      { role: 'assistant', text: '', sources: [], steps: [], blocked: false }, // and an EMPTY answer that fills up live.
+  private async loadActiveCategories(): Promise<void> {
+    try {
+      const res = await fetch(`${API_BASE}/api/categories`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.categories) && data.categories.length > 0) {
+        this.activeCategories.set(data.categories);
+      }
+    } catch {
+      // Keep fallback categories if backend is still starting up
+    }
+  }
+
+  private restoreFromStorage(): void {
+    try {
+      const rawProfile = localStorage.getItem(STORAGE_KEYS.profile);
+      if (rawProfile) {
+        const p = JSON.parse(rawProfile);
+        if (p.userName) this.userName.set(p.userName);
+        if (p.age) this.age.set(String(p.age));
+        if (p.gender) this.gender.set(p.gender);
+        if (p.allergies) this.allergies.set(p.allergies);
+        if (p.healthNotes) this.healthNotes.set(p.healthNotes);
+        if (
+          p.language === 'Simple English' ||
+          p.language === 'English + Telugu' ||
+          p.language === 'English + Hindi'
+        ) {
+          this.language.set(p.language);
+        }
+        if (p.mode === 'pipeline' || p.mode === 'agent') this.mode.set(p.mode);
+        if (p.userName && p.age && p.gender) this.started.set(true);
+      }
+
+      const rawHistory =
+        localStorage.getItem(STORAGE_KEYS.history) ||
+        localStorage.getItem(STORAGE_KEYS.legacyHistory);
+
+      if (rawHistory) {
+        const parsed = JSON.parse(rawHistory);
+        if (Array.isArray(parsed)) {
+          const normalized: ChatHistoryItem[] = parsed.map((item: any) => ({
+            id: Number(item.id) || Date.now(),
+            title: String(item.title || 'Saved conversation'),
+            savedAt: String(
+              item.savedAt || item.updatedAt || new Date().toISOString()
+            ),
+            messages: Array.isArray(item.messages)
+              ? item.messages.map((m: any) => ({ ...m, imageUrl: undefined }))
+              : [],
+          }));
+          this.chatHistory.set(normalized);
+          this.persistHistory(normalized);
+        }
+      }
+
+      const rawReports = localStorage.getItem(STORAGE_KEYS.reports);
+      if (rawReports) {
+        this.reports.set(JSON.parse(rawReports));
+      }
+    } catch {
+      // Ignore corrupted localStorage entries
+    }
+  }
+
+  private persistProfile(): void {
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.profile,
+        JSON.stringify({
+          userName: this.userName().trim(),
+          age: this.age(),
+          gender: this.gender(),
+          allergies: this.allergies().trim(),
+          healthNotes: this.healthNotes().trim(),
+          language: this.language(),
+          mode: this.mode(),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private persistHistory(items: ChatHistoryItem[]): void {
+    try {
+      const serializable = items.map((item) => ({
+        ...item,
+        messages: item.messages.map(({ imageUrl, ...rest }) => rest),
+      }));
+      localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(serializable));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private persistReports(items: UploadedReport[]): void {
+    try {
+      localStorage.setItem(STORAGE_KEYS.reports, JSON.stringify(items));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private autoSaveCurrentChat(): void {
+    const currentMessages = this.messages();
+    if (currentMessages.length === 0) {
+      return;
+    }
+
+    const firstQuestion = currentMessages.find((m) => m.role === 'user');
+    const id = this.activeChatId();
+    const item: ChatHistoryItem = {
+      id,
+      title: firstQuestion?.text.slice(0, 60) || 'Health consultation',
+      savedAt: new Date().toISOString(),
+      messages: [...currentMessages],
+    };
+
+    const existing = this.chatHistory().filter((h) => h.id !== id);
+    const updated = [item, ...existing];
+    this.chatHistory.set(updated);
+    this.persistHistory(updated);
+  }
+
+  private scrollToBottom(): void {
+    requestAnimationFrame(() => {
+      const el = this.messagesContainer?.nativeElement;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+  }
+
+  protected startChat(): void {
+    const ageValue = Number(this.age());
+    if (
+      !this.userName().trim() ||
+      !Number.isInteger(ageValue) ||
+      ageValue < 1 ||
+      ageValue > 120 ||
+      !this.gender()
+    ) {
+      return;
+    }
+
+    this.persistProfile();
+    this.started.set(true);
+  }
+
+  protected saveSettings(): void {
+    const ageValue = Number(this.age());
+    if (
+      !this.userName().trim() ||
+      !Number.isInteger(ageValue) ||
+      ageValue < 1 ||
+      ageValue > 120 ||
+      !this.gender()
+    ) {
+      return;
+    }
+
+    this.persistProfile();
+    this.settingsSaved.set(true);
+    setTimeout(() => this.settingsSaved.set(false), 2500);
+  }
+
+  protected resetProfile(): void {
+    localStorage.removeItem(STORAGE_KEYS.profile);
+    this.started.set(false);
+    this.activeSection.set('Chat');
+  }
+
+  protected formatMessage(text: string): string {
+    return formatMarkdown(text)
+      .replace(/<li>\s*(?:<br\s*\/?>)?\s*<\/li>/gi, '')
+      .replace(/<ol>\s*<\/ol>/gi, '')
+      .replace(/<ul>\s*<\/ul>/gi, '');
+  }
+
+  protected getResponseTime(index: number): number | undefined {
+    if (index % 2 !== 1) {
+      return undefined;
+    }
+    return this.responseTimes()[(index - 1) / 2];
+  }
+
+  // Send question with isolated conversationId
+  protected send(): void {
+    const question = this.question().trim();
+
+    if (!question || this.busy() || !this.connected()) {
+      return;
+    }
+
+    const profile = {
+      name: this.userName().trim(),
+      age: Number(this.age()),
+      gender: this.gender(),
+      allergies: this.allergies().trim(),
+      notes: this.healthNotes().trim(),
+      language: this.language(),
+    };
+
+    this.messages.update((list) => [
+      ...list,
+      {
+        role: 'user',
+        text: question,
+        sources: [],
+        steps: [],
+        blocked: false,
+        suggestions: [],
+      },
+      {
+        role: 'assistant',
+        text: '',
+        sources: [],
+        steps: [],
+        blocked: false,
+        suggestions: [],
+      },
     ]);
-    this.question.set(''); // Clear the input.
-    this.busy.set(true); // Lock sending until "done".
-    this.socket.send({ type: 'ask', question, mode: this.mode() }); // Only the question - the SERVER keeps the history.
+
+    this.stopSpeaking();
+    this.question.set('');
+    this.busy.set(true);
+    this.activeSection.set('Chat');
+    this.responseStartTime = performance.now();
+
+    this.scrollToBottom();
+
+    this.socket.send({
+      type: 'ask',
+      question,
+      mode: this.mode(),
+      conversationId: String(this.activeChatId()),
+      profile,
+    });
   }
 
-  protected newChat(): void { // "New chat" button.
-    this.socket.send({ type: 'reset' }); // Server forgets the conversation.
-    this.messages.set([]); // Clear the screen.
-    this.busy.set(false); // Unlock.
+  // Upload skin photo with format/size validation, live preview, and conversationId isolation
+  protected async onSkinPhotoSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || this.busy()) {
+      return;
+    }
+
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type.toLowerCase())) {
+      this.messages.update((list) => [
+        ...list,
+        {
+          role: 'assistant',
+          text: '⚠️ Please upload a valid image format (JPG, PNG, or WEBP).',
+          sources: [],
+          steps: [],
+          blocked: false,
+          suggestions: [],
+        },
+      ]);
+      input.value = '';
+      this.scrollToBottom();
+      return;
+    }
+
+    if (file.size > MAX_SKIN_IMAGE_BYTES) {
+      this.messages.update((list) => [
+        ...list,
+        {
+          role: 'assistant',
+          text: '⚠️ Image size exceeds 5 MB. Please choose a smaller photo.',
+          sources: [],
+          steps: [],
+          blocked: false,
+          suggestions: [],
+        },
+      ]);
+      input.value = '';
+      this.scrollToBottom();
+      return;
+    }
+
+    const userNote = this.question().trim();
+    const imageUrl = URL.createObjectURL(file);
+    const userText = userNote || 'Shared a photo of the rash';
+    const conversationId = String(this.activeChatId());
+
+    this.messages.update((list) => [
+      ...list,
+      {
+        role: 'user',
+        text: userText,
+        imageUrl,
+        sources: [],
+        steps: [],
+        blocked: false,
+        suggestions: [],
+      },
+      {
+        role: 'assistant',
+        text: '',
+        sources: [],
+        steps: [
+          {
+            type: 'step',
+            name: 'Reviewing skin photo',
+            status: 'running',
+            detail: 'Looking closely at the affected area...',
+          },
+        ],
+        blocked: false,
+        suggestions: [],
+      },
+    ]);
+
+    this.question.set('');
+    this.busy.set(true);
+    this.activeSection.set('Chat');
+    this.responseStartTime = performance.now();
+    this.scrollToBottom();
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('note', userNote);
+    formData.append('language', this.language());
+    formData.append('conversation_id', conversationId);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/skin/analyze`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `Analysis failed (${res.status})`);
+      }
+
+      const elapsed = (performance.now() - this.responseStartTime) / 1000;
+      this.responseTimes.update((times) => [
+        ...times,
+        Number(elapsed.toFixed(2)),
+      ]);
+
+      this.updateLast((message) => ({
+        ...message,
+        text: data.reply,
+        steps: [
+          {
+            type: 'step',
+            name: 'Skin photo received',
+            status: 'done',
+            detail: 'Visual features noted safely',
+          },
+        ],
+      }));
+
+      if (this.connected()) {
+        this.socket.send({
+          type: 'photo_context',
+          conversationId,
+          summary: String(data.photoContext || file.name),
+          reply: data.reply,
+        });
+      }
+    } catch (err: any) {
+      this.updateLast((message) => ({
+        ...message,
+        text: `⚠️ ${err?.message || 'Could not process the skin photo.'}`,
+        steps: [],
+      }));
+    } finally {
+      this.busy.set(false);
+      this.autoSaveCurrentChat();
+      this.scrollToBottom();
+      input.value = '';
+    }
   }
 
-  private handleEvent(event: ServerEvent): void { // One server event -> update the last (assistant) bubble.
-    switch (event.type) { // TypeScript narrows `event` to the right shape in each case.
+
+  protected async toggleVoiceRecording(): Promise<void> {
+    if (this.busy()) return;
+
+    if (this.recording()) {
+      this.mediaRecorder?.stop();
+      this.recording.set(false);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.audioChunks = [];
+      const recorder = new MediaRecorder(stream);
+      this.mediaRecorder = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) this.audioChunks.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(this.audioChunks, { type: 'audio/webm' });
+        if (blob.size === 0) return;
+
+        const formData = new FormData();
+        formData.append('file', blob, 'speech.webm');
+
+        try {
+          const res = await fetch(`${API_BASE}/api/voice/transcribe`, {
+            method: 'POST',
+            body: formData,
+          });
+          const data = await res.json();
+          if (res.ok && data.text) {
+            this.lastInputWasVoice = true;
+            this.question.set(data.text);
+            this.send();
+          }
+        } catch {
+          // Ignore network errors silently
+        }
+      };
+
+      recorder.start();
+      this.recording.set(true);
+    } catch {
+      alert('Microphone permission is required for voice input.');
+    }
+  }
+
+  protected stopSpeaking(): void {
+    this.ttsRequestId++;
+    this.ttsAbortController?.abort();
+    this.ttsAbortController = undefined;
+    if (this.activeAudio) {
+      this.activeAudio.pause();
+      this.activeAudio.src = '';
+      this.activeAudio = undefined;
+    }
+    this.speakingIndex.set(null);
+  }
+
+  protected async speakMessage(text: string, index: number): Promise<void> {
+    const wasSameMessage = this.speakingIndex() === index;
+    this.stopSpeaking();
+    if (wasSameMessage) {
+      return;
+    }
+
+    const reqId = ++this.ttsRequestId;
+    const controller = new AbortController();
+    this.ttsAbortController = controller;
+    this.speakingIndex.set(index);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/voice/speak`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, language: this.language() }),
+        signal: controller.signal,
+      });
+      if (!res.ok || reqId !== this.ttsRequestId) return;
+
+      const blob = await res.blob();
+      if (reqId !== this.ttsRequestId) return;
+
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      this.activeAudio = audio;
+
+      audio.onended = () => {
+        if (this.activeAudio === audio) {
+          this.activeAudio = undefined;
+          this.speakingIndex.set(null);
+        }
+        URL.revokeObjectURL(url);
+      };
+
+      await audio.play();
+    } catch {
+      if (reqId === this.ttsRequestId) {
+        this.speakingIndex.set(null);
+      }
+    }
+  }
+
+  protected useSuggestion(text: string): void {
+    if (this.busy() || !this.connected()) {
+      return;
+    }
+
+    this.activeSection.set('Chat');
+    this.question.set(text);
+    this.send();
+  }
+
+  // Start new chat and clear backend assessment state
+  protected newChat(): void {
+    if (this.busy()) {
+      return;
+    }
+
+    this.autoSaveCurrentChat();
+
+    const oldId = String(this.activeChatId());
+    const nextId = Date.now();
+
+    if (this.connected()) {
+      this.socket.send({
+        type: 'reset',
+        conversationId: oldId,
+        newConversationId: String(nextId),
+      });
+    }
+
+    this.stopSpeaking();
+    this.activeChatId.set(nextId);
+    this.messages.set([]);
+    this.responseTimes.set([]);
+    this.busy.set(false);
+    this.activeSection.set('Chat');
+    this.scrollToBottom();
+  }
+
+  // History actions
+  protected filteredHistory(): ChatHistoryItem[] {
+    const query = this.historySearch().toLowerCase().trim();
+    if (!query) {
+      return this.chatHistory();
+    }
+    return this.chatHistory().filter(
+      (item) =>
+        item.title.toLowerCase().includes(query) ||
+        item.messages.some((m) => m.text.toLowerCase().includes(query))
+    );
+  }
+
+  protected openHistoryItem(item: ChatHistoryItem): void {
+    if (this.busy()) {
+      return;
+    }
+    this.activeChatId.set(item.id);
+    this.messages.set([...item.messages]);
+    this.responseTimes.set([]);
+    this.activeSection.set('Chat');
+    this.scrollToBottom();
+  }
+
+  protected deleteHistoryItem(id: number, event: Event): void {
+    event.stopPropagation();
+    const updated = this.chatHistory().filter((item) => item.id !== id);
+    this.chatHistory.set(updated);
+    this.persistHistory(updated);
+  }
+
+  protected clearAllHistory(): void {
+    this.chatHistory.set([]);
+    this.persistHistory([]);
+  }
+
+  // Health Reports upload & actions
+  protected async onReportSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const files = input.files;
+    if (!files || files.length === 0) {
+      return;
+    }
+
+    for (const file of Array.from(files)) {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const sizeKb = Math.max(1, Math.round(file.size / 1024));
+      const newReport: UploadedReport = {
+        id,
+        name: file.name,
+        sizeLabel:
+          sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`,
+        uploadedAt: new Date().toISOString(),
+        status: 'Uploading...',
+      };
+
+      const nextReports = [newReport, ...this.reports()];
+      this.reports.set(nextReports);
+      this.persistReports(nextReports);
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const res = await fetch(`${API_BASE}/api/reports/upload`, {
+          method: 'POST',
+          body: formData,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || `Upload failed (${res.status})`);
+        }
+        this.updateReportStatus(id, 'Ready');
+        void this.loadActiveCategories();
+        if (data.status === 'duplicate') {
+          this.uploadMessage.set(
+            `"${file.name}" is already indexed and ready for questions.`
+          );
+        } else {
+          this.uploadMessage.set(
+            `"${file.name}" indexed (${data.chunksIndexed ?? 0} chunks) and ready for questions.`
+          );
+        }
+      } catch (err: any) {
+        this.updateReportStatus(id, 'Local Only');
+        this.uploadMessage.set(
+          `${err?.message || 'Could not index report'} — saved locally.`
+        );
+      }
+    }
+
+    input.value = '';
+  }
+
+  private updateReportStatus(
+    id: string,
+    status: UploadedReport['status']
+  ): void {
+    const updated = this.reports().map((r) =>
+      r.id === id ? { ...r, status } : r
+    );
+    this.reports.set(updated);
+    this.persistReports(updated);
+  }
+
+  // Upload Health Report, Doctor Prescription, or Medicine Image -> /api/medical-records/analyze
+  protected async onMedicalRecordSelected(
+    event: Event,
+    recordType: 'health_report' | 'prescription' | 'medicine'
+  ): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || this.busy()) {
+      return;
+    }
+
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const sizeKb = Math.max(1, Math.round(file.size / 1024));
+    const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+    const typeLabel =
+      recordType === 'prescription'
+        ? 'Doctor Prescription'
+        : recordType === 'medicine'
+          ? 'Medicine Photo'
+          : 'Health Report';
+
+    const pendingItem: UploadedReport = {
+      id,
+      name: file.name,
+      sizeLabel,
+      uploadedAt: new Date().toISOString(),
+      status: 'Analyzing...',
+      recordType,
+    };
+
+    const nextReports = [pendingItem, ...this.reports()];
+    this.reports.set(nextReports);
+    this.persistReports(nextReports);
+    this.uploadMessage.set(`Reading ${typeLabel}: "${file.name}"...`);
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('record_type', recordType);
+    formData.append('note', this.question().trim());
+    formData.append('language', this.language());
+    formData.append('conversation_id', String(this.activeChatId()));
+
+    try {
+      const res = await fetch(`${API_BASE}/api/medical-records/analyze`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Upload failed (${res.status})`);
+      }
+
+      const items: UploadedReportItem[] = Array.isArray(data.items) ? data.items : [];
+      const hasAttention = items.some((i) =>
+        /attention|verify|high|low|expiry/i.test(String(i.status || ''))
+      );
+      const badge = hasAttention ? 'Attention Needed' : 'Normal / Ready';
+
+      const updated = this.reports().map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              status: badge,
+              summary: data.reply || '',
+              items,
+            }
+          : r
+      );
+      this.reports.set(updated);
+      this.persistReports(updated);
+      this.uploadMessage.set(`${typeLabel} "${file.name}" analyzed (${badge}).`);
+
+      const imageUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+      this.messages.update((list) => [
+        ...list,
+        {
+          role: 'user',
+          text: `Uploaded ${typeLabel}: ${file.name}`,
+          imageUrl,
+          sources: [],
+          steps: [],
+          blocked: false,
+          suggestions: [],
+        },
+        {
+          role: 'assistant',
+          text: data.reply || `I have reviewed your ${typeLabel.toLowerCase()}.`,
+          sources: [{ number: 1, fileName: file.name, page: 1 }],
+          steps: [],
+          blocked: false,
+          suggestions: [],
+        },
+      ]);
+      this.activeSection.set('Chat');
+      this.scrollToBottom();
+    } catch (err: any) {
+      this.removeReport(id);
+      this.uploadMessage.set(err?.message || 'Could not analyze uploaded record.');
+    } finally {
+      input.value = '';
+    }
+  }
+
+  protected askAboutReport(report: UploadedReport): void {
+    this.messages.update((list) => [
+      ...list,
+      {
+        role: 'assistant',
+        text:
+          report.summary ||
+          `Please re-upload "${report.name}" using one of the Health Report, Prescription, or Medicine cards so I can read its contents directly.`,
+        sources: [{ number: 1, fileName: report.name, page: 1 }],
+        steps: [],
+        blocked: false,
+        suggestions: [],
+      },
+    ]);
+    this.activeSection.set('Chat');
+    this.scrollToBottom();
+  }
+
+  protected removeReport(id: string): void {
+    const updated = this.reports().filter((r) => r.id !== id);
+    this.reports.set(updated);
+    this.persistReports(updated);
+  }
+
+  // Handle backend WebSocket events
+  private handleEvent(event: ServerEvent): void {
+    switch (event.type) {
       case 'step':
-        this.updateLast((m) => ({ ...m, steps: this.upsertStep(m.steps, event) })); // Add/update the step in the trace.
+        this.updateLast((message) => ({
+          ...message,
+          steps: this.upsertStep(message.steps, event),
+        }));
         break;
+
       case 'sources':
-        this.updateLast((m) => ({ ...m, sources: event.sources })); // Show the citation chips.
+        this.updateLast((message) => ({
+          ...message,
+          sources: event.sources,
+        }));
         break;
+
       case 'token':
-        this.updateLast((m) => ({ ...m, text: m.text + event.text })); // Append the new piece of text.
+        this.updateLast((message) => ({
+          ...message,
+          text: message.text + event.text,
+        }));
         break;
+
       case 'blocked':
-        this.updateLast((m) => ({ ...m, text: event.message, blocked: true })); // "query fails -> response".
+        this.updateLast((message) => ({
+          ...message,
+          text: event.message,
+          blocked: true,
+        }));
         break;
+
+      case 'suggestions':
+        this.updateLast((message) => ({
+          ...message,
+          suggestions: event.suggestions,
+        }));
+        break;
+
       case 'error':
-        this.updateLast((m) => ({ ...m, text: `⚠️ ${event.message}` })); // Show the error.
+        this.updateLast((message) => ({
+          ...message,
+          text: `⚠️ ${event.message}`,
+        }));
+        this.busy.set(false);
+        this.autoSaveCurrentChat();
         break;
-      case 'done':
-        this.busy.set(false); // Answer finished - unlock sending.
+
+      case 'done': {
+        const elapsed =
+          (performance.now() - this.responseStartTime) / 1000;
+
+        this.responseTimes.update((times) => [
+          ...times,
+          Number(elapsed.toFixed(2)),
+        ]);
+
+        this.busy.set(false);
+        this.autoSaveCurrentChat();
+        this.scrollToBottom();
+        if (this.lastInputWasVoice) {
+          this.lastInputWasVoice = false;
+          const idx = this.messages().length - 1;
+          const lastMsg = this.messages().at(idx);
+          if (lastMsg?.role === 'assistant' && lastMsg.text) {
+            void this.speakMessage(lastMsg.text, idx);
+          }
+        }
+        break;
+      }
+
+      case 'reset_done':
         break;
     }
   }
 
-  private upsertStep(steps: StepEvent[], step: StepEvent): StepEvent[] { // Replace a step with the same name, or add it.
-    const exists = steps.some((s) => s.name === step.name); // Already in the list (e.g. 'running' -> now 'done')?
-    return exists ? steps.map((s) => (s.name === step.name ? step : s)) : [...steps, step]; // New array = signals notice.
+  private upsertStep(
+    steps: StepEvent[],
+    step: StepEvent
+  ): StepEvent[] {
+    const exists = steps.some((item) => item.name === step.name);
+
+    return exists
+      ? steps.map((item) => (item.name === step.name ? step : item))
+      : [...steps, step];
   }
 
-  private updateLast(change: (m: ChatMessage) => ChatMessage): void { // Immutable update of the last bubble.
+  private updateLast(
+    change: (message: ChatMessage) => ChatMessage
+  ): void {
     this.messages.update((list) => {
-      const last = list.at(-1); // The last bubble (or undefined).
-      if (!last || last.role !== 'assistant') return list; // Safety: only ever change an assistant bubble.
-      return [...list.slice(0, -1), change(last)]; // Copy without the last + the changed last one.
+      const last = list.at(-1);
+      if (!last || last.role !== 'assistant') {
+        return list;
+      }
+      return [...list.slice(0, -1), change(last)];
     });
+
+    this.scrollToBottom();
   }
 }

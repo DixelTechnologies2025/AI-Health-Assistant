@@ -1,78 +1,827 @@
-# pipeline.py - the WHOLE bottom half of the diagram, in order. This is the "fixed workflow" style of GenAI app:
-# OUR code decides every step; LangChain chains are used inside specific boxes (guardrails, routing, retrieval, answering).
-#
-#   user question
-#     -> guardrails ---------------------------(blocked)--> "query fails" -> response
-#     -> intent routing
-#          -> metadata:  search with metadata -> sql query -> cosmos -> all matching chunks  --\
-#          -> semantic:  query -> embedding -> semantic search (cosmos vectors) -> results   ---> merge
-#     -> LLM chat completion (context + user query)  -> response (streamed)
-#
-# The function is a GENERATOR: it `yield`s small event dicts, and main.py forwards each one over the WebSocket.
-# So Angular can show every step live ("guardrails... done", "routing: hybrid", "3 chunks found"...).
+from collections.abc import Iterator
+import re
+import random
 
-from collections.abc import Iterator  # Return type: a stream of event dicts.
+from langchain_core.documents import Document
 
-from backend import config  # MIN_SIMILARITY for display.
-from backend.chat.generator import NOT_FOUND, build_sources, stream_answer  # Generation (LangChain answer chain).
-from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails  # Guardrails (LangChain classifier chain).
-from backend.chat.intent_router import route_question  # Intent routing (LangChain router chain).
-from backend.chat.merge import merge_results  # Merge both branches.
-from backend.chat.metadata_search import metadata_search  # SQL branch.
-from backend.chat.semantic_search import retriever  # Vector branch (LangChain retriever).
+from backend.chat.conversation_state import (
+    build_deterministic_intake_reply,
+    determine_consultation_directive,
+    format_state_for_prompt,
+    get_or_create_state,
+    extract_chronic_conditions,
+    is_accepting_food_offer,
+    detect_emotional_tone,
+    has_generic_symptom,
+    is_general_unwell_message,
+    normalize_patient_text,
+    update_state_from_turn,
+    record_asked_question,
+)
+from backend.chat.disease_registry import (
+    detect_category,
+    get_out_of_scope_message,
+    is_inactive_category_query,
+)
+from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
+from backend.chat.intent_router import route_question
+from backend.chat.metadata_search import metadata_search
+from backend.chat.nutrition import get_condition_nutrition_guardrails, get_ist_meal_context
+from backend.chat.semantic_search import retriever
+from backend.chat.generator import (
+    build_sources,
+    stream_answer,
+)
+from backend.chat.llm import to_langchain_messages
+from backend.models import MetadataFilters
 
 
-def step(name: str, status: str, detail: str = "") -> dict:  # Helper: one "progress" event for the UI trace.
-    return {"type": "step", "name": name, "status": status, "detail": detail}  # e.g. {"type":"step","name":"guardrails","status":"done"}
+# ==========================================
+# CONFIGURATION
+# ==========================================
+
+MAX_CONTEXT_CHUNKS = 3
+MAX_CHARS_PER_CHUNK = 900
+MAX_HISTORY_MESSAGES = 24
+
+# Emergency messages - more natural and empathetic
+EMERGENCY_MESSAGES = [
+    "I'm really concerned about what you're describing. Please seek emergency medical care right away - call 112 or 108, or go to the nearest hospital.",
+    "This sounds serious and needs immediate medical attention. Please don't wait - go to the emergency room or call an ambulance (112/108) now.",
+    "I'm worried about your symptoms. Please get urgent medical help immediately - call 112 or 108 or go to the nearest hospital.",
+]
 
 
-def run_pipeline(question: str, history: list[dict]) -> Iterator[dict]:  # question + history -> stream of events.
-    # ---- BOX: guardrails (security) filters/LLMs ----
-    yield step("guardrails", "running")  # Tell the UI we started.
-    verdict = run_guardrails(question)  # Rules + LLM classifier chain + Azure content filter.
-    if not verdict.allowed:  # BOX: "query fails" -> "response".
-        yield step("guardrails", "done", f"blocked: {verdict.category}")  # Show why in the trace.
-        yield {"type": "blocked", "category": verdict.category, "message": BLOCKED_MESSAGES.get(verdict.category, "Request blocked.")}
-        yield {"type": "done"}  # End of this answer.
-        return  # Stop the generator - nothing else runs (no search, no answer LLM = no cost, no leak).
-    yield step("guardrails", "done", "safe")  # Passed.
+# ==========================================
+# FLOW TRACE
+# ==========================================
 
-    # ---- BOX: intent routing ----
-    yield step("intent_routing", "running")  # Started.
-    decision = route_question(question, history)  # Router chain: metadata / semantic / hybrid (+ rewrites the question).
-    filters_used = {k: v for k, v in decision.filters.model_dump().items() if v is not None}  # Only filled filters, for display.
-    yield step("intent_routing", "done", f"{decision.intent} | search: '{decision.search_text}' | filters: {filters_used} | {decision.reason}")
+def step(name: str, status: str, detail: str = "") -> dict:
+    return {
+        "type": "step",
+        "name": name,
+        "status": status,
+        "detail": detail
+    }
 
-    semantic_docs = []  # Results of the vector branch.
-    metadata_docs = []  # Results of the SQL branch.
 
-    # ---- BOXES: search with metadata -> sql query -> searches into cosmos db -> all matching chunks ----
-    if decision.intent in ("metadata", "hybrid") and not decision.filters.is_empty():  # Only when we have filters.
-        yield step("metadata_search", "running")  # Started.
-        metadata_docs = metadata_search(decision.filters)  # Parameterised SQL on metadata.
-        yield step("metadata_search", "done", f"{len(metadata_docs)} chunks matched the filters")  # Count.
+# ==========================================
+# GREETING & SMALL TALK DETECTION
+# ==========================================
 
-    # ---- BOXES: query -> embedding -> semantic search with cosmosdb -> all matching results ----
-    if decision.intent in ("semantic", "hybrid"):  # Meaning-based search.
-        yield step("semantic_search", "running")  # Started.
-        semantic_docs = retriever.invoke(decision.search_text)  # LangChain retriever: embed + VectorDistance in Cosmos.
-        yield step("semantic_search", "done", f"{len(semantic_docs)} chunks above similarity {config.MIN_SIMILARITY}")  # Count.
+GREETING_PHRASES = {
+    "hi", "hii", "hiii", "hello", "hey", "heyy", "howdy",
+    "good morning", "good afternoon", "good evening",
+}
 
-    # ---- BOX: all matching results <-> all matching chunks (merge) ----
-    docs = merge_results(semantic_docs, metadata_docs)  # One ranked, de-duplicated list (RRF).
-    yield step("merge", "done", f"{len(docs)} chunks sent to the LLM")  # How much context the model gets.
+SMALL_TALK_PHRASES = {
+    "how are you",
+    "how are you doing",
+    "how is your day",
+    "hows your day",
+    "how are things",
+    "how is it going",
+    "are you there",
+    "are you available",
+    "whats up",
+}
 
-    if not docs:  # Nothing relevant found anywhere?
-        yield {"type": "sources", "sources": []}  # No citations.
-        yield {"type": "token", "text": NOT_FOUND}  # Fixed reply - we DON'T call the LLM, so it can't invent an answer.
-        yield {"type": "done"}  # End.
-        return  # Stop.
+POLITE_PHRASES = {
+    "thank you",
+    "thankyou",
+    "thanks",
+    "thx",
+    "thank you so much",
+    "thanks a lot",
+    "youre helpful",
+    "you are helpful",
+    "you are very helpful",
+    "that was helpful",
+}
 
-    yield {"type": "sources", "sources": [s.model_dump() for s in build_sources(docs)]}  # Citations FIRST (UI shows them as chips).
+CLOSING_PHRASES = {
+    "bye",
+    "goodbye",
+    "see you",
+    "see you soon",
+    "see you later",
+    "take care",
+    "talk to you later",
+    "good night",
+}
 
-    # ---- BOX: LLMs to chat completion + user query -> response ----
-    yield step("generation", "running")  # Started.
-    for piece in stream_answer(question, docs, history):  # LangChain answer chain, streamed.
-        yield {"type": "token", "text": piece}  # Each piece goes straight to the browser.
-    yield step("generation", "done")  # Finished.
-    yield {"type": "done"}  # End of the answer.
+
+def normalize_message(question: str) -> str:
+    text = question.lower().strip()
+    text = text.replace("'", "").replace("’", "")
+    text = " ".join(text.split())
+    return text.strip("!.,? ")
+
+
+def is_greeting(question: str) -> bool:
+    text = normalize_message(question)
+
+    if text.startswith(("thank you", "thanks ", "thx ")):
+        return True
+
+    return (
+        text in GREETING_PHRASES
+        or text in SMALL_TALK_PHRASES
+        or text in POLITE_PHRASES
+        or text in CLOSING_PHRASES
+    )
+
+
+def get_user_name(history: list[dict]) -> str | None:
+    for message in history:
+        if message.get("role") != "system":
+            continue
+        content = str(message.get("content", ""))
+        for line in content.splitlines():
+            if line.strip().lower().startswith("name:"):
+                name = line.split(":", 1)[1].strip()
+                if name and name.lower() != "none":
+                    return name.split()[0].title()
+    return None
+
+
+def _has_assistant_spoken(history: list[dict]) -> bool:
+    return any(
+        msg.get("role") in ("assistant", "ai") and str(msg.get("content", "")).strip()
+        for msg in history
+    )
+
+
+def _last_assistant_reply(history: list[dict]) -> str:
+    for msg in reversed(history):
+        if msg.get("role") in ("assistant", "ai"):
+            return str(msg.get("content", "")).strip()
+    return ""
+
+
+def _pick_non_repeating(candidates: list[str], history: list[dict]) -> str:
+    last_reply = _last_assistant_reply(history)
+    for reply in candidates:
+        if reply != last_reply:
+            return reply
+    return candidates[0]
+
+
+# More natural, varied small talk responses
+_SMALL_TALK_RESPONSES = {
+    "closing": {
+        "good night": [
+            "Good night! 🌙 Rest well and take care.",
+            "Sleep well! 🌙 Good night and take care of yourself.",
+        ],
+        "take care": [
+            "You too! 😊 Stay healthy and take care.",
+            "Take care yourself! 😊 Wishing you good health.",
+        ],
+        "default": [
+            "Goodbye! Take care and stay healthy. 😊",
+            "See you later! Take care and stay well. 😊",
+        ],
+    },
+    "polite": {
+        "helpful": [
+            "I'm glad I could help! 😊 Let me know if you need anything else.",
+            "Happy to help! 😊 Here if you need anything else.",
+        ],
+        "default": [
+            "You're very welcome! Take care and stay healthy. 😊",
+            "Anytime! 😊 Glad I could help.",
+            "You're welcome! 😊 Take care.",
+        ],
+    },
+    "small_talk": {
+        "availability": [
+            "Yes, I'm right here! 😊 How can I help you today?",
+            "I'm here! 😊 What can I help you with?",
+        ],
+        "day": [
+            "My day is going great, thanks for asking! 😊 How is your day going?",
+            "Doing well, thank you! 😊 How about your day?",
+        ],
+        "default": [
+            "I'm doing well, thank you for asking! How are you feeling today?",
+            "I'm doing great, thanks for asking! How are you doing today?",
+        ],
+    },
+    "greeting": {
+        "time_based": {
+            "good morning": [
+                "Good morning! 😊 How can I help you today?",
+                "Good morning! 😊 Hope you're having a good start to your day.",
+            ],
+            "good afternoon": [
+                "Good afternoon! 😊 How can I help you today?",
+                "Good afternoon! 😊 What can I do for you?",
+            ],
+            "good evening": [
+                "Good evening! 😊 How can I help you today?",
+                "Good evening! 😊 How are you feeling?",
+            ],
+        },
+        "named": [
+            "Hello {name}! 😊 How can I help you today?",
+            "Hi {name}! 😊 Good to see you. How can I help you today?",
+        ],
+        "unnamed": [
+            "Hello! 😊 How can I help you today?",
+            "Hi there! 😊 What can I help you with today?",
+            "Hello! 😊 How are you feeling today?",
+        ],
+    },
+}
+
+
+def create_small_talk_response(
+    question: str,
+    history: list[dict] | None = None
+) -> str:
+    text = normalize_message(question)
+    history = history or []
+    already_greeted = _has_assistant_spoken(history)
+    user_name = get_user_name(history)
+
+    if text in CLOSING_PHRASES:
+        if text == "good night":
+            candidates = _SMALL_TALK_RESPONSES["closing"]["good night"]
+        elif text == "take care":
+            candidates = _SMALL_TALK_RESPONSES["closing"]["take care"]
+        else:
+            candidates = _SMALL_TALK_RESPONSES["closing"]["default"]
+        return _pick_non_repeating(candidates, history)
+
+    if text in POLITE_PHRASES or text.startswith(("thank you", "thanks ", "thx ")):
+        if "helpful" in text:
+            candidates = _SMALL_TALK_RESPONSES["polite"]["helpful"]
+        else:
+            candidates = _SMALL_TALK_RESPONSES["polite"]["default"]
+        return _pick_non_repeating(candidates, history)
+
+    if text in SMALL_TALK_PHRASES:
+        if text in {"are you there", "are you available"}:
+            candidates = _SMALL_TALK_RESPONSES["small_talk"]["availability"]
+        elif text in {"how is your day", "hows your day"}:
+            candidates = _SMALL_TALK_RESPONSES["small_talk"]["day"]
+        else:
+            candidates = _SMALL_TALK_RESPONSES["small_talk"]["default"]
+        return _pick_non_repeating(candidates, history)
+
+    if text in {"good morning", "good afternoon", "good evening"}:
+        if user_name and not already_greeted:
+            candidates = _SMALL_TALK_RESPONSES["greeting"]["named"]
+            reply = _pick_non_repeating(candidates, history)
+            return reply.format(name=user_name)
+        candidates = _SMALL_TALK_RESPONSES["greeting"]["time_based"].get(
+            text, _SMALL_TALK_RESPONSES["greeting"]["unnamed"]
+        )
+        return _pick_non_repeating(candidates, history)
+
+    if user_name and not already_greeted:
+        candidates = _SMALL_TALK_RESPONSES["greeting"]["named"]
+        reply = _pick_non_repeating(candidates, history)
+        return reply.format(name=user_name)
+
+    candidates = _SMALL_TALK_RESPONSES["greeting"]["unnamed"]
+    return _pick_non_repeating(candidates, history)
+
+
+# ==========================================
+# EMERGENCY & SCOPE DETECTION
+# ==========================================
+
+def detect_emergency_symptoms(question: str) -> bool:
+    q = normalize_message(question)
+    red_flags = (
+        "chest pain", "chest tightness", "pain in my chest", "pain in the chest",
+        "difficulty breathing", "trouble breathing", "shortness of breath",
+        "cant breathe", "cannot breathe", "can't breathe",
+        "fainting", "fainted", "unconscious", "seizure", "fits",
+        "confusion", "slurred speech", "stiff neck", "vomiting blood",
+        "blood in stool", "black stool", "severe bleeding",
+        "severe abdominal pain", "sharp stomach pain", "difficulty swallowing",
+        "sudden vision loss", "chemical in eye", "eye injury", "severe eye pain",
+        "coughing up blood", "coughing blood",
+        "104", "105", "40 c", "40°c", "suicidal",
+    )
+    return any(flag in q for flag in red_flags)
+
+
+def detect_allowed_topic(text: str) -> str | None:
+    # Use normalized text for better detection
+    norm_text = normalize_patient_text(text)
+    cat = detect_category(norm_text)
+    return cat.key if cat else None
+
+
+def get_active_topic(question: str, history: list[dict]) -> str | None:
+    current_topic = detect_allowed_topic(question)
+    if current_topic:
+        return current_topic
+
+    for message in reversed(history[-12:]):
+        content = str(message.get("content") or "")
+        topic = detect_allowed_topic(content)
+        if topic:
+            return topic
+
+    return None
+
+
+def is_nutrition_request(question: str) -> bool:
+    q = normalize_message(question)
+    # Exclude meal-relation questions (these are intake questions, not nutrition requests)
+    if any(p in q for p in ("after eating", "before eating", "empty stomach", "after meal", "before meal")):
+        return False
+    food_terms = (
+        "food", "foods", "what to eat", "should i eat", "can i eat", "meal", "meals", "diet", "nutrition",
+        "breakfast", "lunch", "dinner", "snack", "snacks", "avoid",
+        "tinali", "thinali", "khana", "khau", "drink", "drinks", "hydration",
+    )
+    return any(term in q for term in food_terms)
+
+
+def is_allowed_request(question: str, history: list[dict], active_state_topic: str | None = None) -> bool:
+    q = normalize_message(question)
+    norm_q = normalize_patient_text(q)
+
+    if is_general_unwell_message(q) or detect_emotional_tone(norm_q):
+        return True
+
+    if is_inactive_category_query(q):
+        return False
+
+    # Keep patient inside active consultation if they mention a co-existing chronic condition
+    if active_state_topic and active_state_topic != "general_unwell" and extract_chronic_conditions(norm_q):
+        return True
+
+    unsupported_diseases = (
+        "tummy", "ulcer", "constipation", "diarrhea", "loose motion",
+        "kidney", "kideny", "kidny", "liver", "thyroid", "asthma",
+        "cancer", "tumor", "tumour", "typhoid", "malaria", "dengue",
+        "jaundice", "pneumonia", "arthritis", "fracture", "toothache", "ear pain",
+    )
+    if any(word in q for word in unsupported_diseases):
+        return False
+
+    # DIRECT CHECK: Check current question for known topics FIRST (most reliable for first message)
+    current_topic = detect_allowed_topic(norm_q)
+    if current_topic:
+        return True
+
+    # Fallback: Check history
+    if detect_allowed_topic(q) or is_nutrition_request(q):
+        return True
+
+    if re.search(r"\b[\w\-. ]+\.(?:pdf|docx|txt|md)\b", question, re.IGNORECASE) or "report" in q:
+        return True
+
+    if active_state_topic or get_active_topic(q, history) or get_uploaded_skin_photo(history):
+        return True
+
+    return False
+
+
+def get_uploaded_skin_photo(history: list[dict], current_question: str = "") -> str | None:
+    q_topic = detect_allowed_topic(current_question)
+    if q_topic and q_topic != "skin":
+        return None
+
+    for message in reversed(history):
+        content = str(message.get("content") or "")
+        if content.startswith("Uploaded skin photo:"):
+            return content.split(":", 1)[1].strip()
+    return None
+
+
+def is_skin_photo_query(question: str) -> bool:
+    text = question.lower()
+    photo_words = ("photo", "photograph", "picture", "image", "pic", "uploaded", "screenshot")
+    skin_words = ("skin", "rash", "eczema", "ringworm", "itch", "spot", "redness", "allergy", "hives")
+    return any(p in text for p in photo_words) and any(s in text for s in skin_words)
+
+
+def extract_clean_skin_keywords(photo_desc: str) -> str:
+    cleaned = re.sub(r"\.[a-zA-Z0-9]{2,5}\b", " ", photo_desc)
+    cleaned = re.sub(r"[^a-zA-Z0-9\s]", " ", cleaned)
+    stop_words = {
+        "free", "photo", "image", "pic", "picture", "jpg", "jpeg", "png", "webp",
+        "problem", "from", "of", "the", "a", "an", "and", "or", "with", "skin",
+        "clues", "visual", "visible", "localized", "appearance", "note", "none",
+        "dermatology", "derm", "melbourne", "riversdale", "vanessa", "matthew", "palmer",
+    }
+    words = [w for w in cleaned.lower().split() if w not in stop_words and len(w) > 2]
+    unique_words = list(dict.fromkeys(words))
+    return " ".join(unique_words) or "skin rash allergy"
+
+
+# ==========================================
+# FOLLOW-UP SEARCH REWRITING (Enhanced)
+# ==========================================================
+
+def contextualize_question(
+    question: str,
+    search_text: str,
+    history: list[dict],
+    active_topic: str | None = None,
+) -> str:
+    uploaded_photo = get_uploaded_skin_photo(history, question)
+    if uploaded_photo:
+        condition_terms = extract_clean_skin_keywords(uploaded_photo)
+        q_lower = question.lower()
+        if any(w in q_lower for w in ("food", "foods", "eat", "diet", "avoid")):
+            return f"{condition_terms} diet food trigger avoid"
+        if any(w in q_lower for w in ("solution", "care", "home", "treat", "remedy", "yes", "ok", "sure", "tips")):
+            return f"{condition_terms} home care treatment prevention"
+        return f"{condition_terms} causes symptoms"
+
+    if is_skin_photo_query(question):
+        return f"{search_text} skin disease symptoms eczema ringworm skin allergy care"
+
+    topic = active_topic or get_active_topic(question, history)
+    if not topic or detect_allowed_topic(search_text):
+        return search_text
+
+    text = normalize_patient_text(question)
+
+    # Symptom-specific search enhancements
+    if any(word in text for word in ["weak", "weakness", "tired", "fatigue", "neerasam", "kamzori", "body pain"]):
+        return f"weakness body pain and recovery care for {topic}"
+
+    if any(word in text for word in ["100", "101", "102", "103", "38.", "39.", "degree", "temperature"]):
+        return f"fever temperature care and warning signs for {topic}"
+
+    if any(word in text for word in ["reason", "reasons", "cause", "causes", "why"]):
+        return f"possible causes and reasons for {topic}"
+
+    if any(word in text for word in ["what should i do", "what to do", "care", "relief", "remedy", "tips", "help"]):
+        return f"self care tips and what to do for {topic}"
+
+    if any(w in text for w in ("drink", "drinks", "hydration", "fluid", "fluids", "water", "juice", "tea")):
+        return f"healthy drinks fluids hydration to take and avoid for {topic}"
+
+    if any(w in text for w in ("recover", "recovery", "fast", "quickly", "relief", "remedy", "care", "tips")):
+        return f"recovery steps rest home care and warning signs for {topic}"
+
+    if is_nutrition_request(text) or text in {"yes", "yeah", "yep", "ok", "okay", "sure", "please"}:
+        return f"foods breakfast lunch dinner diet and hydration for {topic}"
+
+    # Pain location specific
+    if any(w in text for w in ("head", "forehead", "temple", "migraine")):
+        return f"headache location pain relief for {topic}"
+
+    if any(w in text for w in ("stomach", "abdomen", "belly", "gastric")):
+        return f"stomach pain abdominal care for {topic}"
+
+    return f"{search_text} {topic}"
+
+
+# ==========================================
+# DOCUMENT MERGING & CONTEXT LIMITING
+# ==========================================
+
+def merge_documents(*groups: list[Document]) -> list[Document]:
+    merged = []
+    seen = set()
+
+    for group in groups:
+        for doc in group:
+            metadata = doc.metadata or {}
+            key = (
+                metadata.get("chunkId")
+                or (
+                    metadata.get("fileName"),
+                    metadata.get("page"),
+                    metadata.get("chunkIndex"),
+                    doc.page_content
+                )
+            )
+            if key not in seen:
+                seen.add(key)
+                merged.append(doc)
+
+    return merged
+
+
+def limit_context(docs: list[Document]) -> list[Document]:
+    limited = []
+    for doc in docs[:MAX_CONTEXT_CHUNKS]:
+        limited.append(
+            Document(
+                page_content=doc.page_content[:MAX_CHARS_PER_CHUNK],
+                metadata=doc.metadata
+            )
+        )
+    return limited
+
+
+def clean_history(history: list[dict]) -> list[dict]:
+    conversation = [
+        message
+        for message in history
+        if message.get("role") in ("user", "assistant", "human", "ai")
+    ]
+    return conversation[-MAX_HISTORY_MESSAGES:]
+
+
+def find_named_report_chunks(question: str) -> list[Document]:
+    match = re.search(r'["\']([^"\']+\.(?:pdf|docx|txt|md))["\']', question, re.IGNORECASE)
+    if not match:
+        match = re.search(r'\b([\w\-. ]+\.(?:pdf|docx|txt|md))\b', question, re.IGNORECASE)
+    if not match:
+        return []
+
+    target_name = match.group(1).strip()
+    return metadata_search(MetadataFilters(fileName=target_name))
+
+
+# ==========================================
+# NATURAL FALLBACK MESSAGES
+# ==========================================
+
+def _get_out_of_scope_response(chronic_conditions: list[str] | None = None) -> str:
+    """Generate a warm, natural out-of-scope response."""
+    if chronic_conditions:
+        cond_label = ", ".join(chronic_conditions)
+        return (
+            f"I hear you, and I've noted your {cond_label.lower()} so we keep your safety first. "
+            f"Because kidney, heart, and chronic conditions can change which medicines and fluid amounts are safe, "
+            f"please check with your doctor before taking painkillers or extra fluids. "
+            f"My medical guides currently cover Fever, Diabetes, Headache, Skin Allergies, Gastric Problems, Eye Problems, and Cough & Cold. "
+            f"How are you feeling right now?"
+        )
+    return get_out_of_scope_message()
+
+
+def _get_no_documents_response(question: str) -> str:
+    """Generate a warm response when no matching documents found."""
+    # Check if this is a condition-specific question
+    topic = detect_allowed_topic(question)
+    if topic:
+        return (
+            f"I don't have specific information about {topic} in the uploaded documents right now. "
+            f"For accurate guidance on this, please consult your doctor. "
+            f"Is there something else I can help you with from the reports we do have?"
+        )
+    return (
+        "I couldn't find information about that in your uploaded health reports. "
+        "Please consult a doctor for this question. "
+        "Is there something else from your reports I can help you with?"
+    )
+
+
+# ==========================================
+# MAIN PIPELINE
+# ==========================================
+
+def run_pipeline(
+    question: str,
+    history: list[dict] | None = None,
+    conversation_id: str = "default",
+) -> Iterator[dict]:
+
+    history = list(history or [])
+
+    # Handle greetings and small talk
+    if is_greeting(question):
+        yield {
+            "type": "token",
+            "text": create_small_talk_response(question, history)
+        }
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    conversation = clean_history(history)
+
+    # Safety checks
+    yield step("Safety check", "running", "Checking your question.")
+    _pre_state = get_or_create_state(conversation_id)
+    guardrail = run_guardrails(question, conversation, _pre_state.pending_slot)
+
+    if not guardrail.allowed:
+        yield step("Safety check", "done", "Question blocked.")
+        yield {
+            "type": "blocked",
+            "category": guardrail.category,
+            "message": BLOCKED_MESSAGES.get(
+                guardrail.category,
+                "I cannot help with that request."
+            )
+        }
+        yield {"type": "done"}
+        return
+
+    yield step("Safety check", "done", "Question passed safety checks.")
+
+    # Immediate emergency red-flag check
+    if detect_emergency_symptoms(question):
+        yield {"type": "token", "text": random.choice(EMERGENCY_MESSAGES)}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # Update structured per-conversation patient state
+    state = get_or_create_state(conversation_id)
+    if not state.active_topic:
+        recovered_topic = get_active_topic(question, conversation)
+        if recovered_topic:
+            state.active_topic = recovered_topic
+    update_state_from_turn(state, question, history)
+
+    # Handle ambiguous clarifications (breathing, pain)
+    if state.ambiguous_clarification == "breathing":
+        reply = (
+            "I want to make sure you're safe right away - are you having trouble or shortness of breath right now? "
+            "If you're struggling to breathe, please seek emergency medical care (112 / 108) immediately."
+        )
+        yield {"type": "token", "text": reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    if state.ambiguous_clarification == "pain":
+        reply = "I want to understand clearly so I don't miss anything - where are you feeling the pain, and is it mild or severe?"
+        yield {"type": "token", "text": reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    q_low = normalize_message(question)
+
+    # Handle "no breathing difficulty" response
+    if re.search(r"\bno\s+(?:breathing|shortness of breath|trouble breathing)\b", q_low):
+        state.warning_checked = True
+        reply = "I'm glad you're breathing comfortably. What symptoms are bothering you right now so I can help?"
+        yield {"type": "token", "text": reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # Handle kidney condition + nutrition/restriction queries
+    has_kidney = any("kidney" in c.lower() for c in state.conditions) or "kidney restriction" in q_low
+    if has_kidney and (is_nutrition_request(question) or "restriction" in q_low or "kidney" in q_low or "solution" in q_low):
+        if state.renal_restrictions_status == "unknown" or "don't know" in q_low or "dont know" in q_low:
+            state.renal_restrictions_status = "unknown"
+            reply = (
+                "That's completely okay - since your kidney dietary and fluid restrictions aren't known right now, "
+                "it's safest not to follow a generic diet or push extra fluids, ORS, juices, or potassium-rich foods. "
+                "Please let your doctor or a renal dietitian guide your food and fluid choices, "
+                "avoid NSAID painkillers unless prescribed, and get your fever evaluated promptly."
+            )
+            yield {"type": "token", "text": reply}
+            yield {"type": "sources", "sources": []}
+            yield {"type": "suggestions", "suggestions": []}
+            yield {"type": "done"}
+            return
+
+        if state.renal_restrictions_status == "not_asked":
+            state.renal_restrictions_status = "asked"
+            state.pending_slot = "kidney_restrictions"
+            reply = (
+                "Thank you for letting me know about your kidney problem - that's very important for keeping you safe. "
+                "Because kidney conditions require personalized limits, I won't suggest general foods, bananas, juices, ORS, or extra fluids yet. "
+                "Has your doctor or renal dietitian prescribed specific fluid or dietary restrictions for you?"
+            )
+            yield {"type": "token", "text": reply}
+            yield {"type": "sources", "sources": []}
+            yield {"type": "suggestions", "suggestions": []}
+            yield {"type": "done"}
+            return
+
+        if "solution" in q_low:
+            reply = (
+                "Because you have a fever alongside a kidney problem and we don't yet have your prescribed fluid or diet limits, "
+                "the safest next step is a prompt medical check-up with your doctor. "
+                "Please avoid NSAID painkillers unless prescribed, do not force extra fluids or potassium-rich foods without medical guidance, "
+                "and let your doctor or renal dietitian guide your diet."
+            )
+            yield {"type": "token", "text": reply}
+            yield {"type": "sources", "sources": []}
+            yield {"type": "suggestions", "suggestions": []}
+            yield {"type": "done"}
+            return
+
+    # Handle generic body pain without active topic
+    if not state.active_topic and has_generic_symptom(q_low):
+        reply = "I'm sorry you're dealing with body pain - that can really wear you down. When did this pain start, and do you have any fever or other symptoms with it?"
+        yield {"type": "token", "text": reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # Scope check
+    if not is_allowed_request(question, conversation, state.active_topic):
+        chronic = extract_chronic_conditions(normalize_patient_text(question))
+        msg = _get_out_of_scope_response(chronic if chronic else None)
+        yield {"type": "token", "text": msg}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # Determine consultation mode and directive
+    nutrition_mode = is_nutrition_request(question) or is_accepting_food_offer(state, question)
+    stage, next_action = determine_consultation_directive(
+        state,
+        is_nutrition=nutrition_mode,
+    )
+    consultation_state_prompt = format_state_for_prompt(state, stage, next_action)
+
+    if nutrition_mode:
+        consultation_state_prompt += (
+            f"\n{get_ist_meal_context(question)}\n"
+            f"{get_condition_nutrition_guardrails(state.active_topic)}"
+        )
+
+    history.append({
+        "role": "system",
+        "content": consultation_state_prompt,
+    })
+
+    answer_history = to_langchain_messages(history)
+    is_intake_turn = stage.startswith("INTAKE_") or stage == "SKIN_PHOTO_REQUEST"
+
+    documents: list[Document] = []
+    if not is_intake_turn:
+        # Report-Grounded RAG (isolated to active disease category + uploaded reports)
+        yield step("Intent routing", "running", "Searching your uploaded health reports.")
+
+        decision = route_question(question, conversation)
+        search_text = decision.search_text.strip() or question
+        search_text = contextualize_question(question, search_text, conversation, state.active_topic)
+
+        yield step("Intent routing", "done", f"Selected {decision.intent} search.")
+
+        named_docs = find_named_report_chunks(question)
+        active_topic = state.active_topic or get_active_topic(question, conversation)
+        uploaded_photo = state.uploaded_skin_photo or get_uploaded_skin_photo(conversation, question)
+
+        metadata_docs = []
+        if named_docs:
+            metadata_docs = named_docs
+        elif is_skin_photo_query(question) or uploaded_photo or active_topic == "skin":
+            yield step("Metadata search", "running", "Retrieving skin health report.")
+            metadata_docs = metadata_search(MetadataFilters(department="health", docType="skin"))
+            yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
+        elif active_topic in ("fever", "diabetes", "headache", "gastric", "cough_cold", "eye_problems"):
+            yield step("Metadata search", "running", f"Retrieving {active_topic} health report.")
+            metadata_docs = metadata_search(MetadataFilters(department="health", docType=active_topic))
+            yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
+        elif decision.intent in ("metadata", "hybrid"):
+            yield step("Metadata search", "running", "Searching document filters.")
+            metadata_docs = metadata_search(decision.filters)
+            yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
+
+        semantic_docs = []
+        if not named_docs and decision.intent in ("semantic", "hybrid"):
+            yield step("Semantic search", "running", f"Searching health reports for: {search_text}")
+            semantic_docs = retriever.search_by_category(search_text, doc_type=active_topic)
+            yield step("Semantic search", "done", f"Found {len(semantic_docs)} chunks.")
+
+        documents = limit_context(merge_documents(metadata_docs, semantic_docs))
+        yield step("Combine results", "done", f"Using {len(documents)} document chunks.")
+
+    # Strict document-only guard for non-intake turns
+    if not is_intake_turn and not documents:
+        yield step("Answer generation", "done", "No matching document section found.")
+        yield {"type": "token", "text": _get_no_documents_response(question)}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    yield step("Answer generation", "running", "Preparing consultation response.")
+
+    if is_intake_turn:
+        intake_text = build_deterministic_intake_reply(state, stage)
+        yield {"type": "token", "text": intake_text}
+        yield {
+            "type": "usage",
+            "input_tokens": max(1, len(question) // 4),
+            "output_tokens": max(1, len(intake_text) // 4),
+        }
+        # Record the asked question for state tracking
+        record_asked_question(state)
+    else:
+        for event in stream_answer(question, documents, answer_history):
+            yield event
+
+    yield step("Answer generation", "done", "Answer completed.")
+
+    sources = [] if is_intake_turn else [source.model_dump() for source in build_sources(documents)]
+    yield {
+        "type": "sources",
+        "sources": sources,
+    }
+    yield {"type": "suggestions", "suggestions": []}
+    yield {"type": "done"}
