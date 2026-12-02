@@ -214,8 +214,12 @@ def _local_store_search(query: str, doc_type: Optional[str] = None, k: int = 6) 
 
     scored.sort(key=lambda x: x[0], reverse=True)
     results = []
-    for score, text, meta in scored[:k]:
+    for idx, (score, text, meta) in enumerate(scored[:k]):
+        cid = meta.get("id") or f"{meta.get('docType', 'health')}-chunk-{idx}"
         results.append({
+            "id": cid,
+            "chunk_id": cid,
+            "documentId": meta.get("documentId") or meta.get("fileName") or "health-report",
             "text": text,
             "content": text,
             "document": text,

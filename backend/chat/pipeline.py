@@ -817,6 +817,8 @@ def run_pipeline(
             yield step("Semantic search", "done", f"Found {len(semantic_docs)} chunks.")
 
         documents = limit_context(merge_documents(metadata_docs, semantic_docs))
+        if not documents and (metadata_docs or semantic_docs):
+            documents = (metadata_docs or semantic_docs)[:6]
         yield step("Combine results", "done", f"Using {len(documents)} document chunks.")
 
     # Strict document-only guard for non-intake turns
