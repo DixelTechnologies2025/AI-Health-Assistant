@@ -10,7 +10,11 @@ except ImportError:
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
-from langgraph.errors import GraphRecursionError
+try:
+    from langgraph.errors import GraphRecursionError
+except ImportError:
+    class GraphRecursionError(Exception):
+        pass
 
 from backend import config
 from backend.chat.generator import NOT_FOUND, build_sources
@@ -158,6 +162,10 @@ def run_agent(
     conversation_id: str,
     is_nutrition: bool = False,
 ) -> Iterator[dict]:
+    if create_agent is None:
+        from backend.chat.pipeline import run_pipeline
+        yield from run_pipeline(question, conversation, conversation_id=conversation_id)
+        return
 
     # 1. Get or create consultation state
     from backend.chat.conversation_state import (
