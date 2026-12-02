@@ -27,7 +27,7 @@ from backend.chat.disease_registry import (
 from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
 from backend.chat.intent_router import route_question
 from backend.chat.metadata_search import metadata_search
-from backend.chat.nutrition import get_condition_nutrition_guardrails, get_ist_meal_context
+from backend.chat.nutrition import build_condition_food_context, get_condition_nutrition_guardrails, get_ist_meal_context
 from backend.chat.semantic_search import retriever
 from backend.chat.generator import (
     build_sources,
@@ -568,7 +568,7 @@ def _get_out_of_scope_response(chronic_conditions: list[str] | None = None) -> s
     if chronic_conditions:
         cond_label = ", ".join(chronic_conditions)
         return (
-            f"I hear you, and I've noted your {cond_label.lower()} so we keep your safety first. "
+            f"I've noted your {cond_label.lower()} so we keep your safety first. "
             f"Because kidney, heart, and chronic conditions can change which medicines and fluid amounts are safe, "
             f"please check with your doctor before taking painkillers or extra fluids. "
             f"My medical guides currently cover Fever, Diabetes, Headache, Skin Allergies, Gastric Problems, Eye Problems, and Cough & Cold. "
@@ -709,7 +709,7 @@ def run_pipeline(
             state.renal_restrictions_status = "asked"
             state.pending_slot = "kidney_restrictions"
             reply = (
-                "Thank you for letting me know about your kidney problem - that's very important for keeping you safe. "
+                "Noting your kidney condition is very important for keeping you safe. "
                 "Because kidney conditions require personalized limits, I won't suggest general foods, bananas, juices, ORS, or extra fluids yet. "
                 "Has your doctor or renal dietitian prescribed specific fluid or dietary restrictions for you?"
             )
@@ -854,6 +854,14 @@ def run_pipeline(
             documents = _local_store_search(query=search_text or question, doc_type=active_topic, k=5)
         except Exception as _e:
             print(f"[FALLBACK SEARCH ERROR] {_e}")
+
+    if nutrition_mode:
+        nut_ctx = build_condition_food_context(active_topic, state)
+        if nut_ctx:
+            documents = merge_documents(
+                documents,
+                [Document(page_content=nut_ctx, metadata={"fileName": "Indian_Nutrition_Guide.md", "page": 1, "docType": active_topic or "general"})],
+            )
 
     if not is_intake_turn and not documents:
         yield step("Answer generation", "done", "No matching document section found.")

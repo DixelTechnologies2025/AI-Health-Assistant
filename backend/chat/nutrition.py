@@ -518,3 +518,19 @@ def format_nutrition_response(
             lines.append("Check with your doctor before extra fluids, ORS, or juices.")
     
     return " ".join(lines)
+
+def build_condition_food_context(topic: str | None, state=None) -> str:
+    """Provide structured Indian household food guidance for the active condition when retrieved chunks are sparse."""
+    eff_topic = topic or (_get_condition_key(state) if state is not None else None)
+    if not eff_topic or eff_topic not in _CONDITION_FOODS:
+        return ""
+    data = _CONDITION_FOODS[eff_topic]
+    rec = ", ".join(data.get("recommended", [])[:12])
+    avoid = ", ".join(data.get("avoid", [])[:8])
+    return (
+        f"Report: CarePulse Indian Household Nutrition Guide ({eff_topic})\n"
+        f"Content:\n"
+        f"Recommended everyday Indian foods & fluids for {eff_topic}: {rec}.\n"
+        f"Foods & drinks to limit or avoid for {eff_topic}: {avoid}.\n"
+        f"Note: Use simple home-cooked Indian meals, explain briefly why they help, and never claim food cures illness."
+    )
