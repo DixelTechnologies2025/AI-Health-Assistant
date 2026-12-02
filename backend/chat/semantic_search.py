@@ -163,6 +163,70 @@ def _rerank_results(
 # ENHANCED RETRIEVER
 # ==========================================================
 
+def _local_store_search(query: str, doc_type: Optional[str] = None, k: int = 6) -> list[dict]:
+    import json, re
+    from pathlib import Path
+
+    p = Path("data/local_store.json")
+    if not p.exists():
+        return []
+    raw = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+    docs = raw if isinstance(raw, list) else raw.get("documents", raw.get("chunks", []))
+    if not docs:
+        return []
+
+    q_lower = (query or "").lower()
+    # Expand food/diet/fluid queries so diet sections in clinical reports always score high
+    food_triggers = {"food", "eat", "diet", "meal", "fluid", "fluids", "drink", "hydration", "indian", "nutrition"}
+    q_terms = set(re.findall(r"[a-z0-9]+", q_lower))
+    if q_terms & food_triggers:
+        q_terms.update({"diet", "food", "foods", "fluids", "hydration", "khichdi", "dal", "water", "ors", "avoid", "nutrition", "meal", "eat"})
+
+    norm_type = (doc_type or "").strip().lower()
+    if norm_type in ("all", "general", "none", ""):
+        norm_type = ""
+
+    scored = []
+    for item in docs:
+        text = item.get("text") or item.get("page_content") or item.get("content") or ""
+        if not text.strip():
+            continue
+        meta = dict(item.get("metadata") or {kk: vv for kk, vv in item.items() if kk not in ("text", "page_content", "content", "embedding")})
+        item_type = str(meta.get("docType") or meta.get("doc_type") or meta.get("category") or "").lower()
+
+        if norm_type and item_type and norm_type not in item_type and item_type not in norm_type:
+            continue
+
+        doc_tokens = re.findall(r"[a-z0-9]+", text.lower())
+        if not doc_tokens:
+            continue
+        hits = sum(1 for tok in doc_tokens if tok in q_terms) if q_terms else 1
+        # Boost chunks containing Indian food / diet guidance when food is requested
+        if (q_terms & food_triggers) and any(w in text.lower() for w in ("diet", "food", "fluid", "hydration", "khichdi", "avoid", "eat")):
+            hits += 6
+        if hits > 0:
+            score = hits / (len(doc_tokens) ** 0.45)
+            scored.append((score, text, meta))
+
+    # Fallback: if docType filter was too narrow, search across all 131 chunks
+    if not scored and norm_type:
+        return _local_store_search(query=query, doc_type=None, k=k)
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    results = []
+    for score, text, meta in scored[:k]:
+        results.append({
+            "text": text,
+            "content": text,
+            "document": text,
+            "page_content": text,
+            "metadata": meta,
+            "score": round(float(score), 4),
+            "distance": max(0.0, round(1.0 - min(score, 0.99), 4)),
+        })
+    return results
+
+
 class VectorStoreRetriever(BaseRetriever):
     """Enhanced vector store retriever with hybrid search, caching, and analytics."""
     
@@ -230,6 +294,9 @@ class VectorStoreRetriever(BaseRetriever):
         min_score: Optional[float] = None,
     ) -> list[Document]:
         """Retrieve chunks isolated to the active disease category (plus uploaded general reports)."""
+        import os
+        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+            return _local_store_search(query=query, doc_type=locals().get('doc_type'), k=locals().get('k', 6))
         vector = get_embedding(query)
         allowed_types = list(set(get_active_doc_types()) | {"report"})
 
@@ -277,6 +344,9 @@ class VectorStoreRetriever(BaseRetriever):
         """
         # For now, fall back to semantic with expanded query
         # In production, implement proper hybrid with BM25 + vector
+        import os
+        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+            return _local_store_search(query=query, doc_type=locals().get('doc_type'), k=locals().get('k', 6))
         expanded_query = self._expand_query_for_hybrid(query, doc_type)
         return self.search_by_category(expanded_query, doc_type, k=k)
     
@@ -306,6 +376,9 @@ class VectorStoreRetriever(BaseRetriever):
         3. All active categories
         4. Relaxed similarity threshold
         """
+        import os
+        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+            return _local_store_search(query=query, doc_type=locals().get('doc_type'), k=locals().get('k', 6))
         k = k or self.k
         
         # Strategy 1: Strict category match
