@@ -168,7 +168,7 @@
         >
           Meal Plan
         </button>
-        <label class="top-nav-pill" role="button" tabindex="0">
+        <label class="top-nav-pill" [class.is-disabled]="busy()" role="button" tabindex="0">
           Skin &amp; Lab
           <input type="file" accept="image/*,.pdf,.docx,.txt" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
         </label>
@@ -234,7 +234,7 @@
                 Start a calm, step-by-step symptom check-in, ask for condition-safe Indian meals, or upload a report or skin photo for clear explanations.
               </p>
 
-              <div class="patient-snapshot">
+              <div class="patient-snapshot anim-fade-up delay-1">
                 <div class="snapshot-chips">
                   <span class="meta-chip primary">{{ age() }} yrs &bull; {{ gender() }}</span>
                   <span class="meta-chip">Allergies: {{ allergies() || 'None reported' }}</span>
@@ -243,23 +243,23 @@
                   }
                 </div>
               </div>
-
-              <div class="emergency-strip">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 8v4M12 16h.01" stroke-linecap="round" />
-                </svg>
-                <span>
-                </span>
-              </div>
             </div>
 
-            <!-- Right Column: Care Actions & Quick Conditions -->
+            <!-- Right Column: Meal Drawer & Quick Consultation Topics -->
             <div class="hero-right">
-              <!-- 1. Primary Care Tools (Top & Easy to Access) -->
               @if (mealPickerOpen()) {
-                <div class="meal-picker-drawer anim-fade-up" role="region" aria-label="Select condition for meal plan">
-                  <div class="meal-picker-title">Select condition for Indian meal &amp; fluid plan:</div>
+                <div class="meal-picker-drawer anim-drawer-in" role="region" aria-label="Select condition for meal plan">
+                  <div class="meal-picker-header">
+                    <span class="meal-picker-title">Select condition for Indian meal &amp; fluid plan:</span>
+                    <button
+                      type="button"
+                      class="drawer-close-btn"
+                      (click)="mealPickerOpen.set(false)"
+                      aria-label="Close meal plan selector"
+                    >
+                      &times;
+                    </button>
+                  </div>
                   <div class="meal-picker-chips">
                     @for (cat of activeCategories(); track cat.key) {
                       <button
@@ -274,7 +274,7 @@
                 </div>
               }
 
-              <div class="quick-topics-panel anim-fade-up delay-2">
+              <div class="quick-topics-panel anim-fade-up delay-1">
                 <div class="qt-header">
                   <span class="qt-label">QUICK CONSULTATION TOPICS</span>
                   <span class="qt-hint">Tap to start</span>
@@ -282,7 +282,7 @@
                 <div class="qt-grid">
                   <button
                     type="button"
-                    class="qt-chip anim-fade-up delay-2"
+                    class="qt-chip anim-fade-up delay-1"
                     (click)="useSuggestion('What Indian food, fluids, and safe home care should I follow right now for Fever?')"
                     [disabled]="busy() || !connected()"
                   >
@@ -291,12 +291,12 @@
                       <strong>Fever &amp; Viral Care</strong>
                       <small>Indian meals, fluids &amp; recovery</small>
                     </span>
-                    <span class="qt-arrow">?</span>
+                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
                   </button>
 
                   <button
                     type="button"
-                    class="qt-chip anim-fade-up delay-3"
+                    class="qt-chip anim-fade-up delay-2"
                     (click)="useSuggestion('Create a balanced Indian daily meal plan for managing Diabetes and blood sugar safely.')"
                     [disabled]="busy() || !connected()"
                   >
@@ -305,7 +305,7 @@
                       <strong>Diabetes Diet Plan</strong>
                       <small>Low-GI Indian meals &amp; portions</small>
                     </span>
-                    <span class="qt-arrow">?</span>
+                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
                   </button>
 
                   <button
@@ -319,7 +319,7 @@
                       <strong>Gastric &amp; Acidity Relief</strong>
                       <small>Soothing foods &amp; trigger list</small>
                     </span>
-                    <span class="qt-arrow">?</span>
+                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
                   </button>
 
                   <button
@@ -333,11 +333,10 @@
                       <strong>Urgent Warning Signs</strong>
                       <small>Red flags &amp; when to seek care</small>
                     </span>
-                    <span class="qt-arrow">?</span>
+                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
                   </button>
                 </div>
               </div>
-
             </div>
           </div>
         } @else {

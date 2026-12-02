@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import {
   Component,
   ElementRef,
@@ -73,7 +72,6 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -129,9 +127,11 @@ export class App {
   protected readonly activeCategories = signal<CategoryChip[]>([
     { key: 'fever', label: 'Fever', samplePrompt: 'I have a fever since yesterday' },
     { key: 'diabetes', label: 'Diabetes', samplePrompt: 'My fasting blood sugar is 160 mg/dL' },
+    { key: 'gastric', label: 'Gastric Problems', samplePrompt: 'I have gastric problem' },
+    { key: 'cough_cold', label: 'Cough & Cold', samplePrompt: 'I have cough and cold' },
     { key: 'headache', label: 'Headache', samplePrompt: 'I have a headache since morning' },
     { key: 'skin', label: 'Skin Allergies', samplePrompt: 'I have skin rashes' },
-    { key: 'gastric', label: 'Gastric Problems', samplePrompt: 'I have gastric problem' },
+    { key: 'eye', label: 'Eye Problems', samplePrompt: 'I have eye irritation' },
   ]);
 
   private responseStartTime = 0;
