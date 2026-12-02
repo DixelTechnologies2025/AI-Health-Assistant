@@ -351,12 +351,21 @@ def patient_safety_notes(state) -> list[str]:
     return notes
 
 
+def wants_full_day_meal_plan(question: str) -> bool:
+    """True when user asks for a full-day / daily meal plan."""
+    q = question.lower()
+    single_meal = any(re.search(rf"\b{m}\b", q) for m in ("breakfast", "lunch", "dinner", "snack", "snacks"))
+    full_terms = ("full day", "whole day", "daily meal", "meal plan", "all meals", "schedule", "routine", "day plan")
+    return any(t in q for t in full_terms) and not single_meal
+
+
 def wants_full_or_specific_meals(question: str) -> bool:
-    """True only when user explicitly asks for breakfast, lunch, snacks, dinner, or a full-day plan."""
+    """True when user explicitly asks for breakfast, lunch, snacks, dinner, cooking, fruits, or a full-day plan."""
     q = question.lower()
     explicit_terms = (
         "breakfast", "lunch", "dinner", "snack", "snacks",
-        "full day", "whole day", "meal plan", "all meals", "schedule", "routine",
+        "full day", "whole day", "daily meal", "meal plan", "all meals", "schedule", "routine",
+        "cook", "prepare", "fruit", "fruits", "what to eat", "give her", "give him",
     )
     return any(re.search(rf"\b{re.escape(t)}\b", q) for t in explicit_terms)
 
@@ -385,10 +394,18 @@ def get_ist_meal_context(question: str = "") -> str:
                 current_slot = name
                 break
 
+    if wants_full_day_meal_plan(question):
+        return (
+            f"Current IST Time: {time_str}. MODE: FULL-DAY MEAL PLAN. "
+            "Provide a practical, everyday Indian full-day plan clearly organized into: "
+            "Morning, Breakfast, Mid-morning, Lunch, Evening snack, and Dinner, "
+            "plus 1-2 foods to avoid, tailored strictly to the condition and REFERENCE MEDICAL NOTES."
+        )
     if wants_full_or_specific_meals(question):
         return (
-            f"Current IST Time: {time_str}. MODE: REQUESTED MEALS. "
-            "One short warm line per requested meal, using only foods named in the REFERENCE MEDICAL NOTES."
+            f"Current IST Time: {time_str}. MODE: SPECIFIC FOOD OR MEAL REQUEST. "
+            "Answer the exact meal, cooking, or fruit question directly using familiar Indian foods "
+            "grounded in the REFERENCE MEDICAL NOTES, briefly explain why they help, and mention 1-2 items to limit or avoid."
         )
     if is_fasting_query(question):
         return (
@@ -398,29 +415,34 @@ def get_ist_meal_context(question: str = "") -> str:
     
     return (
         f"Current IST Time: {time_str} -> Active Meal Window: {current_slot}. "
-        "MODE: CURRENT TIME ONLY. Reply in 2 short, warm lines using only foods/drinks named in the REFERENCE MEDICAL NOTES, "
-        "then one thing to avoid if the notes say so."
+        "MODE: CURRENT TIME ONLY. Give practical, gentle food and drink suggestions for right now "
+        "using familiar Indian foods grounded in the REFERENCE MEDICAL NOTES, briefly why they help, and what to avoid."
     )
 
 
-def get_condition_nutrition_guardrails(topic: str | None, state=None) -> str:
-    """Generic for every disease: content comes from the retrieved document, restrictions from state."""
+def get_condition_nutrition_guardrails(topic: str | None, state=None, question: str = "") -> str:
+    """Condition-aware nutrition guardrails grounded in retrieved notes and patient safety state."""
     lines = [
-        "NUTRITION RULES: suggest foods and drinks ONLY if the REFERENCE MEDICAL NOTES name them. "
-        "If the notes do not cover food, say so and suggest asking a doctor or dietitian. "
-        "Never claim any food cures a condition.",
+        "NUTRITION RULES: Prioritize foods and drinks supported by the REFERENCE MEDICAL NOTES. "
+        "Tailor choices specifically to the active medical condition — never give the same generic diet for fever, diabetes, acidity, or headache. "
+        "Use familiar, affordable everyday Indian home foods (e.g., idli, pesarattu, oats, moong dal khichdi, roti, dal, sabzi, buttermilk, curd, local fruits). "
+        "Never claim any food cures a disease or replaces prescribed medicines.",
     ]
-    
+
+    eff_topic = topic or (_get_condition_key(state) if state is not None else None)
+    if eff_topic:
+        cat = get_category(eff_topic)
+        if cat and cat.nutrition_context:
+            lines.append(f"Condition nutrition focus ({cat.display_name}): {cat.nutrition_context}")
+
     if state is not None:
-        lines.append(_get_disease_nutrition_context(state))
-        
-        # Add meal timing context
-        lines.append(get_ist_meal_context(""))
-        
-        # Add emotional awareness
+        if getattr(state, "subject_relation", "self") != "self" and getattr(state, "subject_label", ""):
+            lines.append(f"Prepare guidance for {state.subject_label} (the user is asking for {state.subject_label}).")
+        for note in patient_safety_notes(state):
+            lines.append("SAFETY: " + note)
         if state.emotional_cue:
-            lines.append(f"Patient seems {state.emotional_cue}; be extra gentle and practical.")
-    
+            lines.append(f"The user seems {state.emotional_cue}; keep the tone extra warm, calm, and practical.")
+
     return "\n".join(lines)
 
 

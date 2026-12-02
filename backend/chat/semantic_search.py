@@ -166,25 +166,63 @@ def _rerank_results(
 def _local_store_search(query: str, doc_type: Optional[str] = None, k: int = 6) -> list[dict]:
     import json, re
     from pathlib import Path
-
-    p = Path("data/local_store.json")
-    if not p.exists():
-        return []
-    raw = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
-    docs = raw if isinstance(raw, list) else raw.get("documents", raw.get("chunks", []))
-    if not docs:
-        return []
-
-    q_lower = (query or "").lower()
-    # Expand food/diet/fluid queries so diet sections in clinical reports always score high
-    food_triggers = {"food", "eat", "diet", "meal", "fluid", "fluids", "drink", "hydration", "indian", "nutrition"}
-    q_terms = set(re.findall(r"[a-z0-9]+", q_lower))
-    if q_terms & food_triggers:
-        q_terms.update({"diet", "food", "foods", "fluids", "hydration", "khichdi", "dal", "water", "ors", "avoid", "nutrition", "meal", "eat"})
+    from types import SimpleNamespace
 
     norm_type = (doc_type or "").strip().lower()
     if norm_type in ("all", "general", "none", ""):
         norm_type = ""
+
+    docs: list[dict] = []
+
+    # 1. Prefer ChromaDB metadata-filtered retrieval (covers all 7+ ingested categories with zero embedding memory)
+    try:
+        if norm_type:
+            chroma_items = store.filter_search({"docType": norm_type}) or []
+            report_items = store.filter_search({"docType": "report"}) or []
+            docs.extend(chroma_items)
+            docs.extend(report_items)
+        else:
+            docs.extend(store.filter_search({}) or [])
+    except Exception as exc:
+        logger.warning(f"Chroma filter_search failed, falling back to local_store.json: {exc}")
+
+    # 2. Also include local_store.json chunks (deduped by chunkId/text) when needed
+    p = Path("data/local_store.json")
+    if p.exists():
+        raw = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+        local_docs = raw if isinstance(raw, list) else raw.get("documents", raw.get("chunks", []))
+        seen_texts = {str(d.get("text") or d.get("page_content") or "")[:180] for d in docs}
+        for item in local_docs:
+            txt = item.get("text") or item.get("page_content") or item.get("content") or ""
+            if not txt.strip():
+                continue
+            meta = dict(item.get("metadata") or {kk: vv for kk, vv in item.items() if kk not in ("text", "page_content", "content", "embedding")})
+            item_type = str(meta.get("docType") or meta.get("doc_type") or meta.get("category") or "").lower()
+            if norm_type and item_type and item_type not in (norm_type, "report"):
+                continue
+            if txt[:180] not in seen_texts:
+                docs.append({"text": txt, "metadata": meta})
+                seen_texts.add(txt[:180])
+
+    if not docs:
+        return []
+
+    q_lower = (query or "").lower()
+    food_triggers = {
+        "food", "foods", "eat", "diet", "meal", "meals", "breakfast", "lunch", "dinner",
+        "snack", "cook", "prepare", "fruit", "fruits", "fluid", "fluids", "drink",
+        "hydration", "indian", "nutrition", "avoid",
+    }
+    care_triggers = {"care", "home", "relief", "do", "warning", "doctor", "symptom", "symptoms", "pain"}
+    q_terms = set(re.findall(r"[a-z0-9]+", q_lower))
+    if q_terms & food_triggers:
+        q_terms.update({
+            "diet", "food", "foods", "fluids", "hydration", "khichdi", "dal", "idli",
+            "oats", "pesarattu", "water", "ors", "avoid", "nutrition", "meal", "eat",
+            "breakfast", "lunch", "dinner", "fruit", "fruits", "guava", "apple", "papaya",
+        })
+    if q_terms & care_triggers:
+        q_terms.update({"home", "care", "rest", "hydration", "warning", "emergency", "doctor", "manage"})
 
     scored = []
     for item in docs:
@@ -194,25 +232,30 @@ def _local_store_search(query: str, doc_type: Optional[str] = None, k: int = 6) 
         meta = dict(item.get("metadata") or {kk: vv for kk, vv in item.items() if kk not in ("text", "page_content", "content", "embedding")})
         item_type = str(meta.get("docType") or meta.get("doc_type") or meta.get("category") or "").lower()
 
-        if norm_type and item_type and norm_type not in item_type and item_type not in norm_type:
+        # Strictly isolate to requested doc_type (plus uploaded general 'report' docs)
+        if norm_type and item_type and item_type not in (norm_type, "report"):
             continue
 
-        doc_tokens = re.findall(r"[a-z0-9]+", text.lower())
+        t_lower = text.lower()
+        doc_tokens = re.findall(r"[a-z0-9]+", t_lower)
         if not doc_tokens:
             continue
         hits = sum(1 for tok in doc_tokens if tok in q_terms) if q_terms else 1
-        # Boost chunks containing Indian food / diet guidance when food is requested
-        if (q_terms & food_triggers) and any(w in text.lower() for w in ("diet", "food", "fluid", "hydration", "khichdi", "avoid", "eat")):
-            hits += 6
+        if (q_terms & food_triggers) and any(w in t_lower for w in ("diet", "food", "breakfast", "lunch", "dinner", "fruit", "fluid", "hydration", "khichdi", "idli", "avoid", "eat")):
+            hits += 8
+        if (q_terms & care_triggers) and any(w in t_lower for w in ("home care", "self-care", "self care", "rest", "warning", "emergency", "doctor", "hydration")):
+            hits += 4
         if hits > 0:
             score = hits / (len(doc_tokens) ** 0.45)
             scored.append((score, text, meta))
 
-    # Fallback: if docType filter was too narrow, search across all 131 chunks
-    if not scored and norm_type:
-        return _local_store_search(query=query, doc_type=None, k=k)
+    if not scored and docs:
+        for item in docs[:k]:
+            text = item.get("text") or item.get("page_content") or item.get("content") or ""
+            meta = dict(item.get("metadata") or {})
+            if text.strip():
+                scored.append((0.1, text, meta))
 
-    from types import SimpleNamespace
     scored.sort(key=lambda x: x[0], reverse=True)
     results = []
     for idx, (score, text, meta) in enumerate(scored[:k]):
@@ -561,6 +604,17 @@ def search_warning_signs(
 retriever = VectorStoreRetriever()
 
 
+def search_by_category(
+    query: str,
+    doc_type: Optional[str] = None,
+    mode: str = SearchMode.AUTO,
+    k: Optional[int] = None,
+    min_score: Optional[float] = None,
+) -> list[Document]:
+    """Module-level wrapper for retriever.search_by_category."""
+    return retriever.search_by_category(query=query, doc_type=doc_type, mode=mode, k=k, min_score=min_score)
+
+
 def get_retriever(**kwargs) -> VectorStoreRetriever:
     """Get a configured retriever instance."""
     return VectorStoreRetriever(**kwargs)
@@ -600,6 +654,7 @@ __all__ = [
     "SearchMode",
     # Main instance
     "retriever",
+    "search_by_category",
     # Configuration
     "configure_retriever",
     "get_retriever",

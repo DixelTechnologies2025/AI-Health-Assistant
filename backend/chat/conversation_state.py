@@ -152,7 +152,7 @@ _CONDITION_PATTERNS: list[tuple[str, str]] = [
 ]
 
 _DIAG_PHRASE = re.compile(
-    r"\b(?:i have|i am|i'm|im|i got|known|diagnosed|suffering from|history of|also have|have had|since \d+ years?)\b"
+    r"\b(?:i have|i am|i'm|im|i got|has|have|known|diagnosed|suffering from|suffers from|history of|also have|also has|have had|has had|since \d+ years?)\b"
 )
 _QUESTION_START = re.compile(r"^(?:do i have|am i|could i have|might i have|what is|what are|can diabetes)\b")
 
@@ -194,7 +194,7 @@ _MEDICINES = (
     "atorvastatin", "steroids", "steroid", "antibiotics", "antibiotic", "cetirizine",
 )
 _MED_TAKE = re.compile(
-    r"\b(?:take|taking|takes|took|taken|on|using|use|had|have been taking)\s+(?:a\s+|the\s+|some\s+)?("
+    r"\b(?:take|taking|takes|took|taken|on|is on|using|use|uses|had|have been taking|has been taking)\s+(?:a\s+|the\s+|some\s+)?("
     + "|".join(_MEDICINES) + r")\b"
 )
 _MED_TABLET = re.compile(r"\b(" + "|".join(_MEDICINES) + r")\s+(?:tablets?|daily|every day|regularly)\b")
@@ -421,12 +421,79 @@ class Complaint:
         return cat.symptom_label if cat else self.key
 
 
+# ==========================================================
+# SUBJECT / FAMILY MEMBER DETECTION
+# ==========================================================
+
+_SUBJECT_SPECS: list[tuple[str, str, str, str, str, str, str]] = [
+    # (regex, relation, label, pronoun, possessive, obj, age_group)
+    (r"\b(?:my|our)\s+(?:mother|mom|mummy|mama|amma)\b", "mother", "your mother", "she", "her", "her", ""),
+    (r"\b(?:my|our)\s+(?:father|dad|papa|nanna|abba)\b", "father", "your father", "he", "his", "him", ""),
+    (r"\b(?:my)\s+(?:husband|spouse)\b", "husband", "your husband", "he", "his", "him", ""),
+    (r"\b(?:my)\s+(?:wife)\b", "wife", "your wife", "she", "her", "her", ""),
+    (r"\b(?:my|our)\s+(?:daughter|baby girl|girl)\b", "daughter", "your daughter", "she", "her", "her", "child"),
+    (r"\b(?:my|our)\s+(?:son|baby boy|boy)\b", "son", "your son", "he", "his", "him", "child"),
+    (r"\b(?:my|our)\s+(?:child|kid|baby|toddler|infant|little one)\b", "child", "your child", "they", "their", "them", "child"),
+    (r"\b(?:my)\s+(?:sister|sis)\b", "sister", "your sister", "she", "her", "her", ""),
+    (r"\b(?:my)\s+(?:brother|bro)\b", "brother", "your brother", "he", "his", "him", ""),
+    (r"\b(?:my|our)\s+(?:grandmother|grandma|nani|dadi)\b", "grandmother", "your grandmother", "she", "her", "her", "elderly"),
+    (r"\b(?:my|our)\s+(?:grandfather|grandpa|nana|dada)\b", "grandfather", "your grandfather", "he", "his", "him", "elderly"),
+    (r"\b(?:my)\s+(?:parent|parents|family member)\b", "family", "your family member", "they", "their", "them", ""),
+]
+
+
+def _detect_subject_relation(norm: str) -> tuple[str, str, str, str, str, str] | None:
+    for pattern, rel, label, pron, poss, obj, age_grp in _SUBJECT_SPECS:
+        if re.search(pattern, norm):
+            return (rel, label, pron, poss, obj, age_grp)
+    if re.search(r"\b(?:for me|for myself|myself)\b", norm):
+        return ("self", "", "you", "your", "you", "")
+    return None
+
+
+def subject_format_vars(state: "PatientConsultationState") -> dict[str, str]:
+    """Natural subject/pronoun formatting tokens for slot questions."""
+    rel = state.subject_relation or "self"
+    if rel == "self" or not state.subject_label:
+        return {
+            "subj": "you",
+            "poss": "your",
+            "obj": "you",
+            "subj_has": "have you",
+            "subj_has_cap": "Have you",
+            "subj_is": "are you",
+            "subj_is_cap": "Are you",
+            "subj_do": "do you",
+        }
+    label = state.subject_label
+    poss = f"{label}'s" if rel == "child" else state.subject_possessive
+    obj = label if rel == "child" else state.subject_object
+    return {
+        "subj": label,
+        "poss": poss,
+        "obj": obj,
+        "subj_has": f"has {label}",
+        "subj_has_cap": f"Has {label}",
+        "subj_is": f"is {label}",
+        "subj_is_cap": f"Is {label}",
+        "subj_do": f"does {label}",
+    }
+
+
 @dataclass
 class PatientConsultationState:
     conversation_id: str
     active_topic: str | None = None
     age: str | None = None
     gender: str | None = None
+    subject_relation: str = "self"
+    subject_label: str = ""
+    subject_pronoun: str = "you"
+    subject_possessive: str = "your"
+    subject_object: str = "you"
+    subject_age_group: str = ""
+    profile_synced_for_self: bool = False
+    asked_what_to_do: bool = False
     complaints: "OrderedDict[str, Complaint]" = field(default_factory=OrderedDict)
     conditions: list[str] = field(default_factory=list)
     medicines: list[str] = field(default_factory=list)
@@ -473,6 +540,34 @@ class PatientConsultationState:
     def current_symptoms(self) -> list[str]:
         return [c.key for c in self.complaints.values() if not c.resolved]
 
+    def _primary_complaint(self) -> Complaint | None:
+        if self.active_topic and self.active_topic in self.complaints:
+            return self.complaints[self.active_topic]
+        return next(iter(self.complaints.values()), None)
+
+    @property
+    def duration(self) -> str | None:
+        c = self._primary_complaint()
+        return c.data.get("duration") if c else None
+
+    @property
+    def symptom_location(self) -> str | None:
+        c = self._primary_complaint()
+        return c.data.get("location") if c else None
+
+    @property
+    def severity(self) -> str | None:
+        c = self._primary_complaint()
+        return c.data.get("severity") if c else None
+
+    @property
+    def offered_food_followup(self) -> bool:
+        return self.food_offered
+
+    @offered_food_followup.setter
+    def offered_food_followup(self, value: bool) -> None:
+        self.food_offered = bool(value)
+
     def reset(self) -> None:
         fresh = PatientConsultationState(conversation_id=self.conversation_id)
         self.__dict__.update(fresh.__dict__)
@@ -515,6 +610,8 @@ def _add_unique(items: list[str], value: str) -> bool:
 
 
 def sync_profile_to_state(state: PatientConsultationState, history: list[dict]) -> None:
+    if state.subject_relation != "self":
+        return
     for message in history:
         if message.get("role") != "system":
             continue
@@ -535,14 +632,18 @@ def sync_profile_to_state(state: PatientConsultationState, history: list[dict]) 
             elif k.startswith("ongoing health"):
                 for item in re.split(r"[,;]", v):
                     _add_unique(state.conditions, item.strip())
+    state.profile_synced_for_self = True
 
 
 def _is_correction(norm: str) -> bool:
     return any(p in norm for p in ("actually", "sorry i meant", "i meant", "correction", "instead", "change that", "it is now", "not anymore"))
 
 
-_EXPLICIT_NEW = ("also", " too", "another", "as well", "i have", "i am having", "i've got", "ive got",
-                 "along with", "and i", "now i")
+_EXPLICIT_NEW = (
+    "also", " too", "another", "as well", "i have", "i am having", "i've got", "ive got",
+    "along with", "and i", "now i", "she also", "he also", "she has", "he has", "also has",
+    "also have", "they also",
+)
 
 
 # ==========================================================
@@ -732,6 +833,32 @@ def update_state_from_turn(
         state.pending_slot = None
 
     """Update structured patient state from the latest message (and the profile in history)."""
+    norm = normalize_patient_text(question)
+    detected_subj = _detect_subject_relation(norm)
+    if detected_subj:
+        rel, label, pron, poss, obj, age_grp = detected_subj
+        if rel != "self" and state.subject_relation == "self" and state.profile_synced_for_self:
+            # Clear account-holder's personal profile fields so they don't bleed into family member care
+            state.age = None
+            state.gender = None
+            state.conditions = []
+            state.allergies = []
+            state.profile_synced_for_self = False
+        state.subject_relation = rel
+        state.subject_label = label
+        state.subject_pronoun = pron
+        state.subject_possessive = poss
+        state.subject_object = obj
+        if age_grp:
+            state.subject_age_group = age_grp
+
+    state.asked_what_to_do = bool(
+        re.search(
+            r"\b(?:what should i do|what to do|what can i do|what should we do|how can i help|how to help|what do i do|what next)\b",
+            norm,
+        )
+    )
+
     sync_profile_to_state(state, history)
     for msg in history:
         if msg.get("role") in ("user", "human"):
@@ -741,7 +868,6 @@ def update_state_from_turn(
 
     state.turn_count += 1
     state.new_facts = []
-    norm = normalize_patient_text(question)
     masked = _mask_negated(norm)
     state.emotional_cue = detect_emotional_tone(norm)
     correction = _is_correction(norm)
@@ -872,17 +998,17 @@ def update_state_from_turn(
 _DEFAULT_SLOTS = ("duration", "severity")
 
 _SLOT_QUESTIONS = {
-    "duration": "When did your {label} start?",
-    "severity": "How strong is the {label} - mild, moderate or severe? You can also give a number out of 10.",
-    "location": "Where exactly do you feel the {label}?",
-    "temperature": "Have you been able to check your temperature? If so, what did the thermometer show?",
-    "glucose": "What was your latest blood sugar reading?",
-    "diagnosis": "Has a doctor told you that you have diabetes? If yes, which type?",
-    "detail": "Could you tell me a little more - {hint}?",
+    "duration": "When did {poss} {label} start?",
+    "severity": "How strong is {poss} {label} — mild, moderate, or severe?",
+    "location": "Where exactly is the {label} felt?",
+    "temperature": "Have you been able to check {poss} temperature?",
+    "glucose": "What was {poss} latest blood sugar reading?",
+    "diagnosis": "Has a doctor confirmed diabetes for {obj}, and if so, which type?",
+    "detail": "Could you share one more detail — {hint}?",
     "meal_relation": "Does it feel worse on an empty stomach or after eating?",
-    "warning": "Just to be safe - have you noticed any trouble breathing, confusion, severe vomiting, a stiff neck, or pain that is getting much worse?",
-    "conditions": "Do you have any other health conditions, take any regular medicines, or have any allergies I should know about?",
-    "symptoms": "What is bothering you the most right now?",
+    "warning": "Just to be safe — {subj_has} had any trouble breathing, confusion, severe vomiting, a stiff neck, or pain getting much worse?",
+    "conditions": "Does {subj} have any other health conditions, regular medicines, or allergies I should keep in mind?",
+    "symptoms": "What symptom is bothering {obj} the most right now?",
 }
 
 
@@ -937,15 +1063,22 @@ def _question_for(state: PatientConsultationState, slot: str, target: str | None
     c = state.complaints.get(target) if target else None
     cat = DISEASE_CATEGORIES.get(target) if target else None
     label = c.label if c else "problem"
+    svars = subject_format_vars(state)
     if slot == "duration_same":
         first = next(iter(_intake_targets(state))).label
-        text = f"Did your {label} start around the same time as your {first}?"
+        text = f"Did {svars['poss']} {label} start around the same time as the {first}?"
     else:
         overrides = dict(cat.question_overrides) if cat else {}
-        template = overrides.get(slot) or _SLOT_QUESTIONS.get(slot, "Could you tell me a little more about how you are feeling?")
-        text = template.format(label=label, hint=(cat.detail_hint if cat else "what you notice most"))
+        template = overrides.get(slot) or _SLOT_QUESTIONS.get(slot, "Could you tell me a little more about how {subj} {subj_is} feeling?")
+        if slot == "conditions" and state.subject_relation == "self":
+            template = "Do you have any other health conditions, regular medicines, or allergies I should keep in mind?"
+        text = template.format(
+            label=label,
+            hint=(cat.detail_hint if cat else "what you notice most"),
+            **svars,
+        )
     if state.attempts.get(f"{slot}:{target}", 0) > 0:
-        text = "I want to be sure I understood. " + text
+        text = "Just to make sure I didn't miss that — " + text[0].lower() + text[1:]
     return text
 
 
@@ -964,13 +1097,17 @@ def determine_consultation_directive(
     state: PatientConsultationState,
     is_nutrition: bool,
 ) -> tuple[str, str]:
-    cue = f" The patient seems {state.emotional_cue}; acknowledge that gently first." if state.emotional_cue else ""
+    subj_desc = state.subject_label or "the user"
+    cue = (
+        f" The user seems {state.emotional_cue}; acknowledge their concern gently without false promises (never say 'everything will be fine')."
+        if state.emotional_cue else ""
+    )
     safety = " ".join(patient_safety_notes(state))
 
     if state.warning_flag and not state.urgent_delivered:
         state.urgent_delivered = True
         state.pending_slot = None
-        return ("URGENT_ADVICE", "Warn kindly and clearly that they should get medical care urgently.")
+        return ("URGENT_ADVICE", f"Warn kindly and clearly that {subj_desc} should get medical care urgently.")
 
     if is_nutrition and (state.guidance_given or not state.complaints):
         state.pending_slot = None
@@ -978,7 +1115,21 @@ def determine_consultation_directive(
                  if state.food_given else "")
         state.food_given = True
         return ("NUTRITION_PLAN",
-                "Reply in 2-3 short, warm lines about food and drink for right now, grounded ONLY in the retrieved notes." + again + cue + " " + safety)
+                f"Answer directly about food and drink for {subj_desc}, grounded in the retrieved notes and condition safety." + again + cue + " " + safety)
+
+    if state.asked_what_to_do and state.complaints and state.complaint_questions >= 1 and not state.guidance_given:
+        state.pending_slot = state.pending_target = None
+        state.guidance_given = True
+        offer = ("" if get_patient_restrictions(state)["fluid_restricted"]
+                 else f" End with a gentle offer of light food or drink ideas for {subj_desc}.")
+        state.food_offered = not get_patient_restrictions(state)["fluid_restricted"]
+        names = " and ".join(c.label for c in state.complaints.values() if not c.resolved) or "these symptoms"
+        return (
+            "COMPLETE_GUIDANCE",
+            f"The user asked what to do next for {subj_desc}'s {names}. Using ONLY the retrieved notes, give practical, gentle home-care steps "
+            "and clear warning signs for when to see a doctor. Never give a confirmed diagnosis or name medicines/doses."
+            + offer + cue + " " + safety,
+        )
 
     nxt = _next_question(state)
     if nxt:
@@ -987,39 +1138,60 @@ def determine_consultation_directive(
         state.pending_question = _question_for(state, slot, target)
         if slot not in {"warning", "conditions", "symptoms"}:
             state.complaint_questions += 1
+        comfort_hint = ""
+        if state.asked_what_to_do:
+            comfort_hint = (
+                f" Because the user asked what to do for {subj_desc}, include 1 brief, safe comfort/safety step first "
+                "(e.g., rest, light comfortable clothes, small sips of water if not fluid-restricted, and watching for warning signs), "
+            )
         return (
             "INTAKE_" + slot.upper(),
-            "Acknowledge what the patient just said in one short, warm sentence." + cue +
-            f' Then ask exactly this ONE question, rephrased naturally if you like: "{state.pending_question}". '
-            "No advice, no diagnosis, no second question. " + safety,
+            f"Refer consistently to {subj_desc} (never switch to 'you' if asking about a family member). "
+            "Acknowledge what was just shared in one warm, natural sentence." + cue + comfort_hint +
+            f' Then ask ONLY this ONE clear question, rephrased naturally: "{state.pending_question}". '
+            "No diagnosis, no medicine names, and no second question. " + safety,
         )
 
     state.pending_slot = state.pending_target = None
     if not state.guidance_given:
         state.guidance_given = True
         offer = ("" if get_patient_restrictions(state)["fluid_restricted"]
-                 else " End by gently offering light food and drink ideas.")
+                 else f" End by gently offering light food and drink ideas for {subj_desc}.")
         state.food_offered = not get_patient_restrictions(state)["fluid_restricted"]
         names = " and ".join(c.label for c in state.complaints.values() if not c.resolved) or "their symptoms"
         return (
             "COMPLETE_GUIDANCE",
-            f"In 2-3 short, caring lines, using ONLY the retrieved notes, help with {names}: say what it may be in cautious "
-            "words (never a confirmed diagnosis), one gentle self-care step the notes support, and when to see a doctor. "
+            f"In 2-4 short, caring lines, using ONLY the retrieved notes, help with {subj_desc}'s {names}: say what it may be in cautious "
+            "everyday words (never a confirmed diagnosis), one practical self-care step the notes support, and when to see a doctor. "
             "If the notes do not cover something, say so and recommend a doctor. Do not name medicines or doses." + offer + cue + " " + safety,
         )
     return (
         "FOLLOW_UP",
-        "Answer the patient's latest question directly in 2-3 short, caring lines using ONLY the retrieved notes. "
+        f"Answer the user's latest question directly for {subj_desc} in 2-4 short, caring lines using ONLY the retrieved notes. "
         "Do not repeat earlier advice or food ideas." + cue + " " + safety,
     )
 
 
 def format_state_for_prompt(state: PatientConsultationState, stage: str, next_action: str) -> str:
+    if state.subject_relation != "self" and state.subject_label:
+        subj_line = (
+            f"CONSULTATION FOR: {state.subject_label} "
+            f"(pronouns: {state.subject_pronoun}/{state.subject_possessive}/{state.subject_object}). "
+            f"Always refer to {state.subject_label} — do NOT address the user as if they personally have the symptoms."
+        )
+    else:
+        subj_line = "CONSULTATION FOR: the user themselves (you/your)."
+
     lines = [
         f"CONSULTATION STAGE: {stage}",
         f"REQUIRED NEXT STEP: {next_action}",
-        f"Patient: age {state.age or 'unknown'}, gender {state.gender or 'unknown'}",
+        subj_line,
+        f"Patient profile/context: age {state.age or 'unknown'}, gender {state.gender or 'unknown'}",
     ]
+    if state.subject_age_group == "child":
+        lines.append("SAFETY: Patient is a child — be extra cautious, highlight child warning signs (high fever, lethargy, poor fluid intake, fast breathing), and recommend prompt pediatric evaluation when appropriate.")
+    elif state.subject_age_group == "elderly":
+        lines.append("SAFETY: Patient is an older adult — recommend earlier medical review for persistent symptoms or warning signs.")
     for c in state.complaints.values():
         facts = ", ".join(f"{k}: {v}" for k, v in c.data.items() if not k.startswith("_"))
         lines.append(f"Complaint - {c.label}{' (resolved)' if c.resolved else ''}: {facts or 'no details yet'}")
@@ -1031,7 +1203,7 @@ def format_state_for_prompt(state: PatientConsultationState, stage: str, next_ac
     lines.append(f"Medicines mentioned: {', '.join(state.medicines) or 'none reported'}")
     lines.append(f"Allergies: {', '.join(state.allergies) or 'none reported'}")
     if state.other_notes:
-        lines.append("Other notes from patient: " + " | ".join(state.other_notes[-2:]))
+        lines.append("Other notes from user: " + " | ".join(state.other_notes[-2:]))
     if state.emotional_cue:
         lines.append(f"Emotional cue: {state.emotional_cue}")
     if state.uploaded_skin_photo:
@@ -1097,13 +1269,11 @@ _EMOTION_LEADS = {
 _NATURAL_ACKNOWLEDGMENTS = [
     "I see what you're describing.",
     "Thank you for explaining that.",
-    "I understand. Tell me a little more if you'd like.",
-    "Okay, I see.",
-    "Thank you, that helps me understand.",
-    "Got it, thanks for sharing.",
-    "I see - let's understand this together.",
-    "Alright, I'm following along with you.",
-    "I understand how that could be uncomfortable.",
+    "Got it, that helps.",
+    "Thanks for sharing that.",
+    "That makes sense.",
+    "I'm following along.",
+    "That sounds uncomfortable.",
 ]
 
 _HEALTH_INFO_ACKS = {
@@ -1133,16 +1303,40 @@ def _fever_is_real(temp: str) -> bool:
 
 
 def _lead_in(state: PatientConsultationState) -> str:
-    """Generate a contextual, warm lead-in based on what the patient just shared."""
-    if state.emotional_cue in _EMOTION_LEADS:
+    """Generate a contextual, warm, subject-aware lead-in without repetition."""
+    svars = subject_format_vars(state)
+    subj = svars["subj"]
+    is_family = state.subject_relation != "self" and bool(state.subject_label)
+
+    if state.emotional_cue == "fear":
+        if is_family:
+            options = [
+                f"It's very natural to feel worried when {subj} isn't feeling well. Let's check {svars['poss']} symptoms gently step by step.",
+                f"I hear your worry about {subj}. Let's take a calm look at what's happening so we know what to do next.",
+            ]
+        else:
+            options = _EMOTION_LEADS["fear"]
+    elif state.emotional_cue in _EMOTION_LEADS:
         options = _EMOTION_LEADS[state.emotional_cue]
     elif state.active_topic == "general_unwell" and not state.complaints and state.turn_count <= 2:
-        options = _UNWELL_RESPONSES[:2]
+        options = (
+            [f"I'm sorry {subj} isn't feeling well. Let's check what's bothering {svars['obj']} most."]
+            if is_family else _UNWELL_RESPONSES[:2]
+        )
     elif state.new_facts:
-        kind, value = state.new_facts[0]
+        kind, _value = state.new_facts[0]
         if kind == "complaint":
             names = " and ".join(v for k, v in state.new_facts if k == "complaint")
-            options = [f"I'm sorry you're dealing with {names}. That must be uncomfortable."]
+            if is_family:
+                options = [
+                    f"I'm sorry {subj} is dealing with {names} — that sounds uncomfortable.",
+                    f"Thank you for letting me know {subj} has {names}.",
+                ]
+            else:
+                options = [
+                    f"I'm sorry you're dealing with {names}. That sounds uncomfortable.",
+                    f"Thank you for sharing that — {names} can be tiring to deal with.",
+                ]
         elif kind == "condition":
             options = [_HEALTH_INFO_ACKS["condition"]]
         elif kind == "medicine":
@@ -1155,9 +1349,7 @@ def _lead_in(state: PatientConsultationState) -> str:
             options = [_HEALTH_INFO_ACKS["glucose"]]
         elif kind == "breathing_emergency":
             options = [
-                "I'm concerned about your breathing. Have you been having trouble catching your breath?",
-                "I notice you mentioned breathing - can you tell me if you're having any difficulty breathing?",
-                "Breathing difficulty can be important to check. Are you finding it hard to breathe?"
+                f"Breathing symptoms are important to check right away. {svars['subj_is_cap']} having trouble catching {svars['poss']} breath?",
             ]
         else:
             options = _GENERIC_LEADS
@@ -1176,9 +1368,20 @@ def _lead_in(state: PatientConsultationState) -> str:
 
 def build_deterministic_intake_reply(state: PatientConsultationState, stage: str) -> str:
     """Safe fallback wording (used when the LLM is unavailable or returns an invalid reply)."""
-    question = state.pending_question or _SLOT_QUESTIONS["symptoms"]
-    text = f"{_lead_in(state)} {question}"
-    if text not in state.asked_questions:
+    svars = subject_format_vars(state)
+    question = state.pending_question or _SLOT_QUESTIONS["symptoms"].format(**svars)
+    comfort = ""
+    if state.asked_what_to_do and not get_patient_restrictions(state)["fluid_restricted"]:
+        if state.active_topic == "fever":
+            comfort = (
+                f"For now, keeping {svars['obj']} comfortable in light clothes and offering small sips of plain water or ORS can help. "
+            )
+        elif state.active_topic == "gastric":
+            comfort = (
+                f"For now, offering small sips of plain water and keeping {svars['obj']} upright for a little while after meals can help ease discomfort. "
+            )
+    text = f"{_lead_in(state)} {comfort}{question}".strip()
+    if question not in state.asked_questions:
         state.asked_questions.append(question)
         del state.asked_questions[:-8]
     return text

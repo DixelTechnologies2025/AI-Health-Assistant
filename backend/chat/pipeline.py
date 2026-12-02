@@ -15,6 +15,7 @@ from backend.chat.conversation_state import (
     has_generic_symptom,
     is_general_unwell_message,
     normalize_patient_text,
+    subject_format_vars,
     update_state_from_turn,
     record_asked_question,
 )
@@ -30,6 +31,7 @@ from backend.chat.nutrition import get_condition_nutrition_guardrails, get_ist_m
 from backend.chat.semantic_search import retriever
 from backend.chat.generator import (
     build_sources,
+    generate_intake_reply,
     stream_answer,
 )
 from backend.chat.llm import to_langchain_messages
@@ -40,7 +42,7 @@ from backend.models import MetadataFilters
 # CONFIGURATION
 # ==========================================
 
-MAX_CONTEXT_CHUNKS = 3
+MAX_CONTEXT_CHUNKS = 5
 MAX_CHARS_PER_CHUNK = 900
 MAX_HISTORY_MESSAGES = 24
 
@@ -333,15 +335,33 @@ def get_active_topic(question: str, history: list[dict]) -> str | None:
 
 def is_nutrition_request(question: str) -> bool:
     q = normalize_message(question)
-    # Exclude meal-relation questions (these are intake questions, not nutrition requests)
-    if any(p in q for p in ("after eating", "before eating", "empty stomach", "after meal", "before meal")):
+    explicit_ask = any(
+        p in q
+        for p in (
+            "what to eat", "should i eat", "can i eat", "can she eat", "can he eat",
+            "cook", "cooking", "prepare", "what can i make", "meal plan", "diet", "nutrition",
+            "food", "foods", "fruit", "fruits", "give her", "give him", "feed", "what should i give",
+        )
+    )
+    # Exclude meal-timing symptom descriptions (e.g. "acidity after dinner", "pain after eating")
+    # unless the user is also explicitly asking what to eat/cook/give.
+    meal_relation_phrases = (
+        "after eating", "before eating", "empty stomach", "after meal", "before meal",
+        "after dinner", "after lunch", "after breakfast", "before dinner", "before lunch", "before breakfast",
+    )
+    if any(p in q for p in meal_relation_phrases) and not explicit_ask:
         return False
+
     food_terms = (
         "food", "foods", "what to eat", "should i eat", "can i eat", "meal", "meals", "diet", "nutrition",
         "breakfast", "lunch", "dinner", "snack", "snacks", "avoid",
+        "cook", "cooking", "prepare", "fruit", "fruits", "give her", "give him", "feed",
         "tinali", "thinali", "khana", "khau", "drink", "drinks", "hydration",
     )
-    return any(term in q for term in food_terms)
+    if any(re.search(rf"\b{re.escape(term)}\b", q) for term in food_terms):
+        return True
+    # Catch patterns like "what fruits can someone with diabetes eat?"
+    return bool(re.search(r"\bcan\s+(?:i|we|she|he|they|someone|a\s+\w+|my\s+\w+)\b.*\b(?:eat|drink|have)\b", q))
 
 
 def is_allowed_request(question: str, history: list[dict], active_state_topic: str | None = None) -> bool:
@@ -467,7 +487,8 @@ def contextualize_question(
         return f"recovery steps rest home care and warning signs for {topic}"
 
     if is_nutrition_request(text) or text in {"yes", "yeah", "yep", "ok", "okay", "sure", "please"}:
-        return f"foods breakfast lunch dinner diet and hydration for {topic}"
+        extra = "fruit fruits" if "fruit" in text else ""
+        return f"foods breakfast lunch dinner diet nutrition {extra} and hydration for {topic}".strip()
 
     # Pain location specific
     if any(w in text for w in ("head", "forehead", "temple", "migraine")):
@@ -635,10 +656,11 @@ def run_pipeline(
     update_state_from_turn(state, question, history)
 
     # Handle ambiguous clarifications (breathing, pain)
+    svars = subject_format_vars(state)
     if state.ambiguous_clarification == "breathing":
         reply = (
-            "I want to make sure you're safe right away - are you having trouble or shortness of breath right now? "
-            "If you're struggling to breathe, please seek emergency medical care (112 / 108) immediately."
+            f"I want to make sure {svars['subj']} {svars['subj_is'].split()[0]} safe right away — {svars['subj_is']} having trouble or shortness of breath right now? "
+            "If there is difficulty breathing, please seek emergency medical care (112 / 108) immediately."
         )
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}
@@ -647,7 +669,7 @@ def run_pipeline(
         return
 
     if state.ambiguous_clarification == "pain":
-        reply = "I want to understand clearly so I don't miss anything - where are you feeling the pain, and is it mild or severe?"
+        reply = f"I want to understand clearly so I don't miss anything — where is {svars['poss']} pain, and is it mild or severe?"
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
@@ -659,7 +681,7 @@ def run_pipeline(
     # Handle "no breathing difficulty" response
     if re.search(r"\bno\s+(?:breathing|shortness of breath|trouble breathing)\b", q_low):
         state.warning_checked = True
-        reply = "I'm glad you're breathing comfortably. What symptoms are bothering you right now so I can help?"
+        reply = f"I'm glad breathing is comfortable. What symptoms are bothering {svars['obj']} most right now?"
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
@@ -712,7 +734,10 @@ def run_pipeline(
 
     # Handle generic body pain without active topic
     if not state.active_topic and has_generic_symptom(q_low):
-        reply = "I'm sorry you're dealing with body pain - that can really wear you down. When did this pain start, and do you have any fever or other symptoms with it?"
+        reply = (
+            f"I'm sorry {svars['subj']} {svars['subj_is'].split()[0]} dealing with body pain — that can really wear someone down. "
+            f"When did the pain start, and {svars['subj_do']} also have a fever or other symptoms?"
+        )
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
@@ -746,7 +771,8 @@ def run_pipeline(
         if detected_topic:
             state.active_topic = detected_topic
         stage = "NUTRITION_PLAN"
-        next_action = "Give immediate, time-aware Indian food and fluid recommendations grounded in the selected condition report and patient profile."
+        subj_desc = state.subject_label or "the user"
+        next_action = f"Give practical, everyday Indian food and fluid recommendations for {subj_desc}, grounded in the selected condition report and safety notes."
     else:
         stage, next_action = determine_consultation_directive(
             state,
@@ -757,7 +783,7 @@ def run_pipeline(
     if nutrition_mode:
         consultation_state_prompt += (
             f"\n{get_ist_meal_context(question)}\n"
-            f"{get_condition_nutrition_guardrails(state.active_topic)}"
+            f"{get_condition_nutrition_guardrails(state.active_topic, state, question)}"
         )
 
     history.append({
@@ -816,9 +842,9 @@ def run_pipeline(
             semantic_docs = _as_chunks(retriever.search_by_category(search_text, doc_type=active_topic))
             yield step("Semantic search", "done", f"Found {len(semantic_docs)} chunks.")
 
-        documents = limit_context(merge_documents(metadata_docs, semantic_docs))
-        if not documents and (metadata_docs or semantic_docs):
-            documents = (metadata_docs or semantic_docs)[:6]
+        documents = limit_context(merge_documents(semantic_docs, metadata_docs))
+        if not documents and (semantic_docs or metadata_docs):
+            documents = (semantic_docs or metadata_docs)[:6]
         yield step("Combine results", "done", f"Using {len(documents)} document chunks.")
 
     # Strict document-only guard for non-intake turns
@@ -840,17 +866,23 @@ def run_pipeline(
     yield step("Answer generation", "running", "Preparing consultation response.")
 
     if is_intake_turn:
-        intake_text = build_deterministic_intake_reply(state, stage)
+        fallback_text = build_deterministic_intake_reply(state, stage)
+        intake_text, usage = generate_intake_reply(
+            question=question,
+            state_prompt=consultation_state_prompt,
+            history=answer_history,
+            fallback=fallback_text,
+        )
         yield {"type": "token", "text": intake_text}
         yield {
             "type": "usage",
-            "input_tokens": max(1, len(question) // 4),
-            "output_tokens": max(1, len(intake_text) // 4),
+            "input_tokens": usage.get("input_tokens") or max(1, len(question) // 4),
+            "output_tokens": usage.get("output_tokens") or max(1, len(intake_text) // 4),
         }
         # Record the asked question for state tracking
         record_asked_question(state)
     else:
-        for event in stream_answer(question, documents, answer_history):
+        for event in stream_answer(question, documents, answer_history, state_prompt=consultation_state_prompt):
             yield event
 
     yield step("Answer generation", "done", "Answer completed.")

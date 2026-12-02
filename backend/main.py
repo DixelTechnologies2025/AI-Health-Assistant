@@ -242,8 +242,8 @@ async def upload_report(
     """Upload and index a medical report/document."""
     filename = file.filename or "uploaded_report.txt"
     
-    validate_file_upload(filename, await file.read(), ALLOWED_DOC_EXTENSIONS)
-    raw_bytes = await file.read()  # Re-read after validation
+    raw_bytes = await file.read()
+    validate_file_upload(filename, raw_bytes, ALLOWED_DOC_EXTENSIONS)
 
     content_hash = hashlib.sha256(raw_bytes).hexdigest()
     duplicate_of = store.document_hash_exists(content_hash)
@@ -570,7 +570,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 print(f"[WS] Conversation ID changed to: {active_conversation_id}")
 
             if msg_type == "reset":
-                await _handle_reset(websocket, active_conversation_id)
+                await _handle_reset(websocket, active_conversation_id, history)
                 continue
 
             if msg_type == "photo_context":
@@ -621,9 +621,10 @@ async def websocket_chat(websocket: WebSocket) -> None:
 # WEBSOCKET HELPER FUNCTIONS
 # ==========================================================
 
-async def _handle_reset(websocket: WebSocket, conversation_id: str) -> None:
+async def _handle_reset(websocket: WebSocket, conversation_id: str, history: list[dict] | None = None) -> None:
     """Handle conversation reset."""
-    history.clear()  # Note: this needs access to history - will be handled inline
+    if history is not None:
+        history.clear()
     reset_state(conversation_id)
     SESSION_SKIN_PHOTOS.pop(conversation_id, None)
     new_conversation_id = str(uuid.uuid4())
@@ -694,7 +695,7 @@ async def _process_chat_message(
 
     try:
         event_stream = (
-            run_agent(question, session_history)
+            run_agent(question, session_history, conversation_id=active_conversation_id)
             if mode == "agent"
             else run_pipeline(question, session_history, conversation_id=active_conversation_id)
         )

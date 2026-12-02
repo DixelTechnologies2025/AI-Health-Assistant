@@ -89,7 +89,7 @@ def route_question(
             intent="semantic",
             search_text=search_text,
             reason="Nutrition/food query - semantic search on condition-specific diet",
-            filters=MetadataFilters()
+            filters=MetadataFilters(docType=active_topic) if active_topic else MetadataFilters()
         )
 
     # Check for lab value / test result queries
@@ -187,18 +187,32 @@ def _extract_metadata_filters(text: str) -> MetadataFilters | None:
 
 def _is_nutrition_query(text: str) -> bool:
     """Detect nutrition/food-related queries."""
+    explicit_ask = any(
+        p in text
+        for p in (
+            "what to eat", "should i eat", "can i eat", "can she eat", "can he eat",
+            "cook", "cooking", "prepare", "meal plan", "diet", "nutrition",
+            "food", "foods", "fruit", "fruits", "give her", "give him", "feed",
+        )
+    )
+    meal_relation_phrases = (
+        "after eating", "before eating", "empty stomach", "after meal", "before meal",
+        "after dinner", "after lunch", "after breakfast", "before dinner", "before lunch", "before breakfast",
+        "meal relation",
+    )
+    if any(p in text for p in meal_relation_phrases) and not explicit_ask:
+        return False
+
     nutrition_terms = (
-        "food", "foods", "what to eat", "should i eat", "can i eat", "meal", "meals", 
-        "diet", "nutrition", "breakfast", "lunch", "dinner", "snack", "snacks", 
+        "food", "foods", "what to eat", "should i eat", "can i eat", "meal", "meals",
+        "diet", "nutrition", "breakfast", "lunch", "dinner", "snack", "snacks",
         "avoid", "eat", "drink", "drinks", "hydration", "fluid", "fluids",
+        "cook", "cooking", "prepare", "give her", "give him", "feed",
         "tinali", "thinali", "khana", "khau", "juice", "water", "tea", "coffee",
-        "fruit", "vegetable", "rice", "roti", "chapati", "dal", "curd", "yogurt",
+        "fruit", "fruits", "vegetable", "rice", "roti", "chapati", "dal", "curd", "yogurt",
         "banana", "apple", "orange", "milk", "buttermilk", "coconut water",
         "electrolyte", "ors", "soup", "broth", "porridge", "khichdi"
     )
-    # Exclude meal-relation questions (these are intake questions)
-    if any(p in text for p in ("after eating", "before eating", "empty stomach", "after meal", "before meal", "meal relation")):
-        return False
     return any(term in text for term in nutrition_terms)
 
 

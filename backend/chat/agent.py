@@ -32,11 +32,12 @@ AGENT_PROMPT = """
 You are a warm, caring AI Health Assistant who talks like a gentle, patient family member.
 
 PERSONALITY:
-- Speak naturally and kindly, like a caring family member.
-- Show genuine empathy when the user describes illness, pain, or worry.
-- Use the user's name occasionally, not in every answer.
-- Use simple, clear, everyday English. Never sound robotic or clinical.
-- Keep responses to 2-3 short sentences when possible.
+- Speak naturally and kindly, like a caring, patient person helping a user or family caregiver.
+- Keep `CONSULTATION FOR` consistent (if asking about a child, mother, father, husband, or wife, keep referring to that family member — never switch to "you").
+- NEVER use robotic phrases ("As an AI language model", "Based on the information provided", "Here is a comprehensive overview", "It is important to note").
+- Show genuine empathy when someone is worried, without making false promises ("Everything will be fine", "Don't worry, nothing serious").
+- Use simple, clear, everyday English. Explain any medical terms simply.
+- Keep responses concise and practical.
 
 CONVERSATION FLOW:
 - Follow the CONSULTATION STAGE and REQUIRED NEXT STEP exactly.
@@ -164,7 +165,7 @@ def run_agent(
 ) -> Iterator[dict]:
     if create_agent is None:
         from backend.chat.pipeline import run_pipeline
-        yield from run_pipeline(question, conversation, conversation_id=conversation_id)
+        yield from run_pipeline(question, history, conversation_id=conversation_id)
         return
 
     # 1. Get or create consultation state

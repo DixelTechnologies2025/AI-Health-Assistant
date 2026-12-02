@@ -61,9 +61,9 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         followup_slots=("warning", "conditions"),
         detail_hint="any chills, sweating, or other symptoms",
         question_overrides=(
-            ("temperature", "Have you been able to check your temperature? If so, what did the thermometer show?"),
-            ("duration", "When did the fever start? Was it yesterday, today, or earlier?"),
-            ("severity", "How high has the fever been? You can tell me the temperature or say mild, moderate, or high."),
+            ("temperature", "Have you been able to check {poss} temperature?"),
+            ("duration", "When did the fever start?"),
+            ("severity", "How high has the fever seemed — mild, moderate, or high?"),
         ),
         keywords=(
             "fever", "fevr", "fiver", "feverish", "temperature", "temprature", "tempature",
@@ -92,15 +92,15 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         display_name="Diabetes",
         doc_type="diabetes",
         active=True,
-        label="blood sugar concern",
+        label="diabetes",
         intake_slots=("diagnosis", "glucose", "duration"),
         followup_slots=("warning", "conditions", "meal_relation"),
         detail_hint="any symptoms like thirst, frequent urination, fatigue, blurred vision",
         question_overrides=(
-            ("diagnosis", "Has a doctor told you that you have diabetes? If yes, do you know which type?"),
-            ("glucose", "What was your latest blood sugar reading? (You can tell me fasting, after meals, or HbA1c)"),
-            ("duration", "How long have you been having these blood sugar concerns?"),
-            ("meal_relation", "Do you notice sugar levels change after certain foods or meals?"),
+            ("diagnosis", "Has a doctor confirmed diabetes for {obj}, and if so, which type?"),
+            ("glucose", "What was {poss} latest blood sugar reading?"),
+            ("duration", "How long {subj_has} been managing these blood sugar levels?"),
+            ("meal_relation", "Do {poss} blood sugar levels tend to spike after certain meals?"),
         ),
         keywords=(
             "diabetes", "diabets", "diabetic", "blood sugar", "sugar", "glucose", "insulin", 
@@ -137,10 +137,10 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         followup_slots=("detail", "warning", "conditions"),
         detail_hint="is it throbbing, pressing, one-sided, or all over; any nausea, light/sound sensitivity",
         question_overrides=(
-            ("duration", "When did the headache start? Is it constant or comes and goes?"),
-            ("location", "Where exactly do you feel the headache - forehead, temples, back of head, one side, or all over?"),
-            ("severity", "How strong is the headache - mild, moderate, or severe? You can also give a number out of 10."),
-            ("detail", "Is the headache throbbing, pressing, or squeezing? Any nausea, vomiting, or sensitivity to light or sound?"),
+            ("duration", "When did the headache start?"),
+            ("location", "Where is the headache felt most — forehead, temples, back of the head, or one side?"),
+            ("severity", "How strong is the headache — mild, moderate, or severe?"),
+            ("detail", "Is there any nausea, vomiting, or sensitivity to light or sound?"),
         ),
         keywords=(
             "headache", "hedache", "headche", "headach", "migraine", "head pain", "forehead pain", 
@@ -177,10 +177,10 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         followup_slots=("warning", "conditions", "meal_relation"),
         detail_hint="is it red, itchy, scaly, blistering, oozing, or dry; any spreading or color change",
         question_overrides=(
-            ("location", "Where on your body is the rash or itching? You can also share a clear photo with the camera button."),
-            ("duration", "When did you first notice this skin problem?"),
-            ("severity", "How much is it bothering you - mild itching, moderate, or severe discomfort?"),
-            ("detail", "What does it look like - red, scaly, blisters, dry patches, oozing? Any spreading?"),
+            ("location", "Where on the body is the rash or itching?"),
+            ("duration", "When did {subj} first notice this skin problem?"),
+            ("severity", "How much is it bothering {obj} — mild itching, moderate, or severe discomfort?"),
+            ("detail", "What does the skin look like — red patches, dry scales, small bumps, or blisters?"),
         ),
         keywords=(
             "skin", "rash", "rashes", "allergy", "allergies", "allegries", "itching", "itchng", 
@@ -220,9 +220,9 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         detail_hint="burning, bloating, pain location, nausea, belching, appetite changes",
         question_overrides=(
             ("duration", "When did this stomach discomfort start?"),
-            ("meal_relation", "Does it feel worse on an empty stomach, after eating, or with certain foods (spicy, oily)?"),
-            ("severity", "How uncomfortable is it - mild, moderate, or severe?"),
-            ("detail", "Is it burning, bloating, pain, nausea, belching, or loss of appetite? Where exactly in the stomach?"),
+            ("meal_relation", "Does it feel worse on an empty stomach, or after eating spicy or heavy meals?"),
+            ("severity", "How uncomfortable is it — mild, moderate, or severe?"),
+            ("detail", "{subj_is_cap} feeling burning, bloating, sour burps, or nausea?"),
         ),
         keywords=(
             "gastric", "acidity", "gas", "heartburn", "acid reflux", "indigestion",
@@ -259,9 +259,9 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         followup_slots=("warning", "conditions", "location"),
         detail_hint="are the eyes red, itchy, watery, painful, blurry, or sensitive to light; any discharge",
         question_overrides=(
-            ("duration", "When did you first notice the eye problem?"),
-            ("detail", "Are the eyes red, itchy, watery, painful, blurry, or sensitive to light? Any discharge or crusting?"),
-            ("severity", "How much is it bothering you - mild irritation, moderate discomfort, or severe pain/vision change?"),
+            ("duration", "When did this eye discomfort start?"),
+            ("detail", "Are the eyes red, itchy, watery, painful, or blurry?"),
+            ("severity", "How much is it bothering {obj} — mild irritation, moderate discomfort, or severe pain?"),
         ),
         keywords=(
             "eye", "eyes", "eye pain", "red eye", "itchy eyes", "watery eyes", "blurry vision",
@@ -300,9 +300,9 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         followup_slots=("warning", "conditions", "temperature"),
         detail_hint="is it a dry cough or with phlegm, and do you have a sore throat, runny nose, or fever",
         question_overrides=(
-            ("duration", "How long have you had this cough or cold?"),
-            ("detail", "Is it a dry cough or with phlegm? Any sore throat, runny nose, sneezing, or fever?"),
-            ("severity", "How much is it bothering you - mild, moderate, or severe? Any trouble breathing?"),
+            ("duration", "How long {subj_has} had this cough or cold?"),
+            ("detail", "Is it a dry cough or with phlegm, and is there any sore throat or fever?"),
+            ("severity", "How uncomfortable is it — mild, moderate, or severe?"),
         ),
         keywords=(
             "cough", "cold", "cough and cold", "runny nose", "blocked nose", "stuffy nose",
