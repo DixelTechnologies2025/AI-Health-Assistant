@@ -278,11 +278,14 @@ if "active_view" not in st.session_state:
 if "active_drawer" not in st.session_state:
     st.session_state.active_drawer = None
 
+if "patient_name" not in st.session_state:
+    st.session_state.patient_name = "Guest"
+
 if "patient_age" not in st.session_state:
-    st.session_state.patient_age = "20 yrs"
+    st.session_state.patient_age = "Not set"
 
 if "patient_sex" not in st.session_state:
-    st.session_state.patient_sex = "Male"
+    st.session_state.patient_sex = "Not set"
 
 if "patient_allergies" not in st.session_state:
     st.session_state.patient_allergies = "None reported"
@@ -318,8 +321,8 @@ st.markdown(
         <div style="display:flex; align-items:center; gap:0.75rem;">
             <span style="font-size:0.8rem; color:#475569; font-weight:500;">{st.session_state.language}</span>
             <div class="cp-user-chip">
-                <span class="cp-avatar">SR</span>
-                <span>srikanth</span>
+                <span class="cp-avatar">{st.session_state.patient_name[:2].upper()}</span>
+                <span>{st.session_state.patient_name}</span>
             </div>
         </div>
     </div>
@@ -361,11 +364,14 @@ with nav_c5:
 if st.session_state.active_view == "Profile":
     st.subheader("👤 Active Patient Context")
     with st.form("profile_form"):
-        age_in = st.text_input("Age", value=st.session_state.patient_age)
-        sex_in = st.selectbox("Sex", ["Male", "Female", "Other"], index=["Male", "Female", "Other"].index(st.session_state.patient_sex))
+        name_in = st.text_input("Name", value="" if st.session_state.patient_name == "Guest" else st.session_state.patient_name)
+        age_in = st.text_input("Age", value="" if st.session_state.patient_age == "Not set" else st.session_state.patient_age)
+        sex_opts = ["Not set", "Male", "Female", "Other"]
+        sex_in = st.selectbox("Sex", sex_opts, index=sex_opts.index(st.session_state.patient_sex) if st.session_state.patient_sex in sex_opts else 0)
         allergy_in = st.text_input("Known Allergies", value=st.session_state.patient_allergies)
         if st.form_submit_button("Save Context"):
-            st.session_state.patient_age = age_in
+            st.session_state.patient_name = name_in.strip() or "Guest"
+            st.session_state.patient_age = age_in.strip() or "Not set"
             st.session_state.patient_sex = sex_in
             st.session_state.patient_allergies = allergy_in
             st.session_state.active_view = "Consultation"
@@ -391,7 +397,7 @@ else:
                 unsafe_allow_html=True,
             )
             st.markdown(
-                '<h1 class="cp-hero-title">Hello, <span>Srikanth</span></h1>',
+                '<h1 class="cp-hero-title">Hello, <span>{st.session_state.patient_name}</span></h1>',
                 unsafe_allow_html=True,
             )
             st.markdown(
@@ -417,7 +423,7 @@ else:
 
         with right_col:
             if st.button(
-                "🌡️  Symptom Check-In ? Choose your symptom to start step-by-step triage",
+                "🌡️  Symptom Check-In - Choose your symptom to start step-by-step triage",
                 key="tile_symptom",
                 use_container_width=True,
             ):
@@ -435,7 +441,7 @@ else:
                             st.rerun()
 
             if st.button(
-                "🥗  Condition-Safe Meal Plan ? Tailored Indian meals & fluids right now",
+                "🥗  Condition-Safe Meal Plan - Tailored Indian meals & fluids right now",
                 key="tile_meal",
                 use_container_width=True,
             ):
@@ -455,7 +461,7 @@ else:
                             st.rerun()
 
             if st.button(
-                "📄  Skin Photo & Lab Review ? Upload a lab report, rash photo, or prescription",
+                "📄  Skin Photo & Lab Review - Upload a lab report, rash photo, or prescription",
                 key="tile_upload",
                 use_container_width=True,
             ):
