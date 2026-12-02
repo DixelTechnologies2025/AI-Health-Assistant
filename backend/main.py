@@ -737,6 +737,7 @@ async def _process_chat_message(
         )
 
     except Exception as exc:
+        import traceback; traceback.print_exc()
         elapsed = time.perf_counter() - start_time
         err_msg = f"Something went wrong: {exc}"
         print(f"[CHAT ERROR] {exc}")

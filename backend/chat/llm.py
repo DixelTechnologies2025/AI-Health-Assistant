@@ -70,8 +70,8 @@ DEFAULT_MODELS = {
         extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "") else {},
         fallback_models=[
             "llama-3.3-70b-versatile",
-            "llama-3.1-70b-versatile",
-            "mixtral-8x7b-32768",
+            "llama-3.3-70b-versatile",
+            "llama-3.3-70b-versatile",
         ],
     ),
     "chat_low_temp": ModelConfig(
