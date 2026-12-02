@@ -250,7 +250,6 @@
                   <path d="M12 8v4M12 16h.01" stroke-linecap="round" />
                 </svg>
                 <span>
-                  For chest pain, trouble breathing, or severe symptoms, call <strong>112 / 108</strong> immediately.
                 </span>
               </div>
             </div>
@@ -275,46 +274,70 @@
                 </div>
               }
 
-              <div class="clean-quick-strip anim-fade-up delay-1">
-                <button
-                  type="button"
-                  class="quick-pill-card"
-                  (click)="mealPickerOpen.set(!mealPickerOpen())"
-                  [disabled]="busy()"
-                >
-                  <strong>Condition-Safe Meal Plan</strong>
-                  <span>Indian meals &amp; fluids</span>
-                </button>
-
-                <label class="quick-pill-card" role="button" tabindex="0">
-                  <strong>Skin Photo &amp; Lab Review</strong>
-                  <span>Upload photo or report</span>
-                  <input type="file" accept="image/*,.pdf,.docx,.txt" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
-                </label>
-              </div>
-
-              <div class="wellness-pulse-card anim-fade-up delay-4" data-glasses="2">
-                <div class="wp-header">
-                  <span class="wp-counter" #waterBadge>2 / 8 glasses</span>
+              <div class="quick-topics-panel anim-fade-up delay-2">
+                <div class="qt-header">
+                  <span class="qt-label">QUICK CONSULTATION TOPICS</span>
+                  <span class="qt-hint">Tap to start</span>
                 </div>
-                <div class="wp-actions">
+                <div class="qt-grid">
                   <button
                     type="button"
-                    class="wp-btn wp-btn-primary"
-                    (click)="waterBadge.textContent = ((+(waterBadge.textContent?.split('/')[0] || 2) % 8) + 1) + ' / 8 glasses'"
-                  >
-                    + Log 1 Glass Water
-                  </button>
-                  <button
-                    type="button"
-                    class="wp-btn"
-                    (click)="useSuggestion('Give me a quick 2-minute daily wellness and immunity check-in for my profile.')"
+                    class="qt-chip anim-fade-up delay-2"
+                    (click)="useSuggestion('What Indian food, fluids, and safe home care should I follow right now for Fever?')"
                     [disabled]="busy() || !connected()"
                   >
-                    Daily Check-In ?
+                    <span class="qt-dot emerald"></span>
+                    <span class="qt-text">
+                      <strong>Fever &amp; Viral Care</strong>
+                      <small>Indian meals, fluids &amp; recovery</small>
+                    </span>
+                    <span class="qt-arrow">?</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="qt-chip anim-fade-up delay-3"
+                    (click)="useSuggestion('Create a balanced Indian daily meal plan for managing Diabetes and blood sugar safely.')"
+                    [disabled]="busy() || !connected()"
+                  >
+                    <span class="qt-dot teal"></span>
+                    <span class="qt-text">
+                      <strong>Diabetes Diet Plan</strong>
+                      <small>Low-GI Indian meals &amp; portions</small>
+                    </span>
+                    <span class="qt-arrow">?</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="qt-chip anim-fade-up delay-3"
+                    (click)="useSuggestion('What Indian foods soothe acidity, bloating, and gastric discomfort, and what should I avoid?')"
+                    [disabled]="busy() || !connected()"
+                  >
+                    <span class="qt-dot indigo"></span>
+                    <span class="qt-text">
+                      <strong>Gastric &amp; Acidity Relief</strong>
+                      <small>Soothing foods &amp; trigger list</small>
+                    </span>
+                    <span class="qt-arrow">?</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="qt-chip anim-fade-up delay-4"
+                    (click)="useSuggestion('What are the urgent warning signs and red flags when I should see a doctor immediately?')"
+                    [disabled]="busy() || !connected()"
+                  >
+                    <span class="qt-dot amber"></span>
+                    <span class="qt-text">
+                      <strong>Urgent Warning Signs</strong>
+                      <small>Red flags &amp; when to seek care</small>
+                    </span>
+                    <span class="qt-arrow">?</span>
                   </button>
                 </div>
               </div>
+
             </div>
           </div>
         } @else {
