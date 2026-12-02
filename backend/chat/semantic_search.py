@@ -174,13 +174,13 @@ class VectorStoreRetriever(BaseRetriever):
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._search_stats = {
+        object.__setattr__(self, "_search_stats", {
             "total_queries": 0,
             "cache_hits": 0,
             "cache_misses": 0,
             "avg_latency_ms": 0,
             "empty_results": 0,
-        }
+        })
     
     def _get_allowed_doc_types(self, doc_type: Optional[str] = None) -> list[str]:
         """Get allowed document types for search."""
