@@ -296,3 +296,76 @@ html, body {
     text-align: center;
   }
 }
+
+
+/* === Top Header Meal & Skin/Lab Connections + Minimal Main Screen === */
+.top-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #0f766e;
+  background: #f0fdfa;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.top-nav-pill:hover, .top-nav-pill.active {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #0f766e;
+}
+
+.clean-quick-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.quick-pill-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(15, 118, 110, 0.16);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  cursor: pointer;
+  text-align: left;
+}
+
+.quick-pill-card strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.quick-pill-card span {
+  font-size: 0.74rem;
+  color: #475569;
+  margin-top: 0.15rem;
+}
+
+@media (max-width: 640px) {
+  header nav {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .top-nav-pill {
+    padding: 0.32rem 0.65rem;
+    font-size: 0.75rem;
+  }
+  .clean-quick-strip {
+    gap: 0.5rem;
+  }
+  .quick-pill-card {
+    padding: 0.7rem 0.8rem;
+  }
+}
