@@ -28,7 +28,7 @@ def _low_memory_query(query_text: str, top_k: int = 5, where: dict | None = None
         if overlap > 0:
             scored.append((overlap / (len(doc_terms) ** 0.5), text, meta))
     scored.sort(key=lambda x: x[0], reverse=True)
-    return [{"text": t, "metadata": m, "score": s} for s, t, m in scored[:top_k]]
+    return [{"text": t, "content": t, "document": t, "page_content": t, "metadata": m, "score": s, "distance": max(0.0, 1.0 - s)} for s, t, m in scored[:top_k]]
 
 
 # chroma_store.py - Fixed ChromaDB store with proper where clause handling
