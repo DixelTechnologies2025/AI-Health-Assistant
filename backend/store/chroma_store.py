@@ -1,12 +1,24 @@
-def _low_memory_query(query_text: str, top_k: int = 5, where: dict | None = None):
-    import json, re
+def _low_memory_query(query_text: str = "", top_k: int = 5, where: dict | None = None):
+    import inspect, json, re
     from pathlib import Path
+
+    if not query_text:
+        for frame_info in inspect.stack()[1:8]:
+            loc = frame_info.frame.f_locals
+            for key in ("query_text", "query", "question", "user_message", "text"):
+                val = loc.get(key)
+                if isinstance(val, str) and val.strip():
+                    query_text = val.strip()
+                    break
+            if query_text:
+                break
+
     p = Path("data/local_store.json")
     if not p.exists():
         return []
     raw = json.loads(p.read_text(encoding="utf-8"))
     docs = raw if isinstance(raw, list) else raw.get("documents", raw.get("chunks", []))
-    terms = set(re.findall(r"[a-z0-9]+", query_text.lower()))
+    terms = set(re.findall(r"[a-z0-9]+", (query_text or "").lower()))
     scored = []
     for item in docs:
         text = item.get("text") or item.get("page_content") or item.get("content") or ""
@@ -24,11 +36,22 @@ def _low_memory_query(query_text: str, top_k: int = 5, where: dict | None = None
         doc_terms = re.findall(r"[a-z0-9]+", text.lower())
         if not doc_terms:
             continue
-        overlap = sum(1 for t in doc_terms if t in terms)
+        overlap = sum(1 for t in doc_terms if t in terms) if terms else 1
         if overlap > 0:
             scored.append((overlap / (len(doc_terms) ** 0.5), text, meta))
     scored.sort(key=lambda x: x[0], reverse=True)
-    return [{"text": t, "content": t, "document": t, "page_content": t, "metadata": m, "score": s, "distance": max(0.0, 1.0 - s)} for s, t, m in scored[:top_k]]
+    return [
+        {
+            "text": t,
+            "content": t,
+            "document": t,
+            "page_content": t,
+            "metadata": m,
+            "score": s,
+            "distance": max(0.0, 1.0 - s),
+        }
+        for s, t, m in scored[:top_k]
+    ]
 
 
 # chroma_store.py - Fixed ChromaDB store with proper where clause handling
@@ -93,6 +116,9 @@ class ChromaStore:
         k: int = 5,
         where: Optional[dict] = None
     ) -> list[dict]:
+        import os
+        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+            return _low_memory_query(top_k=k, where=where)
         try:
             chroma_where = self._build_chroma_where(where)
             
