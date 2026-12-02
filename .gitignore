@@ -45,7 +45,6 @@ logs/
 *.jsonl
 
 # Data
-data/
 chroma_db/
 local_store.json
 
