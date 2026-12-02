@@ -1,3 +1,36 @@
+def _low_memory_query(query_text: str, top_k: int = 5, where: dict | None = None):
+    import json, re
+    from pathlib import Path
+    p = Path("data/local_store.json")
+    if not p.exists():
+        return []
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    docs = raw if isinstance(raw, list) else raw.get("documents", raw.get("chunks", []))
+    terms = set(re.findall(r"[a-z0-9]+", query_text.lower()))
+    scored = []
+    for item in docs:
+        text = item.get("text") or item.get("page_content") or item.get("content") or ""
+        meta = item.get("metadata") or {k: v for k, v in item.items() if k not in ("text", "page_content", "content", "embedding")}
+        if where:
+            skip = False
+            for wk, wv in where.items():
+                if isinstance(wv, dict) and "$in" in wv:
+                    if meta.get(wk) not in wv["$in"]:
+                        skip = True
+                elif meta.get(wk) != wv:
+                    skip = True
+            if skip:
+                continue
+        doc_terms = re.findall(r"[a-z0-9]+", text.lower())
+        if not doc_terms:
+            continue
+        overlap = sum(1 for t in doc_terms if t in terms)
+        if overlap > 0:
+            scored.append((overlap / (len(doc_terms) ** 0.5), text, meta))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [{"text": t, "metadata": m, "score": s} for s, t, m in scored[:top_k]]
+
+
 ﻿# chroma_store.py - Fixed ChromaDB store with proper where clause handling
 
 import os
