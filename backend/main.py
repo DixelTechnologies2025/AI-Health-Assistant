@@ -490,7 +490,7 @@ def list_active_categories():
     }
 
 
-@app.post("/api/voice/transcribe")
+@app.post("/api/voice/transcribe-legacy")
 async def voice_transcribe(file: UploadFile = File(...)):
     """Transcribe audio to text."""
     from backend.chat.voice import transcribe_audio_bytes
@@ -801,7 +801,7 @@ def list_active_categories():
     }
 
 
-@app.post("/api/voice/transcribe")
+@app.post("/api/voice/transcribe-legacy")
 async def voice_transcribe(file: UploadFile = File(...)):
     """Transcribe audio to text."""
     from backend.chat.voice import transcribe_audio_bytes
@@ -860,3 +860,31 @@ async def _prewarm_rag():
         print("[OK] Pre-warmed ChromaStore and FastEmbed on startup")
     except Exception as exc:
         print(f"[WARN] Startup pre-warm skipped: {exc}")
+
+@app.post("/api/voice/transcribe")
+async def transcribe_voice_groq(file: UploadFile = File(...)):
+    import os, tempfile
+    from groq import Groq
+    api_key = os.getenv("GROQ_API_KEY", "")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY not configured")
+    suffix = os.path.splitext(file.filename or "speech.webm")[1] or ".webm"
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty audio recording")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(data)
+        tmp_path = tmp.name
+    try:
+        client = Groq(api_key=api_key)
+        with open(tmp_path, "rb") as audio_file:
+            res = client.audio.transcriptions.create(
+                file=(os.path.basename(tmp_path), audio_file.read()),
+                model="whisper-large-v3-turbo",
+            )
+        return {"text": getattr(res, "text", "").strip()}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Transcription failed: {exc}")
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
