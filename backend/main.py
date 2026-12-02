@@ -33,7 +33,11 @@ from backend.chat.conversation_state import get_or_create_state, reset_state
 from backend.chat.disease_registry import get_active_doc_types
 from backend.chat.pipeline import run_pipeline
 from backend.ingestion.embedder import embed_query
-from backend.logs.excel_logger import log_chat_interaction
+try:
+    from backend.logs.excel_logger import log_chat_interaction
+except ModuleNotFoundError:
+    def log_chat_interaction(*args, **kwargs):
+        return None
 
 # ==========================================================
 # LIFESPAN MANAGEMENT
