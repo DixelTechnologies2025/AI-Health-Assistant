@@ -1,5 +1,5 @@
 # Stage 1: Build Angular frontend
-FROM node:20-alpine AS web-build
+FROM node:22-slim AS web-build
 WORKDIR /app/web
 COPY web/package*.json ./
 RUN npm ci
@@ -19,5 +19,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./backend/
+COPY data/ ./data/
 COPY --from=web-build /app/web/dist ./web/dist
 CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
