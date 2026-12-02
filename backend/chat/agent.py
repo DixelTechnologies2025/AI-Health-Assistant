@@ -3,7 +3,10 @@
 import json
 from collections.abc import Generator, Iterator
 
-from langchain.agents import create_agent
+try:
+    from langchain.agents import create_agent
+except ImportError:
+    create_agent = None
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
@@ -144,6 +147,10 @@ def stream_agent(
 
     return final_answer
 
+
+def _run_agent_fallback(question: str, conversation: list[dict], conversation_id: str = 'default'):
+    from backend.chat.pipeline import run_pipeline
+    yield from run_pipeline(question, conversation, conversation_id=conversation_id)
 
 def run_agent(
     question: str,
