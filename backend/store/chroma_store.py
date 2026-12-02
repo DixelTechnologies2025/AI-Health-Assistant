@@ -1,3 +1,13 @@
+def _low_memory_load_docs() -> list[dict]:
+    import json
+    from pathlib import Path
+    p = Path("data/local_store.json")
+    if not p.exists():
+        return []
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    return raw if isinstance(raw, list) else raw.get("documents", raw.get("chunks", []))
+
+
 def _low_memory_query(query_text: str = "", top_k: int = 5, where: dict | None = None):
     import inspect, json, re
     from pathlib import Path
@@ -144,6 +154,16 @@ class ChromaStore:
             return []
     
     def filter_search(self, filters: MetadataFilters | dict) -> list[dict]:
+        import os
+        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+            fdict = filters if isinstance(filters, dict) else (filters.model_dump(exclude_none=True) if hasattr(filters, 'model_dump') else dict(filters))
+            out = []
+            for d in _low_memory_load_docs():
+                meta = d.get('metadata') or d
+                if all(meta.get(k) == v for k, v in fdict.items() if v is not None):
+                    txt = d.get('text') or d.get('page_content') or d.get('content') or ''
+                    out.append({'text': txt, 'content': txt, 'document': txt, 'metadata': meta})
+            return out
         """Search with metadata filters. Accepts both MetadataFilters object and dict."""
         # Convert to dict
         if hasattr(filters, 'model_dump'):
@@ -205,6 +225,10 @@ class ChromaStore:
         return {"$and": [{k: {"$eq": v}} for k, v in where_dict.items()]}
     
     def distinct_values(self, field: str) -> list:
+        import os
+        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+            vals = {(d.get('metadata') or d).get(field) for d in _low_memory_load_docs()}
+            return sorted(v for v in vals if v is not None)
         """Get distinct values for a metadata field."""
         try:
             results = self.collection.get(include=["metadatas"])
