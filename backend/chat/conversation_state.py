@@ -912,7 +912,7 @@ def update_state_from_turn(
                     newly_added.append(created)
         _ = topic_present
 
-    if not state.complaints and (is_general_unwell_message(norm) or state.emotional_cue):
+    if not state.complaints and is_general_unwell_message(norm):
         state.active_topic = "general_unwell"
 
     # 4. Explicit values volunteered outside the pending question
@@ -984,6 +984,9 @@ def update_state_from_turn(
                 else:
                     state.conditions_checked = True
                     state.other_notes.append(norm[:120])
+    if state.pending_slot == "conditions" and newly_added and not answered:
+        state.conditions_checked = True
+        answered = True
     if state.pending_slot == "conditions" and answered:
         state.conditions_checked = True
 
