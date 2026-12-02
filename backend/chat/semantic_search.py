@@ -212,22 +212,23 @@ def _local_store_search(query: str, doc_type: Optional[str] = None, k: int = 6) 
     if not scored and norm_type:
         return _local_store_search(query=query, doc_type=None, k=k)
 
+    from types import SimpleNamespace
     scored.sort(key=lambda x: x[0], reverse=True)
     results = []
     for idx, (score, text, meta) in enumerate(scored[:k]):
         cid = meta.get("id") or f"{meta.get('docType', 'health')}-chunk-{idx}"
-        results.append({
-            "id": cid,
-            "chunk_id": cid,
-            "documentId": meta.get("documentId") or meta.get("fileName") or "health-report",
-            "text": text,
-            "content": text,
-            "document": text,
-            "page_content": text,
-            "metadata": meta,
-            "score": round(float(score), 4),
-            "distance": max(0.0, round(1.0 - min(score, 0.99), 4)),
-        })
+        results.append(SimpleNamespace(
+            id=cid,
+            chunk_id=cid,
+            documentId=meta.get("documentId") or meta.get("fileName") or "health-report",
+            text=text,
+            content=text,
+            document=text,
+            page_content=text,
+            metadata=meta,
+            score=round(float(score), 4),
+            distance=max(0.0, round(1.0 - min(score, 0.99), 4)),
+        ))
     return results
 
 
