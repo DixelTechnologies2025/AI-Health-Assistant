@@ -55,8 +55,6 @@ class _FastEmbedAdapter:
             from fastembed import TextEmbedding
         except ImportError:
             TextEmbedding = None
-        if TextEmbedding is None:
-            return [0.0] * 384 if 'query' in locals() or 'text' in locals() else [[0.0] * 384]
         self._model = TextEmbedding(model_name=model_name)
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
