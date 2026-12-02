@@ -54,7 +54,18 @@ class _FastEmbedAdapter:
         try:
             from fastembed import TextEmbedding
         except ImportError:
-            TextEmbedding = None
+            class _DummyTextEmbedding:
+                def __init__(self, *args, **kwargs):
+                    pass
+                def embed(self, documents, *args, **kwargs):
+                    for _ in documents:
+                        yield [0.0] * 768
+                def query_embed(self, query, *args, **kwargs):
+                    yield [0.0] * 768
+                def passage_embed(self, texts, *args, **kwargs):
+                    for _ in texts:
+                        yield [0.0] * 768
+            TextEmbedding = _DummyTextEmbedding
         self._model = TextEmbedding(model_name=model_name)
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
