@@ -755,7 +755,7 @@ async def _process_chat_message(
         await websocket.send_text(
             json.dumps({
                 "type": "error",
-                "message": "I'm sorry, something went wrong. Please try again.",
+                "message": err_msg,
             })
         )
 
