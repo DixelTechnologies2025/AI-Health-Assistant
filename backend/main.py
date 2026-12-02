@@ -502,7 +502,7 @@ async def voice_transcribe(file: UploadFile = File(...)):
     return {"text": text}
 
 
-@app.post("/api/voice/speak")
+@app.post("/api/voice/speak-legacy")
 async def voice_speak(payload: dict):
     """Convert text to speech."""
     from fastapi.responses import Response
@@ -813,7 +813,7 @@ async def voice_transcribe(file: UploadFile = File(...)):
     return {"text": text}
 
 
-@app.post("/api/voice/speak")
+@app.post("/api/voice/speak-legacy")
 async def voice_speak(payload: dict):
     """Convert text to speech."""
     from fastapi.responses import Response
@@ -888,3 +888,25 @@ async def transcribe_voice_groq(file: UploadFile = File(...)):
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+@app.post("/api/voice/speak")
+async def speak_voice_mp3(payload: dict):
+    import io, re
+    from fastapi.responses import StreamingResponse
+    from gtts import gTTS
+
+    raw_text = str(payload.get("text") or "")
+    clean_text = re.sub(r"```[\s\S]*?```", " ", raw_text)
+    clean_text = re.sub(r"[#*_`>~|\[\]]", " ", clean_text)
+    clean_text = re.sub(r"\s+", " ", clean_text).strip()
+    if not clean_text:
+        raise HTTPException(status_code=400, detail="No text provided")
+
+    lang_raw = str(payload.get("language") or "").lower()
+    lang = "te" if "telugu" in lang_raw else "en"
+
+    buf = io.BytesIO()
+    tts = gTTS(text=clean_text[:1500], lang=lang, slow=False)
+    tts.write_to_fp(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="audio/mpeg")
