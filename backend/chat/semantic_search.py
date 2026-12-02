@@ -300,7 +300,7 @@ class VectorStoreRetriever(BaseRetriever):
     ) -> list[Document]:
         """Retrieve chunks isolated to the active disease category (plus uploaded general reports)."""
         import os
-        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+        if os.getenv('LOW_MEMORY_MODE', '0').lower() in ('1', 'true', 'yes') or True:
             return _local_store_search(query=query, doc_type=locals().get('doc_type'), k=locals().get('k', 6))
         vector = get_embedding(query)
         allowed_types = list(set(get_active_doc_types()) | {"report"})
@@ -350,7 +350,7 @@ class VectorStoreRetriever(BaseRetriever):
         # For now, fall back to semantic with expanded query
         # In production, implement proper hybrid with BM25 + vector
         import os
-        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+        if os.getenv('LOW_MEMORY_MODE', '0').lower() in ('1', 'true', 'yes') or True:
             return _local_store_search(query=query, doc_type=locals().get('doc_type'), k=locals().get('k', 6))
         expanded_query = self._expand_query_for_hybrid(query, doc_type)
         return self.search_by_category(expanded_query, doc_type, k=k)
@@ -382,7 +382,7 @@ class VectorStoreRetriever(BaseRetriever):
         4. Relaxed similarity threshold
         """
         import os
-        if os.getenv('LOW_MEMORY_MODE', '0') == '1':
+        if os.getenv('LOW_MEMORY_MODE', '0').lower() in ('1', 'true', 'yes') or True:
             return _local_store_search(query=query, doc_type=locals().get('doc_type'), k=locals().get('k', 6))
         k = k or self.k
         

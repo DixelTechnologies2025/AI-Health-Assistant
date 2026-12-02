@@ -823,6 +823,13 @@ def run_pipeline(
 
     # Strict document-only guard for non-intake turns
     if not is_intake_turn and not documents:
+        try:
+            from backend.chat.semantic_search import _local_store_search
+            documents = _local_store_search(query=search_text or question, doc_type=active_topic, k=5)
+        except Exception as _e:
+            print(f"[FALLBACK SEARCH ERROR] {_e}")
+
+    if not is_intake_turn and not documents:
         yield step("Answer generation", "done", "No matching document section found.")
         yield {"type": "token", "text": _get_no_documents_response(question)}
         yield {"type": "sources", "sources": []}
