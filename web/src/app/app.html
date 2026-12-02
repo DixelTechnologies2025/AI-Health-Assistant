@@ -349,34 +349,25 @@
                   </span>
                   <input type="file" accept="image/*,.pdf,.docx,.txt" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
                 </label>
-              </div>
-
-              <div class="wellness-pulse-card anim-fade-up delay-4" data-glasses="2">
-                <div class="wp-header">
-                  <div>
-                    <span class="wp-eyebrow">DAILY WELLNESS PULSE</span>
-                    <h4 class="wp-title">Hydration &amp; Recovery Check</h4>
+                <button
+                  type="button"
+                  class="care-tile care-tile-wellness anim-fade-up delay-4"
+                  (click)="waterBadge.textContent = ((+(waterBadge.textContent?.split('/')[0] || 2) % 8) + 1) + ' / 8'"
+                >
+                  <div class="tile-icon sky">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
                   </div>
-                  <span class="wp-counter" #waterBadge>2 / 8 glasses</span>
-                </div>
-                <div class="wp-actions">
-                  <button
-                    type="button"
-                    class="wp-btn wp-btn-primary"
-                    (click)="waterBadge.textContent = ((+(waterBadge.textContent?.split('/')[0] || 2) % 8) + 1) + ' / 8 glasses'"
-                  >
-                    + Log 1 Glass Water
-                  </button>
-                  <button
-                    type="button"
-                    class="wp-btn"
-                    (click)="useSuggestion('Give me a quick 2-minute daily wellness and immunity check-in for my profile.')"
-                    [disabled]="busy() || !connected()"
-                  >
-                    Daily Check-In ?
-                  </button>
-                </div>
+                  <div class="tile-copy">
+                    <strong>Hydration Goal</strong>
+                    <span>Tap to log glass ? <b #waterBadge>2 / 8</b></span>
+                  </div>
+                  <span class="tile-chevron" aria-hidden="true">+1</span>
+                </button>
               </div>
+            </div>
+
             </div>
           </div>
         } @else {
