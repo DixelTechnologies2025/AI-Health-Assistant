@@ -33,6 +33,24 @@ from backend.chat.conversation_state import get_or_create_state, reset_state
 from backend.chat.disease_registry import get_active_doc_types
 from backend.chat.pipeline import run_pipeline
 from backend.ingestion.embedder import embed_query
+# Safeguard for groq==0.8.0: strip unsupported reasoning_effort kwarg if forwarded
+try:
+    from groq.resources.chat.completions import Completions as _GroqCompletions, AsyncCompletions as _GroqAsyncCompletions
+    _orig_create = _GroqCompletions.create
+    _orig_acreate = _GroqAsyncCompletions.create
+
+    def _safe_create(self, *args, **kwargs):
+        kwargs.pop("reasoning_effort", None)
+        return _orig_create(self, *args, **kwargs)
+
+    async def _safe_acreate(self, *args, **kwargs):
+        kwargs.pop("reasoning_effort", None)
+        return await _orig_acreate(self, *args, **kwargs)
+
+    _GroqCompletions.create = _safe_create
+    _GroqAsyncCompletions.create = _safe_acreate
+except Exception:
+    pass
 try:
     from backend.logs.excel_logger import log_chat_interaction
 except ModuleNotFoundError:
