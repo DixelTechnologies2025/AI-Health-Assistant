@@ -49,36 +49,29 @@ def get_chat_model(temperature: float = 0.2, model_name: str | None = None):
 # ==========================================================
 
 class _FastEmbedAdapter:
-    """768-dim ONNX embedding adapter for cloud deployment without Ollama."""
+    """Lightweight embedding adapter that falls back to zero-vectors when fastembed is omitted."""
+
     def __init__(self, model_name: str = "BAAI/bge-base-en-v1.5"):
+        self.model_name = model_name
         try:
             from fastembed import TextEmbedding
-        except ImportError:
-            class _DummyTextEmbedding:
-                def __init__(self, *args, **kwargs):
-                    pass
-                def embed(self, documents, *args, **kwargs):
-                    for _ in documents:
-                        yield [0.0] * 768
-                def query_embed(self, query, *args, **kwargs):
-                    yield [0.0] * 768
-                def passage_embed(self, texts, *args, **kwargs):
-                    for _ in texts:
-                        yield [0.0] * 768
-            TextEmbedding = _DummyTextEmbedding
-        self._model = TextEmbedding(model_name=model_name)
+            self._model = TextEmbedding(model_name=model_name)
+        except Exception:
+            self._model = None
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        import os
-        if os.getenv('LOW_MEMORY_MODE', '0') == '1' or TextEmbedding is None:
-            return [[0.0] * 384 for _ in texts] if 'texts' in locals() else [0.0] * 384
-        return [vec.tolist() for vec in self._model.embed(texts)]
+        if not texts:
+            return []
+        if self._model is None:
+            return [[0.0] * 768 for _ in texts]
+        prefixed = [f"passage: {t}" if not t.startswith("passage:") else t for t in texts]
+        return [vec.tolist() for vec in self._model.embed(prefixed)]
 
     def embed_query(self, text: str) -> list[float]:
-        import os
-        if os.getenv('LOW_MEMORY_MODE', '0') == '1' or TextEmbedding is None:
-            return [[0.0] * 384 for _ in texts] if 'texts' in locals() else [0.0] * 384
-        return next(self._model.embed([text])).tolist()
+        if self._model is None:
+            return [0.0] * 768
+        prefixed = f"query: {text}" if not text.startswith("query:") else text
+        return next(iter(self._model.embed([prefixed]))).tolist()
 
 
 _cached_embedder = None
