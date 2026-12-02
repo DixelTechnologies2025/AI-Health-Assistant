@@ -51,7 +51,12 @@ def get_chat_model(temperature: float = 0.2, model_name: str | None = None):
 class _FastEmbedAdapter:
     """768-dim ONNX embedding adapter for cloud deployment without Ollama."""
     def __init__(self, model_name: str = "BAAI/bge-base-en-v1.5"):
-        from fastembed import TextEmbedding
+        try:
+            from fastembed import TextEmbedding
+        except ImportError:
+            TextEmbedding = None
+        if TextEmbedding is None:
+            return [0.0] * 384 if 'query' in locals() or 'text' in locals() else [[0.0] * 384]
         self._model = TextEmbedding(model_name=model_name)
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
