@@ -1,4 +1,4 @@
-﻿# metadata_search.py - Enhanced metadata search with advanced filtering, pagination, and analytics
+# metadata_search.py - Enhanced metadata search with advanced filtering, pagination, and analytics
 
 import logging
 from functools import lru_cache

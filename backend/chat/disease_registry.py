@@ -1,4 +1,4 @@
-﻿# disease_registry.py - Modular disease category registry for active & future clinical domains.
+# disease_registry.py - Modular disease category registry for active & future clinical domains.
 #
 # Design:
 #  * One Complaint record per problem (fever, headache, ...) with its own duration/severity/location.

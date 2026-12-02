@@ -1,4 +1,4 @@
-﻿# ingest.py - Expandable document ingestion CLI for ChromaDB (PDF/DOCX, duplicate detection, updates & removal).
+# ingest.py - Expandable document ingestion CLI for ChromaDB (PDF/DOCX, duplicate detection, updates & removal).
 # Usage:
 #   python -m backend.ingestion.ingest "backend\ingestion\health-reports\Fever_Report.docx" --department health --doc-type fever --year 2026
 

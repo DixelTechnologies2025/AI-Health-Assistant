@@ -1,4 +1,4 @@
-﻿# backend/chat/voice.py - Speech-to-Text (Groq Whisper) & Indian Neural Text-to-Speech (Edge-TTS).
+# backend/chat/voice.py - Speech-to-Text (Groq Whisper) & Indian Neural Text-to-Speech (Edge-TTS).
 
 import io
 import os

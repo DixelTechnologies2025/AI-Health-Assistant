@@ -31,7 +31,7 @@ def _low_memory_query(query_text: str, top_k: int = 5, where: dict | None = None
     return [{"text": t, "metadata": m, "score": s} for s, t, m in scored[:top_k]]
 
 
-﻿# chroma_store.py - Fixed ChromaDB store with proper where clause handling
+# chroma_store.py - Fixed ChromaDB store with proper where clause handling
 
 import os
 import uuid
