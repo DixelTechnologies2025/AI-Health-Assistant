@@ -98,8 +98,16 @@ html, body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* 2x2 Bento Action Grid for both Laptop & Mobile */
-.care-tiles, [class*="care-tiles"] {
+.hub-section-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #0f766e;
+  margin: 0.85rem 0 0.45rem;
+  text-transform: uppercase;
+}
+
+.care-tiles {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 0.75rem !important;
@@ -113,41 +121,35 @@ html, body {
   justify-content: space-between !important;
   text-align: left !important;
   padding: 0.95rem 1rem !important;
-  min-height: 118px !important;
-  border-radius: 18px !important;
-  background: rgba(255, 255, 255, 0.94) !important;
-  border: 1px solid rgba(15, 118, 110, 0.14) !important;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04) !important;
+  min-height: 112px !important;
+  border-radius: 16px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(15, 118, 110, 0.15) !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04) !important;
   position: relative !important;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease !important;
+  cursor: pointer !important;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease !important;
 }
 
 .care-tile:hover:not(:disabled) {
   transform: translateY(-2px);
-  border-color: rgba(15, 118, 110, 0.36) !important;
-  box-shadow: 0 12px 26px rgba(15, 118, 110, 0.10) !important;
+  border-color: rgba(15, 118, 110, 0.38) !important;
+  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.09) !important;
 }
 
 .care-tile .tile-icon {
-  width: 38px !important;
-  height: 38px !important;
-  border-radius: 11px !important;
-  margin-bottom: 0.6rem !important;
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 10px !important;
+  margin-bottom: 0.55rem !important;
 }
 
-.tile-icon.sky {
-  background: #e0f2fe;
-  color: #0284c7;
-}
-
-.care-tile .tile-copy {
-  width: 100% !important;
-}
+.tile-icon.teal { background: #ccfbf1; color: #0f766e; }
+.tile-icon.amber { background: #fef3c7; color: #b45309; }
 
 .care-tile .tile-copy strong {
   display: block !important;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
-  font-size: 0.93rem !important;
+  font-size: 0.92rem !important;
   font-weight: 700 !important;
   color: #0f172a !important;
   line-height: 1.25 !important;
@@ -156,34 +158,79 @@ html, body {
 
 .care-tile .tile-copy span {
   display: block !important;
-  font-size: 0.77rem !important;
+  font-size: 0.76rem !important;
   color: #475569 !important;
   line-height: 1.32 !important;
 }
 
 .care-tile .tile-chevron {
   position: absolute !important;
-  top: 0.9rem !important;
+  top: 0.85rem !important;
   right: 0.85rem !important;
-  font-size: 0.75rem !important;
+  font-size: 1rem !important;
   font-weight: 700 !important;
   color: #0f766e !important;
-  opacity: 0.75;
+  opacity: 0.7;
 }
 
-/* Picker drawers span full 2-column width when expanded */
-.meal-picker-drawer, [class*="picker-drawer"] {
+.meal-picker-drawer {
   grid-column: 1 / -1 !important;
 }
 
-/* Laptop & Desktop Layout */
+.profile-settings-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+  flex-wrap: wrap;
+}
+
+.ps-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ps-sub {
+  font-size: 0.76rem;
+  color: #64748b;
+  margin-top: 0.12rem;
+}
+
+.ps-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ps-btn {
+  padding: 0.48rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ps-btn-primary {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
 @media (min-width: 641px) {
   main, .main-scroll {
     padding-bottom: 7.25rem !important;
   }
 }
 
-/* Ultra-Clean, Minimal-Text Mobile Layout */
 @media (max-width: 640px) {
   body * {
     max-width: 100%;
@@ -206,55 +253,46 @@ html, body {
     padding: 0.65rem 0.8rem 9.25rem !important;
   }
 
-  /* Hide verbose background subtitle on mobile so cards stay front-and-center */
   .hero-subtitle, [class*="hero"] > p, [class*="welcome"] > p {
     display: none !important;
   }
 
-  .hero-title, [class*="welcome"] h1, main h1 {
-    font-size: 1.45rem !important;
-    line-height: 1.2 !important;
-    margin: 0.25rem 0 0.55rem !important;
-  }
-
-  /* Compact single-line patient context & emergency alert on mobile */
-  [class*="context-card"], [class*="patient-card"] {
-    padding: 0.55rem 0.75rem !important;
-    margin-bottom: 0.5rem !important;
-    border-radius: 12px !important;
-  }
-
-  [class*="emergency"], [class*="alert-banner"], [class*="safety-note"] {
-    padding: 0.48rem 0.7rem !important;
-    margin-bottom: 0.65rem !important;
-    border-radius: 11px !important;
-    font-size: 0.76rem !important;
-    line-height: 1.3 !important;
-  }
-
-  /* Compact 2x2 Bento cards on mobile so all 4 fit above the composer bar */
-  .care-tiles, [class*="care-tiles"] {
+  .care-tiles {
     gap: 0.55rem !important;
   }
 
   .care-tile {
-    padding: 0.75rem 0.75rem !important;
-    min-height: 102px !important;
-    border-radius: 15px !important;
+    padding: 0.75rem !important;
+    min-height: 98px !important;
+    border-radius: 14px !important;
   }
 
   .care-tile .tile-icon {
     width: 32px !important;
     height: 32px !important;
-    margin-bottom: 0.45rem !important;
+    margin-bottom: 0.4rem !important;
   }
 
   .care-tile .tile-copy strong {
-    font-size: 0.84rem !important;
+    font-size: 0.83rem !important;
   }
 
   .care-tile .tile-copy span {
     font-size: 0.71rem !important;
-    line-height: 1.25 !important;
+    line-height: 1.24 !important;
+  }
+
+  .profile-settings-card {
+    padding: 0.75rem 0.85rem;
+    gap: 0.6rem;
+  }
+
+  .ps-actions {
+    width: 100%;
+  }
+
+  .ps-btn {
+    flex: 1 1 0;
+    text-align: center;
   }
 }

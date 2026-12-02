@@ -222,80 +222,14 @@
               </p>
 
               <div class="patient-snapshot">
-                <div class="snapshot-top">
-                  <span class="snapshot-heading">ACTIVE PATIENT CONTEXT</span>
-                  <button type="button" class="link-btn" (click)="selectSection('Settings')">
-                    Edit profile &rarr;
-                  </button>
-                </div>
-                <div class="snapshot-chips">
-                  <span class="meta-chip primary">{{ age() }} yrs &bull; {{ gender() }}</span>
-                  <span class="meta-chip">Allergies: {{ allergies() || 'None reported' }}</span>
-                  @if (healthNotes()) {
-                    <span class="meta-chip highlight">Notes: {{ healthNotes() }}</span>
-                  }
-                </div>
-              </div>
-
-              <div class="emergency-strip">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 8v4M12 16h.01" stroke-linecap="round" />
-                </svg>
-                <span>
-                  For chest pain, trouble breathing, or severe symptoms, call <strong>112 / 108</strong> immediately.
-                </span>
-              </div>
-            </div>
-
-            <!-- Right Column: Care Actions & Quick Conditions -->
-            <div class="hero-right">
-              <div class="care-cards">
+              <!-- 1. Primary Care Tools (Top & Easy to Access) -->
+              <div class="hub-section-label">CARE TOOLS</div>
+              <div class="care-tiles">
                 <button
                   type="button"
                   class="care-tile anim-fade-up delay-1"
-                  [class.is-expanded]="symptomPickerOpen()"
-                  (click)="symptomPickerOpen.set(!symptomPickerOpen()); mealPickerOpen.set(false)"
-                  [disabled]="busy()"
-                >
-                  <div class="tile-icon teal">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />
-                    </svg>
-                  </div>
-                  <div class="tile-copy">
-                    <strong>Symptom Check-In</strong>
-                    <span>Choose your symptom to start step-by-step triage</span>
-                  </div>
-                  <span class="tile-chevron" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
-                      <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                  </span>
-                </button>
-
-                @if (symptomPickerOpen()) {
-                  <div class="meal-picker-drawer anim-fade-up" role="region" aria-label="Select symptom for check-in">
-                    <div class="meal-picker-title">Which symptom would you like to check today?</div>
-                    <div class="meal-picker-chips">
-                      @for (cat of activeCategories(); track cat.key) {
-                        <button
-                          type="button"
-                          class="meal-cond-btn"
-                          (click)="useSuggestion(cat.samplePrompt)"
-                        >
-                          {{ cat.label }}
-                        </button>
-                      }
-                    </div>
-                  </div>
-                }
-
-                <button
-                  type="button"
-                  class="care-tile anim-fade-up delay-2"
                   [class.is-expanded]="mealPickerOpen()"
-                  (click)="mealPickerOpen.set(!mealPickerOpen()); symptomPickerOpen.set(false)"
+                  (click)="mealPickerOpen.set(!mealPickerOpen())"
                   [disabled]="busy()"
                 >
                   <div class="tile-icon emerald">
@@ -305,18 +239,29 @@
                   </div>
                   <div class="tile-copy">
                     <strong>Condition-Safe Meal Plan</strong>
-                    <span>Choose your condition for tailored Indian meals &amp; fluids</span>
+                    <span>Tailored Indian meals &amp; fluids by condition</span>
                   </div>
-                  <span class="tile-chevron" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
-                      <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                  </span>
+                  <span class="tile-chevron" aria-hidden="true">?</span>
                 </button>
+
+                <label class="care-tile anim-fade-up delay-2" role="button" tabindex="0">
+                  <div class="tile-icon indigo">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </div>
+                  <div class="tile-copy">
+                    <strong>Skin Photo &amp; Lab Review</strong>
+                    <span>Upload rash photo, lab report, or prescription</span>
+                  </div>
+                  <span class="tile-chevron" aria-hidden="true">?</span>
+                  <input type="file" accept="image/*,.pdf,.docx,.txt" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
+                </label>
 
                 @if (mealPickerOpen()) {
                   <div class="meal-picker-drawer anim-fade-up" role="region" aria-label="Select condition for meal plan">
-                    <div class="meal-picker-title">Which condition should we tailor your meals for?</div>
+                    <div class="meal-picker-title">Select condition for Indian meal &amp; fluid plan:</div>
                     <div class="meal-picker-chips">
                       @for (cat of activeCategories(); track cat.key) {
                         <button
@@ -331,66 +276,66 @@
                   </div>
                 }
 
-                <label class="care-tile anim-fade-up delay-3" role="button" tabindex="0">
-                  <div class="tile-icon indigo">
+                <button
+                  type="button"
+                  class="care-tile anim-fade-up delay-3"
+                  (click)="useSuggestion('Give me safe home care, OTC medicine precautions, and recovery tips from my reports.')"
+                  [disabled]="busy() || !connected()"
+                >
+                  <div class="tile-icon teal">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <rect x="3" y="5" width="18" height="14" rx="2" />
-                      <circle cx="12" cy="12" r="3" />
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                   </div>
                   <div class="tile-copy">
-                    <strong>Skin Photo &amp; Lab Review</strong>
-                    <span>Tap to upload a rash photo, lab report, or prescription</span>
+                    <strong>Home Care &amp; Precautions</strong>
+                    <span>Safe recovery steps &amp; medicine guidance</span>
                   </div>
-                  <span class="tile-chevron" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
-                      <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                  </span>
-                  <input type="file" accept="image/*,.pdf,.docx,.txt" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
-                </label>
+                  <span class="tile-chevron" aria-hidden="true">?</span>
+                </button>
 
                 <button
                   type="button"
-                  class="care-tile care-tile-wellness anim-fade-up delay-4"
-                  (click)="waterBadge.textContent = ((+(waterBadge.textContent?.split('/')[0] || 2) % 8) + 1) + ' / 8'"
+                  class="care-tile anim-fade-up delay-4"
+                  (click)="useSuggestion('What are the urgent warning signs and red flags when I should see a doctor immediately?')"
+                  [disabled]="busy() || !connected()"
                 >
-                  <div class="tile-icon sky">
+                  <div class="tile-icon amber">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" stroke-linecap="round" stroke-linejoin="round" />
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M12 8v4M12 16h.01" stroke-linecap="round" />
                     </svg>
                   </div>
                   <div class="tile-copy">
-                    <strong>Hydration Goal</strong>
-                    <span>Tap to log glass ? <b #waterBadge>2 / 8</b></span>
+                    <strong>Doctor Warning Signs</strong>
+                    <span>Red flags &amp; 112 / 108 emergency guide</span>
                   </div>
-                  <span class="tile-chevron" aria-hidden="true">+1</span>
+                  <span class="tile-chevron" aria-hidden="true">?</span>
                 </button>
               </div>
 
-              <div class="wellness-pulse-card anim-fade-up delay-4" data-glasses="2">
-                <div class="wp-header">
-                  <div>
-                    <span class="wp-eyebrow">DAILY WELLNESS PULSE</span>
-                    <h4 class="wp-title">Hydration &amp; Recovery Check</h4>
-                  </div>
-                  <span class="wp-counter" #waterBadge>2 / 8 glasses</span>
+              <!-- 2. Profile & Settings Connections (Placed Cleanly Below Care Tools) -->
+              <div class="hub-section-label">PROFILE &amp; SETTINGS</div>
+              <div class="profile-settings-card anim-fade-up delay-4">
+                <div class="ps-info">
+                  <div class="ps-title">Patient Profile &amp; Preferences</div>
+                  <div class="ps-sub">Personalize age, allergies, language &amp; clinical context</div>
                 </div>
-                <div class="wp-actions">
+                <div class="ps-actions">
                   <button
                     type="button"
-                    class="wp-btn wp-btn-primary"
-                    (click)="waterBadge.textContent = ((+(waterBadge.textContent?.split('/')[0] || 2) % 8) + 1) + ' / 8 glasses'"
+                    class="ps-btn ps-btn-primary"
+                    (click)="selectSection('Settings')"
                   >
-                    + Log 1 Glass Water
+                    Edit Profile
                   </button>
                   <button
                     type="button"
-                    class="wp-btn"
-                    (click)="useSuggestion('Give me a quick 2-minute daily wellness and immunity check-in for my profile.')"
+                    class="ps-btn"
+                    (click)="useSuggestion('Show my current health profile summary and how to customize my consultation preferences.')"
                     [disabled]="busy() || !connected()"
                   >
-                    Daily Check-In ?
+                    Settings &amp; Guide
                   </button>
                 </div>
               </div>
