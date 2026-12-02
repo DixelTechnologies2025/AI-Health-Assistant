@@ -4,7 +4,7 @@
     <div class="onboard-panel anim-fade-up">
       <div class="onboard-header">
         <div class="logo-badge">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
             <path d="M12 4v16M4 12h16" stroke-linecap="round" />
           </svg>
         </div>
@@ -13,7 +13,7 @@
 
       <h1>Set Up Your Care Profile</h1>
       <p class="onboard-lead">
-        Your profile helps tailor symptom check-ins, allergy checks, and condition-safe Indian meal guidance.
+        Your profile personalizes symptom triage, allergy safety checks, and condition-safe Indian nutrition guidance.
       </p>
 
       <form class="form-stack" (submit)="$event.preventDefault(); startChat()">
@@ -76,7 +76,7 @@
           <span>Ongoing Conditions / Medicines (optional)</span>
           <input
             type="text"
-            placeholder="e.g., Kidney problem, diabetes, BP"
+            placeholder="e.g., Diabetes, BP, asthma"
             [value]="healthNotes()"
             (input)="healthNotes.set($any($event.target).value)"
           />
@@ -93,20 +93,20 @@
     </div>
   </div>
 } @else {
-  <!-- ==================== TOP-NAV CLINICAL PORTAL ==================== -->
+  <!-- ==================== RESPONSIVE CLINICAL PORTAL ==================== -->
   <div class="portal-shell">
-    <!-- Floating Glass Header -->
+    <!-- Top Navigation Bar -->
     <header class="portal-nav">
       <div class="nav-left">
         <button type="button" class="brand-lockup" (click)="selectSection('Chat')">
           <span class="logo-badge sm">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <path d="M12 4v16M4 12h16" stroke-linecap="round" />
             </svg>
           </span>
           <span class="brand-text">
             <strong>CarePulse AI</strong>
-            <small>Health Assistant</small>
+            <small>Clinical Health Assistant</small>
           </span>
         </button>
 
@@ -116,7 +116,7 @@
         </span>
       </div>
 
-      <!-- Center Segmented Tabs -->
+      <!-- Desktop / Tablet Segmented Navigation -->
       <nav class="nav-tabs" aria-label="Primary sections">
         <button
           type="button"
@@ -161,7 +161,7 @@
         </button>
       </nav>
 
-      <!-- Right Controls -->
+      <!-- Right Action Controls -->
       <div class="nav-right">
         <label for="langPicker" class="sr-only">Reply language</label>
         <select
@@ -175,14 +175,18 @@
           <option value="English + Hindi">English + Hindi</option>
         </select>
 
-        @if (activeSection() === 'Chat' && messages().length > 0) {
+        @if ((activeSection() === 'Chat' && messages().length > 0) || activeSection() !== 'Chat') {
           <button
             type="button"
-            class="new-chat-pill"
-            (click)="newChat()"
+            class="back-home-pill"
+            (click)="activeSection() === 'Chat' ? newChat() : selectSection('Chat')"
             [disabled]="busy()"
+            aria-label="Back to Care Home"
           >
-            + New Chat
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="15" height="15">
+              <path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Back</span>
           </button>
         }
 
@@ -203,7 +207,7 @@
       <main class="stage-scroll" #messagesContainer>
         @if (messages().length === 0) {
           <div class="hero-grid">
-            <!-- Left Column: Greeting & Active Patient Snapshot -->
+            <!-- Left Column: Welcome & Patient Context -->
             <div class="hero-left anim-fade-up">
               <div class="greeting-badge">
                 <span class="live-dot"></span>
@@ -214,18 +218,18 @@
                 Hello, <span class="cap-name">{{ userName() }}</span>
               </h1>
               <p class="hero-copy">
-                Describe your symptoms for a calm, guided check-in, ask for condition-safe Indian meals, or upload a report or skin photo for clear explanations.
+                Start a calm, step-by-step symptom check-in, ask for condition-safe Indian meals, or upload a report or skin photo for clear explanations.
               </p>
 
               <div class="patient-snapshot">
                 <div class="snapshot-top">
                   <span class="snapshot-heading">ACTIVE PATIENT CONTEXT</span>
                   <button type="button" class="link-btn" (click)="selectSection('Settings')">
-                    Edit profile
+                    Edit profile &rarr;
                   </button>
                 </div>
                 <div class="snapshot-chips">
-                  <span class="meta-chip">{{ age() }} yrs &bull; {{ gender() }}</span>
+                  <span class="meta-chip primary">{{ age() }} yrs &bull; {{ gender() }}</span>
                   <span class="meta-chip">Allergies: {{ allergies() || 'None reported' }}</span>
                   @if (healthNotes()) {
                     <span class="meta-chip highlight">Notes: {{ healthNotes() }}</span>
@@ -244,14 +248,15 @@
               </div>
             </div>
 
-            <!-- Right Column: Interactive Care Cards & Condition Pills -->
+            <!-- Right Column: Care Actions & Quick Conditions -->
             <div class="hero-right">
               <div class="care-cards">
                 <button
                   type="button"
                   class="care-tile anim-fade-up delay-1"
-                  (click)="useSuggestion('I have a fever since yesterday')"
-                  [disabled]="busy() || !connected()"
+                  [class.is-expanded]="symptomPickerOpen()"
+                  (click)="symptomPickerOpen.set(!symptomPickerOpen()); mealPickerOpen.set(false)"
+                  [disabled]="busy()"
                 >
                   <div class="tile-icon teal">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -260,7 +265,7 @@
                   </div>
                   <div class="tile-copy">
                     <strong>Symptom Check-In</strong>
-                    <span>Step-by-step triage for fever, pain, cough & more</span>
+                    <span>Choose your symptom to start step-by-step triage</span>
                   </div>
                   <span class="tile-chevron" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
@@ -269,11 +274,29 @@
                   </span>
                 </button>
 
+                @if (symptomPickerOpen()) {
+                  <div class="meal-picker-drawer anim-fade-up" role="region" aria-label="Select symptom for check-in">
+                    <div class="meal-picker-title">Which symptom would you like to check today?</div>
+                    <div class="meal-picker-chips">
+                      @for (cat of activeCategories(); track cat.key) {
+                        <button
+                          type="button"
+                          class="meal-cond-btn"
+                          (click)="useSuggestion(cat.samplePrompt)"
+                        >
+                          {{ cat.label }}
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+
                 <button
                   type="button"
                   class="care-tile anim-fade-up delay-2"
-                  (click)="useSuggestion('What food should I eat right now?')"
-                  [disabled]="busy() || !connected()"
+                  [class.is-expanded]="mealPickerOpen()"
+                  (click)="mealPickerOpen.set(!mealPickerOpen()); symptomPickerOpen.set(false)"
+                  [disabled]="busy()"
                 >
                   <div class="tile-icon emerald">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -282,7 +305,7 @@
                   </div>
                   <div class="tile-copy">
                     <strong>Condition-Safe Meal Plan</strong>
-                    <span>Time-aware Indian meals & safety-checked fluids</span>
+                    <span>Choose your condition for tailored Indian meals &amp; fluids</span>
                   </div>
                   <span class="tile-chevron" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
@@ -291,12 +314,24 @@
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  class="care-tile anim-fade-up delay-3"
-                  (click)="useSuggestion('I have skin rashes')"
-                  [disabled]="busy() || !connected()"
-                >
+                @if (mealPickerOpen()) {
+                  <div class="meal-picker-drawer anim-fade-up" role="region" aria-label="Select condition for meal plan">
+                    <div class="meal-picker-title">Which condition should we tailor your meals for?</div>
+                    <div class="meal-picker-chips">
+                      @for (cat of activeCategories(); track cat.key) {
+                        <button
+                          type="button"
+                          class="meal-cond-btn"
+                          (click)="startMealPlanForCondition(cat.label)"
+                        >
+                          {{ cat.label }}
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+
+                <label class="care-tile anim-fade-up delay-3" role="button" tabindex="0">
                   <div class="tile-icon indigo">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -304,15 +339,16 @@
                     </svg>
                   </div>
                   <div class="tile-copy">
-                    <strong>Skin Photo & Lab Review</strong>
-                    <span>Upload a rash photo, lab report, or prescription</span>
+                    <strong>Skin Photo &amp; Lab Review</strong>
+                    <span>Tap to upload a rash photo, lab report, or prescription</span>
                   </div>
                   <span class="tile-chevron" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="18" height="18">
                       <path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                   </span>
-                </button>
+                  <input type="file" accept="image/*,.pdf,.docx,.txt" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
+                </label>
               </div>
 
               <div class="condition-cloud anim-fade-up delay-4">
@@ -406,7 +442,7 @@
 
                     @if (msg.steps.length > 0) {
                       <details class="checks-accordion">
-                        <summary>Safety & clinical checks ({{ msg.steps.length }})</summary>
+                        <summary>Safety &amp; clinical checks ({{ msg.steps.length }})</summary>
                         <div class="checks-grid">
                           @for (st of msg.steps; track st.name) {
                             @if (st.name) {
@@ -471,7 +507,7 @@
           <input
             type="text"
             class="dock-input"
-            placeholder="Describe your symptoms, temperature, or question..."
+            placeholder="Describe symptoms, temperature, or question..."
             [value]="question()"
             (input)="question.set($any($event.target).value)"
             [disabled]="busy() || !connected()"
@@ -506,7 +542,7 @@
         </form>
 
         <div class="dock-footnote">
-          Informational health guidance only &mdash; not a medical diagnosis. In an emergency, call <strong>112 / 108</strong>.
+          Informational health guidance only &mdash; not a medical diagnosis. Emergency: <strong>112 / 108</strong>.
         </div>
       </footer>
     }
@@ -561,7 +597,7 @@
         <div class="subpage-box anim-fade-up">
           <div class="subpage-head">
             <div>
-              <h2>Health Reports & Prescriptions</h2>
+              <h2>Health Reports &amp; Prescriptions</h2>
               <p>Upload lab reports or prescriptions to ask grounded questions.</p>
             </div>
             <label class="btn-accent">
@@ -605,7 +641,7 @@
         <div class="subpage-box anim-fade-up">
           <div class="subpage-head">
             <div>
-              <h2>Patient Profile & Settings</h2>
+              <h2>Patient Profile &amp; Settings</h2>
               <p>Keep your allergies, age, and chronic conditions accurate for safer guidance.</p>
             </div>
           </div>
@@ -653,7 +689,7 @@
             </label>
 
             <label class="input-group">
-              <span>Ongoing Conditions & Regular Medicines</span>
+              <span>Ongoing Conditions &amp; Regular Medicines</span>
               <input type="text" [value]="healthNotes()" (input)="healthNotes.set($any($event.target).value)" placeholder="e.g., Kidney problem, Type 2 diabetes, Metformin" />
             </label>
 
@@ -673,5 +709,59 @@
         </div>
       </main>
     }
+
+    <!-- Mobile Bottom Tab Bar (< 768px) -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile sections">
+      <button
+        type="button"
+        class="m-tab"
+        [class.active]="activeSection() === 'Chat'"
+        (click)="selectSection('Chat')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span>Consult</span>
+      </button>
+
+      <button
+        type="button"
+        class="m-tab"
+        [class.active]="activeSection() === 'History'"
+        (click)="selectSection('History')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10" />
+          <polyline points="12 6 12 12 16 14" />
+        </svg>
+        <span>History</span>
+      </button>
+
+      <button
+        type="button"
+        class="m-tab"
+        [class.active]="activeSection() === 'Health Reports'"
+        (click)="selectSection('Health Reports')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+        </svg>
+        <span>Records</span>
+      </button>
+
+      <button
+        type="button"
+        class="m-tab"
+        [class.active]="activeSection() === 'Settings'"
+        (click)="selectSection('Settings')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+          <circle cx="12" cy="7" r="4" />
+        </svg>
+        <span>Profile</span>
+      </button>
+    </nav>
   </div>
 }

@@ -1,4 +1,4 @@
-﻿# conversation_state.py - Structured, disease-agnostic consultation state.
+# conversation_state.py - Structured, disease-agnostic consultation state.
 #
 # Design:
 #  * One Complaint record per problem (fever, headache, ...) with its own duration/severity/location.
@@ -332,6 +332,27 @@ _TEMP_DEG = re.compile(r"\b(\d{2,3}(?:\.\d)?)\s*(?:°|º|degrees?)\b")
 _TEMP_BARE = re.compile(r"\b(\d{2,3}(?:\.\d)?)\b")
 
 
+def _infer_fever_severity_from_temp(temp_str: str | None) -> str | None:
+    if not temp_str or temp_str == "not checked":
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)", temp_str)
+    if not m:
+        return None
+    val = float(m.group(1))
+    is_c = "c" in temp_str.lower() or val < 45.0
+    if is_c:
+        if val >= 39.1:
+            return f"high ({temp_str})"
+        if val >= 38.0:
+            return f"moderate ({temp_str})"
+        return f"mild ({temp_str})"
+    if val >= 102.3:
+        return f"high ({temp_str})"
+    if val >= 100.4:
+        return f"moderate ({temp_str})"
+    return f"mild ({temp_str})"
+
+
 def _parse_temperature(norm: str, allow_bare: bool) -> str | None:
     if _GLUCOSE_CTX.search(norm):
         return None
@@ -611,6 +632,10 @@ def _fill_pending(state: PatientConsultationState, norm: str) -> bool:
         if v:
             state.temperature = v
             state.new_facts.append(("temperature", v))
+            fever_c = state.complaints.get("fever")
+            inferred = _infer_fever_severity_from_temp(v)
+            if fever_c and inferred and not fever_c.data.get("severity"):
+                fever_c.data["severity"] = inferred
             return True
         if _parse_yes_no(norm) is False or re.search(r"not checked|dont have|don't have|no thermometer|didnt check|didn't check|not yet", norm):
             state.temperature = "not checked"
@@ -772,6 +797,10 @@ def update_state_from_turn(
             state.new_facts.append(("temperature", temp))
         if "fever" in DISEASE_CATEGORIES and "fever" not in state.complaints:
             _add_complaint(state, "fever", "topic")
+        fever_c = state.complaints.get("fever")
+        inferred = _infer_fever_severity_from_temp(temp)
+        if fever_c and inferred and (not fever_c.data.get("severity") or correction):
+            fever_c.data["severity"] = inferred
     gl = _parse_glucose(norm, allow_bare=bool(_GLUCOSE_CTX.search(norm)))
     if gl and (not state.glucose or state.glucose == "not checked" or correction):
         state.glucose = gl

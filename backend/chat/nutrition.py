@@ -1,4 +1,4 @@
-﻿# nutrition.py - Enhanced IST time-aware nutrition context + patient-specific safety restrictions
+# nutrition.py - Enhanced IST time-aware nutrition context + patient-specific safety restrictions
 
 import re
 from datetime import datetime

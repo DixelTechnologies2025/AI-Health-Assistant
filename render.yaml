@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: carepulse-ai-assistant
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/categories
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_CHAT_MODEL
+        value: openai/gpt-oss-20b
+      - key: EMBED_PROVIDER
+        value: fastembed
+      - key: CHROMA_STORE_PATH
+        value: data/chroma_db
+      - key: ALLOWED_ORIGINS
+        value: "*"

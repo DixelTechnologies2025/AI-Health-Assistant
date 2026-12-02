@@ -109,6 +109,8 @@ export class App {
   protected readonly question = signal('');
   protected readonly mode = signal<ChatMode>('pipeline');
   protected readonly busy = signal(false);
+  protected readonly mealPickerOpen = signal(false);
+  protected readonly symptomPickerOpen = signal(false);
   protected readonly recording = signal(false);
   protected readonly speakingIndex = signal<number | null>(null);
   private mediaRecorder?: MediaRecorder;
@@ -630,13 +632,30 @@ export class App {
   }
 
   protected useSuggestion(text: string): void {
-    if (this.busy() || !this.connected()) {
+    if (this.busy()) {
       return;
     }
 
+    this.mealPickerOpen.set(false);
+    this.symptomPickerOpen.set(false);
     this.activeSection.set('Chat');
     this.question.set(text);
-    this.send();
+
+    if (this.connected()) {
+      this.send();
+    } else {
+      const waitTimer = setInterval(() => {
+        if (this.connected() && !this.busy()) {
+          clearInterval(waitTimer);
+          this.send();
+        }
+      }, 250);
+      setTimeout(() => clearInterval(waitTimer), 6000);
+    }
+  }
+
+  protected startMealPlanForCondition(conditionLabel: string): void {
+    this.useSuggestion(`What Indian food and fluids should I eat right now for ${conditionLabel}?`);
   }
 
   // Start new chat and clear backend assessment state

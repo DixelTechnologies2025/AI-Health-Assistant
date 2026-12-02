@@ -169,7 +169,8 @@ Answer the patient's latest question directly in 2-3 short, caring sentences usi
 
 NUTRITION_SYSTEM = """
 You are a warm, caring AI health assistant talking like a gentle family member.
-Reply in 2-3 short, warm lines about food and drink for right now, grounded ONLY in the retrieved notes.
+Reply in 2-3 short, warm lines about food and drink for right now, prioritizing the retrieved notes.
+- If the retrieved report does not list specific foods (such as skin allergies), suggest gentle, low-allergen Indian hydration and soothing foods (plain water, coconut water, light khichdi, curd rice, or cucumber) while advising to avoid known trigger foods
 - If you already shared food ideas earlier, do NOT repeat them; add only something new or ask what else they want
 - Never recommend foods that conflict with conditions or allergies
 - Keep it practical and simple
@@ -232,34 +233,10 @@ urgent_prompt = ChatPromptTemplate.from_messages([
     )
 ])
 
-# Initialize chains with proper error handling
-try:
-    guidance_chain = guidance_prompt | get_chat_model(0.3)
-    logger.info("guidance_chain initialized successfully")
-except Exception as e:
-    logger.error(f"Failed to initialize guidance_chain: {e}")
-    guidance_chain = None
-
-try:
-    followup_chain = followup_prompt | get_chat_model(0.3)
-    logger.info("followup_chain initialized successfully")
-except Exception as e:
-    logger.error(f"Failed to initialize followup_chain: {e}")
-    followup_chain = None
-
-try:
-    nutrition_chain = nutrition_prompt | get_chat_model(0.3)
-    logger.info("nutrition_chain initialized successfully")
-except Exception as e:
-    logger.error(f"Failed to initialize nutrition_chain: {e}")
-    nutrition_chain = None
-
-try:
-    urgent_chain = urgent_prompt | get_chat_model(0.3)
-    logger.info("urgent_chain initialized successfully")
-except Exception as e:
-    logger.error(f"Failed to initialize urgent_chain: {e}")
-    urgent_chain = None
+guidance_chain = guidance_prompt | get_chat_model(0.3)
+followup_chain = followup_prompt | get_chat_model(0.3)
+nutrition_chain = nutrition_prompt | get_chat_model(0.3)
+urgent_chain = urgent_prompt | get_chat_model(0.3)
 
 
 # ---------------- intake replies (short, no documents, validated) ----------------
@@ -365,7 +342,7 @@ def build_sources(docs: list[Document]) -> list[Source]:
                 number=len(sources) + 1,
                 fileName=file_name,
                 page=page,
-                score=metadata.get("score")
+                score=metadata.get("score"),
             )
         )
 
@@ -400,16 +377,19 @@ def stream_answer(
     history: Sequence[BaseMessage],
     state_prompt: str | None = None,
 ) -> Iterator[dict]:
-    """history should already be trimmed (profile system lines + last few turns)."""
-
+    """Stream tokens from the stage-selected LangChain runnable."""
     context = format_context(docs)
-    messages = [m for m in history if not (m.type == "system" and "CONSULTATION STAGE:" in str(m.content))]
     conv_context = state_prompt or summarize_conversation_context(list(history))
+    messages = [
+        m for m in history
+        if not (m.type == "system" and "CONSULTATION STAGE:" in str(m.content))
+    ]
     lang_hint = get_language_instruction(messages, question)
     input_tokens = None
     output_tokens = None
     emitted_any = False
-    emitted_text = ''
+    emitted_text = ""
+
     payload = {
         "history": messages,
         "conversation_context": conv_context,
@@ -418,7 +398,6 @@ def stream_answer(
         "question": question,
     }
 
-    # Determine which chain to use based on consultation stage
     stage = ""
     for line in conv_context.split("\n"):
         if line.startswith("CONSULTATION STAGE:"):
@@ -428,7 +407,6 @@ def stream_answer(
     logger.info(f"Streaming answer for stage: {stage}")
 
     try:
-        # Select appropriate chain based on stage
         if stage.startswith("URGENT"):
             chain = urgent_chain
         elif stage.startswith("NUTRITION"):
@@ -437,21 +415,17 @@ def stream_answer(
             chain = guidance_chain
         elif stage.startswith("FOLLOW_UP"):
             chain = followup_chain
-        elif stage.startswith("NUTRITION"):
-            chain = nutrition_chain
         else:
             chain = answer_chain
 
-        # Check if chain is available
-        if chain is None:
-            logger.error(f"Chain not available for stage: {stage}")
-            raise RuntimeError(f"Chain not initialized for stage: {stage}")
-
         for chunk in chain.stream(payload):
-            if chunk.content:
+            token_text = getattr(chunk, "content", None)
+            if token_text is None and isinstance(chunk, dict):
+                token_text = chunk.get("text") or chunk.get("content")
+            if token_text:
                 emitted_any = True
-                emitted_text += str(chunk.content)
-                yield {"type": "token", "text": str(chunk.content)}
+                emitted_text += str(token_text)
+                yield {"type": "token", "text": str(token_text)}
 
             usage = getattr(chunk, "usage_metadata", None)
             if usage:
@@ -460,7 +434,7 @@ def stream_answer(
 
         if not emitted_any:
             response = chain.invoke(payload)
-            if response.content:
+            if getattr(response, "content", None):
                 emitted_text = str(response.content)
                 yield {"type": "token", "text": emitted_text}
 
@@ -478,196 +452,13 @@ def stream_answer(
         if is_content_filter_error(exc):
             yield {
                 "type": "token",
-                "text": "I'm sorry, but I can't provide an answer to that request."
+                "text": "I'm sorry, but I can't provide an answer to that request.",
             }
             return
 
-        # Graceful fallback for other errors
         logger.error(f"Stream answer error: {exc}", exc_info=True)
         yield {
             "type": "token",
-            "text": "I'm sorry, I had trouble generating a response. Please try again or consult a doctor for medical advice."
+            "text": "I'm sorry, I had trouble generating a response. Please try again or consult a doctor for medical advice.",
         }
         return
-
-
-# ---------------- citations and context ----------------
-
-def build_sources(docs: list[Document]) -> list[Source]:
-    sources = []
-    seen = set()
-
-    for doc in docs:
-        metadata = doc.metadata or {}
-        file_name = metadata.get("fileName", "Unknown document")
-        page = metadata.get("page", 0)
-        key = (file_name, page)
-
-        if key in seen:
-            continue
-
-        seen.add(key)
-        sources.append(
-            Source(
-                number=len(sources) + 1,
-                fileName=file_name,
-                page=page,
-                score=metadata.get("score")
-            )
-        )
-
-    return sources
-
-
-def format_context(docs: list[Document]) -> str:
-    if not docs:
-        return (
-            "NO MATCHING NOTES WERE FOUND in the uploaded medical documents for this question. "
-            "Say clearly and kindly that the uploaded documents do not cover this, give only very general safe advice "
-            "(rest, and see a doctor if it worsens), do not give disease-specific treatment, foods or remedies, "
-            "and recommend speaking with a doctor."
-        )
-
-    context_parts = []
-    for doc in docs:
-        metadata = doc.metadata or {}
-        file_name = metadata.get("fileName", "Unknown document")
-        page = metadata.get("page", 0)
-        context_parts.append(
-            f"Report: {file_name} (Page {page})\n"
-            f"Content:\n{doc.page_content}"
-        )
-
-    return "\n\n".join(context_parts)
-
-
-# ---------------- intake replies (short, no documents, validated) ----------------
-
-INTAKE_SYSTEM = """
-You are a warm, caring AI health assistant talking like a gentle family member.
-Write at most 2 short sentences: first one brief, kind acknowledgement of what the patient just said, then ask the ONE
-question given in REQUIRED NEXT STEP (rephrase it naturally). Exactly one question mark in total.
-No advice, no diagnosis, no medicines, no lists, no headings. Use simple everyday words.
-Never claim to be a human or to have human feelings; saying you are sorry they are unwell is fine.
-Do not repeat the wording of your previous messages. Follow IMPORTANT REPLY LANGUAGE.
-
-If the patient shares new medical information (condition, medicine, allergy, temperature, etc.) instead of answering
-the question, acknowledge that new information naturally first, then gently return to the unanswered question.
-
-Use varied, natural acknowledgments like:
-- "I see, that helps me understand."
-- "I hear you, that sounds uncomfortable."
-- "Thank you for sharing that."
-- "I see, that's helpful to know."
-- "Okay, I'm following along."
-- "That makes sense, thank you."
-- "I hear you, let me ask..."
-- "Thank you for telling me that."
-- "I understand, let me ask..."
-
-NEVER repeat the same acknowledgment twice in a row.
-"""
-
-intake_prompt = ChatPromptTemplate.from_messages([
-    ("system", INTAKE_SYSTEM),
-    (
-        "human",
-        "CONSULTATION STATE:\n{state}\n\n"
-        "{language_instruction}\n\n"
-        "YOUR LAST MESSAGE: {last_reply}\n\n"
-        "PATIENT'S LATEST MESSAGE:\n{question}"
-    ),
-])
-
-intake_chain = intake_prompt | get_chat_model(0.4)
-
-
-def is_valid_intake_reply(text: str) -> bool:
-    t = text.strip()
-    return (
-        0 < len(t) <= 450
-        and t.count("?") == 1
-        and t.endswith("?")
-        and "\n" not in t
-        and not re.search(r"(?:^|\s)(?:[-*•]|\d+[.)])\s", t)
-        and not re.search(r"\[\d+\]|<[^>]+>", t)
-    )
-
-
-def generate_intake_reply(
-    question: str,
-    state_prompt: str,
-    history: Sequence[BaseMessage],
-    fallback: str,
-) -> tuple[str, dict]:
-    """Return (reply, usage). Falls back to the deterministic wording if the LLM fails or breaks the rules."""
-    last_reply = ""
-    for msg in reversed(list(history)):
-        if msg.type == "ai":
-            last_reply = str(msg.content).strip()[:300]
-            break
-    try:
-        res = intake_chain.invoke({
-            "state": state_prompt,
-            "language_instruction": get_language_instruction(history, question),
-            "last_reply": last_reply or "(none)",
-            "question": question,
-        })
-        text = str(res.content).strip()
-        usage = getattr(res, "usage_metadata", None) or {}
-        stats = {"input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens")}
-        if is_valid_intake_reply(text):
-            return text, stats
-    except Exception as e:
-        logger.warning(f"Intake reply generation failed: {e}")
-    return fallback, {"input_tokens": None, "output_tokens": None}
-
-
-# ---------------- citations and context ----------------
-
-def build_sources(docs: list[Document]) -> list[Source]:
-    sources = []
-    seen = set()
-
-    for doc in docs:
-        metadata = doc.metadata or {}
-        file_name = metadata.get("fileName", "Unknown document")
-        page = metadata.get("page", 0)
-        key = (file_name, page)
-
-        if key in seen:
-            continue
-
-        seen.add(key)
-        sources.append(
-            Source(
-                number=len(sources) + 1,
-                fileName=file_name,
-                page=page,
-                score=metadata.get("score")
-            )
-        )
-
-    return sources
-
-
-def format_context(docs: list[Document]) -> str:
-    if not docs:
-        return (
-            "NO MATCHING NOTES WERE FOUND in the uploaded medical documents for this question. "
-            "Say clearly and kindly that the uploaded documents do not cover this, give only very general safe advice "
-            "(rest, and see a doctor if it worsens), do not give disease-specific treatment, foods or remedies, "
-            "and recommend speaking with a doctor."
-        )
-
-    context_parts = []
-    for doc in docs:
-        metadata = doc.metadata or {}
-        file_name = metadata.get("fileName", "Unknown document")
-        page = metadata.get("page", 0)
-        context_parts.append(
-            f"Report: {file_name} (Page {page})\n"
-            f"Content:\n{doc.page_content}"
-        )
-
-    return "\n\n".join(context_parts)

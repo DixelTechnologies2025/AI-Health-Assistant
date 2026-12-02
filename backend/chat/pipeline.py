@@ -719,6 +719,16 @@ def run_pipeline(
         yield {"type": "done"}
         return
 
+    # General symptom check-in starter before a specific condition is named
+    q_norm = question.strip().lower().rstrip("!.?")
+    if q_norm in {"i need a symptom check-in", "symptom check-in", "start symptom check-in", "check my symptoms"} and not state.active_topic:
+        reply_txt = "I'm ready to help with your symptom check-in. Which symptom or condition are you experiencing right now (for example: fever, headache, cough & cold, stomach/gastric issue, skin rash, or eye discomfort)?"
+        yield {"type": "token", "text": reply_txt}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     # Scope check
     if not is_allowed_request(question, conversation, state.active_topic):
         chronic = extract_chronic_conditions(normalize_patient_text(question))
@@ -731,10 +741,17 @@ def run_pipeline(
 
     # Determine consultation mode and directive
     nutrition_mode = is_nutrition_request(question) or is_accepting_food_offer(state, question)
-    stage, next_action = determine_consultation_directive(
-        state,
-        is_nutrition=nutrition_mode,
-    )
+    if nutrition_mode:
+        detected_topic = get_active_topic(question, conversation)
+        if detected_topic:
+            state.active_topic = detected_topic
+        stage = "NUTRITION_PLAN"
+        next_action = "Give immediate, time-aware Indian food and fluid recommendations grounded in the selected condition report and patient profile."
+    else:
+        stage, next_action = determine_consultation_directive(
+            state,
+            is_nutrition=False,
+        )
     consultation_state_prompt = format_state_for_prompt(state, stage, next_action)
 
     if nutrition_mode:
@@ -762,6 +779,17 @@ def run_pipeline(
 
         yield step("Intent routing", "done", f"Selected {decision.intent} search.")
 
+        def _as_chunks(res) -> list:
+            if res is None:
+                return []
+            if isinstance(res, list):
+                return res
+            for attr in ("chunks", "documents", "results", "items"):
+                val = getattr(res, attr, None)
+                if isinstance(val, list):
+                    return val
+            return list(res)
+
         named_docs = find_named_report_chunks(question)
         active_topic = state.active_topic or get_active_topic(question, conversation)
         uploaded_photo = state.uploaded_skin_photo or get_uploaded_skin_photo(conversation, question)
@@ -771,21 +799,21 @@ def run_pipeline(
             metadata_docs = named_docs
         elif is_skin_photo_query(question) or uploaded_photo or active_topic == "skin":
             yield step("Metadata search", "running", "Retrieving skin health report.")
-            metadata_docs = metadata_search(MetadataFilters(department="health", docType="skin"))
+            metadata_docs = _as_chunks(metadata_search(MetadataFilters(department="health", docType="skin")))
             yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
         elif active_topic in ("fever", "diabetes", "headache", "gastric", "cough_cold", "eye_problems"):
             yield step("Metadata search", "running", f"Retrieving {active_topic} health report.")
-            metadata_docs = metadata_search(MetadataFilters(department="health", docType=active_topic))
+            metadata_docs = _as_chunks(metadata_search(MetadataFilters(department="health", docType=active_topic)))
             yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
         elif decision.intent in ("metadata", "hybrid"):
             yield step("Metadata search", "running", "Searching document filters.")
-            metadata_docs = metadata_search(decision.filters)
+            metadata_docs = _as_chunks(metadata_search(decision.filters))
             yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
 
         semantic_docs = []
         if not named_docs and decision.intent in ("semantic", "hybrid"):
             yield step("Semantic search", "running", f"Searching health reports for: {search_text}")
-            semantic_docs = retriever.search_by_category(search_text, doc_type=active_topic)
+            semantic_docs = _as_chunks(retriever.search_by_category(search_text, doc_type=active_topic))
             yield step("Semantic search", "done", f"Found {len(semantic_docs)} chunks.")
 
         documents = limit_context(merge_documents(metadata_docs, semantic_docs))

@@ -1,4 +1,4 @@
-﻿# llm.py - Enhanced LLM configuration, model management, and utilities
+# llm.py - LLM configuration, model management, and utilities
 
 import os
 import logging
@@ -62,7 +62,7 @@ class ModelConfig(BaseModel):
 # Default model configurations
 DEFAULT_MODELS = {
     "chat": ModelConfig(
-        name=os.getenv("GROQ_CHAT_MODEL", "llama-3.1-8b-instant"),
+        name=os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b"),
         provider=ModelProvider.GROQ,
         model_type=ModelType.CHAT,
         temperature=0.2,
@@ -75,7 +75,7 @@ DEFAULT_MODELS = {
         ],
     ),
     "chat_low_temp": ModelConfig(
-        name=os.getenv("GROQ_CHAT_MODEL", "llama-3.1-8b-instant"),
+        name=os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b"),
         provider=ModelProvider.GROQ,
         model_type=ModelType.CHAT,
         temperature=0.0,
@@ -95,7 +95,7 @@ DEFAULT_MODELS = {
         model_type=ModelType.EMBEDDING,
     ),
     "structured": ModelConfig(
-        name=os.getenv("GROQ_CHAT_MODEL", "llama-3.1-8b-instant"),
+        name=os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b"),
         provider=ModelProvider.GROQ,
         model_type=ModelType.STRUCTURED,
         temperature=0.0,
@@ -192,10 +192,15 @@ def get_model_manager() -> ModelManager:
 
 
 def get_chat_model(
-    temperature: float = 0.2,
+    task_or_temp: str | float = "chat",
     model_name: Optional[str] = None,
+    temperature: float = 0.2,
     **kwargs
 ) -> Any:
+    if isinstance(task_or_temp, (int, float)):
+        temperature = float(task_or_temp)
+    elif isinstance(task_or_temp, str) and task_or_temp:
+        return _model_manager.get_model(task_or_temp, temperature=temperature, model_name=model_name, **kwargs)
     """
     Get a chat model instance.
     
@@ -551,6 +556,39 @@ __all__ = [
     # Health
     "check_model_health",
     "list_available_models",
-    # Backward compat
+    # Backward compatibility
     "get_structured_model",
 ]
+
+
+# ==========================================================
+# IMPORTS (at bottom to avoid circular imports)
+# ==========================================================
+
+import os
+import logging
+from functools import lru_cache
+from typing import Any, Optional, Type, TypeVar, Union
+from enum import Enum
+
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import Runnable, RunnableConfig
+from langchain_core.output_parsers import PydanticOutputParser
+from pydantic import BaseModel, ValidationError
+from openai import BadRequestError
+
+from backend.clients import (
+    STRUCTURED_OUTPUT_METHOD,
+    get_chat_model as _get_chat_model,
+)
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)

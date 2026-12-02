@@ -63,7 +63,7 @@ app = FastAPI(
 
 allowed_origins = [
     o.strip()
-    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:4200,http://127.0.0.1:4200").split(",")
+    for o in os.getenv("ALLOWED_ORIGINS", "*").split(",")
     if o.strip()
 ]
 
@@ -827,6 +827,22 @@ async def voice_speak(payload: dict):
 # STARTUP - Load dotenv FIRST
 # ==========================================================
 
+
+# ==========================================================
+# FRONTEND SPA STATIC SERVING (Angular Production Build)
+# ==========================================================
+_SPA_DIST = Path("web/dist/web/browser")
+if _SPA_DIST.exists():
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        if full_path.startswith(("api/", "ws", "docs", "openapi.json")):
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = _SPA_DIST / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(_SPA_DIST / "index.html")
+
+
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), reload=False)

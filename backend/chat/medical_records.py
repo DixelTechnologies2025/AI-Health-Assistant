@@ -1,4 +1,4 @@
-﻿# medical_records.py - Enhanced medical record analysis with _resolve_models
+# medical_records.py - Enhanced medical record analysis with _resolve_models
 
 import base64
 import io
@@ -82,7 +82,7 @@ def _resolve_models(client: Groq) -> tuple[str, str | None]:
     else:
         text_model = next(
             (m for m in chat_ids if any(k in m.lower() for k in ("llama", "qwen", "mixtral", "gemma"))),
-            chat_ids[0] if chat_ids else "llama-3.1-8b-instant",
+            chat_ids[0] if chat_ids else "openai/gpt-oss-20b",
         )
 
     return text_model, vision_model

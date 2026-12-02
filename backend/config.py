@@ -54,7 +54,7 @@ class AIProviderSettings(BaseSettings):
     # Groq settings
     groq_api_key: str = Field(default="", description="Groq API key")
     groq_chat_model: str = Field(
-        default="llama-3.1-8b-instant",
+        default="openai/gpt-oss-20b",
         description="Groq chat model name"
     )
     groq_vision_model: str = Field(
@@ -652,6 +652,128 @@ def get_config_summary() -> dict:
 
 # ==========================================================
 # EXPORTS
+# ==========================================================
+
+__all__ = [
+    # Main settings
+    "Settings",
+    "get_settings",
+    "reload_settings",
+    "validate_config",
+    "get_config_summary",
+    # Section settings
+    "AIProviderSettings",
+    "StorageSettings",
+    "ChunkingSettings",
+    "RetrievalSettings",
+    "ChatSettings",
+    "FeatureFlags",
+    "LoggingSettings",
+    "ServerSettings",
+    # Backward compatibility
+    "AI_PROVIDER",
+    "USE_LOCAL",
+    "USE_GROQ",
+    "USE_AZURE",
+    "GROQ_API_KEY",
+    "GROQ_CHAT_MODEL",
+    "GROQ_VISION_MODEL",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_CHAT_MODEL",
+    "OLLAMA_EMBED_MODEL",
+    "OLLAMA_GUARD_MODEL",
+    "LOCAL_STORE_PATH",
+    "CHROMA_STORE_PATH",
+    "CHROMA_COLLECTION_NAME",
+    "AZURE_OPENAI_ENDPOINT",
+    "AZURE_OPENAI_API_KEY",
+    "AZURE_OPENAI_API_VERSION",
+    "CHAT_DEPLOYMENT",
+    "EMBEDDING_DEPLOYMENT",
+    "EMBEDDING_DIMENSIONS",
+    "CHAT_MODEL_NAME",
+    "EMBEDDING_MODEL_NAME",
+    "DOCINTEL_ENDPOINT",
+    "DOCINTEL_KEY",
+    "COSMOS_ENDPOINT",
+    "COSMOS_KEY",
+    "COSMOS_DATABASE",
+    "COSMOS_CONTAINER",
+    "CHUNK_SIZE",
+    "CHUNK_OVERLAP",
+    "TOP_K",
+    "MIN_SIMILARITY",
+    "METADATA_LIMIT",
+    "FINAL_CONTEXT_CHUNKS",
+    "MAX_HISTORY_MESSAGES",
+    "MAX_QUESTION_CHARS",
+    "MAX_AGENT_STEPS",
+]
+
+
+# ==========================================================
+# SECTION SETTINGS CLASSES FOR EXPORT
+# ==========================================================
+
+__all__ = [
+    # Main settings
+    "Settings",
+    "get_settings",
+    "reload_settings",
+    "validate_config",
+    "get_config_summary",
+    # Section settings
+    "AIProviderSettings",
+    "StorageSettings",
+    "ChunkingSettings",
+    "RetrievalSettings",
+    "ChatSettings",
+    "FeatureFlags",
+    "LoggingSettings",
+    "ServerSettings",
+    # Backward compatibility
+    "AI_PROVIDER",
+    "USE_LOCAL",
+    "USE_GROQ",
+    "USE_AZURE",
+    "GROQ_API_KEY",
+    "GROQ_CHAT_MODEL",
+    "GROQ_VISION_MODEL",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_CHAT_MODEL",
+    "OLLAMA_EMBED_MODEL",
+    "OLLAMA_GUARD_MODEL",
+    "LOCAL_STORE_PATH",
+    "CHROMA_STORE_PATH",
+    "CHROMA_COLLECTION_NAME",
+    "AZURE_OPENAI_ENDPOINT",
+    "AZURE_OPENAI_API_KEY",
+    "AZURE_OPENAI_API_VERSION",
+    "CHAT_DEPLOYMENT",
+    "EMBEDDING_DEPLOYMENT",
+    "EMBEDDING_DIMENSIONS",
+    "CHAT_MODEL_NAME",
+    "EMBEDDING_MODEL_NAME",
+    "DOCINTEL_ENDPOINT",
+    "DOCINTEL_KEY",
+    "COSMOS_ENDPOINT",
+    "COSMOS_KEY",
+    "COSMOS_DATABASE",
+    "COSMOS_CONTAINER",
+    "CHUNK_SIZE",
+    "CHUNK_OVERLAP",
+    "TOP_K",
+    "MIN_SIMILARITY",
+    "METADATA_LIMIT",
+    "FINAL_CONTEXT_CHUNKS",
+    "MAX_HISTORY_MESSAGES",
+    "MAX_QUESTION_CHARS",
+    "MAX_AGENT_STEPS",
+]
+
+
+# ==========================================================
+# SECTION SETTINGS CLASSES FOR EXPORT
 # ==========================================================
 
 __all__ = [

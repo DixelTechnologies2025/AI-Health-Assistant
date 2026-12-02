@@ -102,6 +102,7 @@ class ChromaStore:
         
         try:
             chroma_where = self._build_chroma_where(where_dict)
+            logger.debug(f"Chroma where: {chroma_where}")
             
             results = self.collection.get(
                 where=chroma_where if chroma_where else None,
@@ -127,7 +128,7 @@ class ChromaStore:
             return []
     
     def _build_chroma_where(self, where_dict: Optional[dict]) -> Optional[dict]:
-        """Build ChromaDB where clause with proper $eq format."""
+        """Convert flat dict to ChromaDB where clause with proper $eq format."""
         if not where_dict:
             return None
         

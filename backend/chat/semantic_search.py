@@ -117,9 +117,9 @@ def _keyword_search(query: str, doc_type: Optional[str], k: int) -> list[dict]:
     # ChromaDB supports $contains for text fields
     allowed_types = list(set(get_active_doc_types()) | {"report"})
     if doc_type and doc_type in get_active_doc_types():
-        where = {"docType": {"$in": [doc_type, "report"]}}
+        where = {"$or": [{"docType": {"$eq": doc_type}}, {"docType": {"$eq": "report"}}]}
     else:
-        where = {"docType": {"$in": allowed_types}}
+        where = {"$or": [{"docType": {"$eq": t}} for t in allowed_types]} if allowed_types else None
     
     # For each keyword, we'd need to search - simplified here
     # In practice, you'd use a proper keyword index
@@ -208,26 +208,18 @@ class VectorStoreRetriever(BaseRetriever):
                 if value is not None:
                     where_dict[field] = value
         
-        # Remove keyword filter (handled separately)
-        keyword = where_dict.pop("keyword", None)
+        # Remove keyword (handled separately)
+        where_dict = {k: v for k, v in where_dict.items() if k != "keyword" and v is not None}
         
         if not where_dict:
-            return {}
+            return None
         
-        # Build conditions with explicit $eq
-        conditions = []
-        for k, v in where_dict.items():
-            if isinstance(v, (str, int, float)):
-                conditions.append({k: {"$eq": v}})
-            elif isinstance(v, dict) and "$eq" in v:
-                conditions.append({k: v})
-            else:
-                conditions.append({k: {"$eq": v}})
+        if len(where_dict) == 1:
+            k, v = next(iter(where_dict.items()))
+            return {k: {"$eq": v}}
         
-        if len(conditions) == 1:
-            return conditions[0]
-        
-        return {"$and": conditions}
+        # Multiple conditions need $and with $eq operators
+        return {"$and": [{k: {"$eq": v}} for k, v in where_dict.items()]}
     
     def search_by_category(
         self,
@@ -241,12 +233,26 @@ class VectorStoreRetriever(BaseRetriever):
         vector = get_embedding(query)
         allowed_types = list(set(get_active_doc_types()) | {"report"})
 
-        if doc_type and doc_type in get_active_doc_types():
-            where = {"docType": {"$in": [doc_type, "report"]}}
-        else:
-            where = {"docType": {"$in": allowed_types}}
+        top_k = k or self.k
+        threshold = self.min_score if min_score is None else min_score
 
-        items = store.vector_search(vector, self.k, where=where)
+        items = []
+        if doc_type and doc_type in get_active_doc_types():
+            items = store.vector_search(vector, top_k, where={"docType": doc_type}) or []
+            report_items = store.vector_search(vector, max(2, top_k // 2), where={"docType": "report"}) or []
+            seen_ids = {it.get("id") for it in items if it.get("id")}
+            for rit in report_items:
+                if rit.get("id") not in seen_ids:
+                    items.append(rit)
+        else:
+            raw_items = store.vector_search(vector, top_k * 2, where=None) or []
+            items = [
+                it for it in raw_items
+                if not allowed_types or (it.get("metadata") or {}).get("docType") in allowed_types
+            ][:top_k]
+
+        if not items:
+            items = store.vector_search(vector, top_k, where=None) or []
         return [
             to_document(item, source="semantic", score=item["score"])
             for item in items
