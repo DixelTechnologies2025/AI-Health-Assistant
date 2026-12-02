@@ -351,19 +351,30 @@
                 </label>
               </div>
 
-              <div class="condition-cloud anim-fade-up delay-4">
-                <div class="cloud-label">QUICK START BY CONDITION</div>
-                <div class="cloud-items">
-                  @for (cat of activeCategories(); track cat.key) {
-                    <button
-                      type="button"
-                      class="cond-pill"
-                      (click)="useSuggestion(cat.samplePrompt)"
-                      [disabled]="busy() || !connected()"
-                    >
-                      {{ cat.label }}
-                    </button>
-                  }
+              <div class="wellness-pulse-card anim-fade-up delay-4" data-glasses="2">
+                <div class="wp-header">
+                  <div>
+                    <span class="wp-eyebrow">DAILY WELLNESS PULSE</span>
+                    <h4 class="wp-title">Hydration &amp; Recovery Check</h4>
+                  </div>
+                  <span class="wp-counter" #waterBadge>2 / 8 glasses</span>
+                </div>
+                <div class="wp-actions">
+                  <button
+                    type="button"
+                    class="wp-btn wp-btn-primary"
+                    (click)="waterBadge.textContent = ((+(waterBadge.textContent?.split('/')[0] || 2) % 8) + 1) + ' / 8 glasses'"
+                  >
+                    + Log 1 Glass Water
+                  </button>
+                  <button
+                    type="button"
+                    class="wp-btn"
+                    (click)="useSuggestion('Give me a quick 2-minute daily wellness and immunity check-in for my profile.')"
+                    [disabled]="busy() || !connected()"
+                  >
+                    Daily Check-In ?
+                  </button>
                 </div>
               </div>
             </div>
