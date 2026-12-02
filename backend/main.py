@@ -850,3 +850,13 @@ if _SPA_DIST.exists():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("backend.main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), reload=False)
+
+@app.on_event("startup")
+async def _prewarm_rag():
+    try:
+        from backend.store.chroma_store import get_store
+        store = get_store()
+        store.query("fever hydration", top_k=1)
+        print("[OK] Pre-warmed ChromaStore and FastEmbed on startup")
+    except Exception as exc:
+        print(f"[WARN] Startup pre-warm skipped: {exc}")

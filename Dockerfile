@@ -18,6 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+RUN python -c "from fastembed import TextEmbedding; list(TextEmbedding('BAAI/bge-small-en-v1.5').embed(['warmup']))"
 COPY backend/ ./backend/
 COPY data/ ./data/
 COPY --from=web-build /app/web/dist ./web/dist
