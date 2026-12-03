@@ -161,6 +161,7 @@ html, body {
     overflow-x: auto;
     scrollbar-width: none;
     flex-wrap: nowrap !important;
+    gap: 0.4rem !important;
   }
   header.portal-nav::-webkit-scrollbar {
     display: none;
@@ -168,24 +169,20 @@ html, body {
   header.portal-nav .nav-left,
   header.portal-nav .nav-right {
     flex-shrink: 0;
+    gap: 0.35rem;
   }
   header.portal-nav nav.nav-tabs {
     display: flex !important;
     flex-wrap: nowrap;
     flex-shrink: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 4px;
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    gap: 0.35rem;
   }
-  header.portal-nav nav.nav-tabs::-webkit-scrollbar {
-    display: none;
-  }
-  header.portal-nav .tab-btn {
-    white-space: nowrap;
-    flex-shrink: 0;
-    height: 30px;
-    padding: 0 10px;
-    font-size: 12px;
+  /* Mobile bottom nav already provides Consult/History/Records/Profile */
+  header.portal-nav nav.nav-tabs .tab-btn {
+    display: none !important;
   }
 }
 
@@ -195,41 +192,78 @@ html, body {
     box-sizing: border-box;
   }
 
-  header {
-    padding: 0.5rem 0.65rem !important;
-    gap: 0.4rem !important;
-    flex-wrap: nowrap !important;
-    overflow-x: auto;
-    scrollbar-width: none;
+  header.portal-nav {
+    padding: 0.45rem 0.65rem !important;
   }
 
-  header::-webkit-scrollbar {
-    display: none;
-  }
-
-  header nav {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  header select {
-    max-width: 112px !important;
-    padding: 0.3rem 0.4rem !important;
-    font-size: 0.78rem !important;
+  header select.lang-pill {
+    max-width: 104px !important;
+    padding: 0 0.45rem !important;
+    font-size: 0.75rem !important;
   }
 
   .top-nav-pill {
     height: 30px;
     padding: 0 0.65rem;
-    font-size: 0.75rem;
+    font-size: 0.74rem;
   }
 
-  main {
-    padding: 0.65rem 0.8rem 9.25rem !important;
+  main.stage-scroll,
+  main.subpage-scroll {
+    padding: 0.75rem 0.75rem 8.5rem !important;
+  }
+
+  .hero-grid {
+    gap: 0.85rem !important;
+  }
+
+  .hero-title {
+    font-size: 1.45rem !important;
+    line-height: 1.2 !important;
+    margin-bottom: 0.5rem !important;
+  }
+
+  .patient-snapshot {
+    padding: 0.65rem 0.8rem !important;
+    margin-bottom: 0.65rem !important;
   }
 
   .hero-subtitle, [class*="hero"] > p, [class*="welcome"] > p {
     display: none !important;
+  }
+
+  .dock-bar {
+    padding: 5px 7px !important;
+    gap: 5px !important;
+  }
+
+  .dock-bar .dock-tool {
+    width: 34px;
+    height: 36px;
+    padding: 0 !important;
+    justify-content: center;
+  }
+
+  .dock-bar .icon-circle {
+    width: 36px !important;
+    height: 36px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .brand-text strong {
+    font-size: 13.5px !important;
+  }
+  .status-chip {
+    font-size: 10.5px !important;
+    padding: 3px 7px !important;
+  }
+  header select.lang-pill {
+    max-width: 88px !important;
+  }
+  .top-nav-pill {
+    padding: 0 0.52rem;
+    font-size: 0.71rem;
   }
 }
 
