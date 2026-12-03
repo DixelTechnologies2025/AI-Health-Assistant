@@ -163,12 +163,13 @@
           type="button"
           class="top-nav-pill"
           [class.active]="mealPickerOpen()"
+          [attr.aria-expanded]="mealPickerOpen()"
           (click)="mealPickerOpen.set(!mealPickerOpen())"
           [disabled]="busy()"
         >
           Meal Plan
         </button>
-        <label class="top-nav-pill" [class.is-disabled]="busy()" role="button" tabindex="0">
+        <label class="top-nav-pill" [class.is-disabled]="busy()" role="button" tabindex="0" (keydown.enter)="$any($event.currentTarget).querySelector('input')?.click()" (keydown.space)="$event.preventDefault(); $any($event.currentTarget).querySelector('input')?.click()">
           Skin &amp; Lab
           <input type="file" accept="image/*,.pdf,.docx,.txt" (change)="onSkinPhotoSelected($event)" [disabled]="busy()" hidden />
         </label>
@@ -223,16 +224,36 @@
             <!-- Left Column: Welcome & Patient Context -->
             <div class="hero-left anim-fade-up">
               <div class="greeting-badge">
-                <span class="live-dot"></span>
-                Personalized for {{ language() }}
+                <span class="live-dot" aria-hidden="true"></span>
+                <span>CarePulse AI &bull; {{ language() }}</span>
               </div>
 
               <h1 class="hero-title">
-                Hello, <span class="cap-name">{{ userName() }}</span>
+                Calm, caring health guidance for <span class="cap-name">{{ userName() }}</span> &amp; family
               </h1>
               <p class="hero-copy">
-                Start a calm, step-by-step symptom check-in, ask for condition-safe Indian meals, or upload a report or skin photo for clear explanations.
+                Ask about symptoms for yourself or a loved one, get condition-safe Indian meal ideas, or upload a skin photo or lab report for clear, everyday explanations.
               </p>
+
+              <div class="hero-cta-row">
+                <button
+                  type="button"
+                  class="btn-accent hero-primary-cta"
+                  (click)="useSuggestion('I need help with a health question.')"
+                  [disabled]="busy() || !connected()"
+                >
+                  <span>Start Consultation</span>
+                  <span aria-hidden="true">&rarr;</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn-outline-teal"
+                  (click)="mealPickerOpen.set(!mealPickerOpen())"
+                  [disabled]="busy()"
+                >
+                  Food Suggestions
+                </button>
+              </div>
 
               <div class="patient-snapshot anim-fade-up delay-1">
                 <div class="snapshot-chips">
@@ -243,9 +264,19 @@
                   }
                 </div>
               </div>
+
+              <!-- Simple Health Assistant Chat Preview -->
+              <div class="chat-preview-card anim-fade-up delay-2" aria-label="Example CarePulse conversation">
+                <div class="preview-head">
+                  <span class="preview-dot" aria-hidden="true"></span>
+                  <span>How CarePulse helps</span>
+                </div>
+                <div class="preview-bubble user">My mother has a fever. What should I give her for breakfast?</div>
+                <div class="preview-bubble ai">Soft idli with light sambar or warm moong dal khichdi is gentle on her stomach and easy to digest.</div>
+              </div>
             </div>
 
-            <!-- Right Column: Meal Drawer & Quick Consultation Topics -->
+            <!-- Right Column: Meal Drawer, Health Categories & Quick Consultation -->
             <div class="hero-right">
               @if (mealPickerOpen()) {
                 <div class="meal-picker-drawer anim-drawer-in" role="region" aria-label="Select condition for meal plan">
@@ -274,9 +305,30 @@
                 </div>
               }
 
-              <div class="quick-topics-panel anim-fade-up delay-1">
+              <!-- Quick Access Health Categories -->
+              <div class="categories-card anim-fade-up delay-1">
                 <div class="qt-header">
-                  <span class="qt-label">QUICK CONSULTATION TOPICS</span>
+                  <span class="qt-label">HEALTH CATEGORIES</span>
+                  <span class="qt-hint">Tap to consult</span>
+                </div>
+                <div class="category-pills-grid">
+                  @for (cat of activeCategories(); track cat.key) {
+                    <button
+                      type="button"
+                      class="cat-pill-btn"
+                      (click)="useSuggestion(cat.samplePrompt)"
+                      [disabled]="busy() || !connected()"
+                    >
+                      <span class="cat-dot" aria-hidden="true"></span>
+                      <span>{{ cat.label }}</span>
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <div class="quick-topics-panel anim-fade-up delay-2">
+                <div class="qt-header">
+                  <span class="qt-label">QUICK GUIDANCE &amp; FOOD IDEAS</span>
                   <span class="qt-hint">Tap to start</span>
                 </div>
                 <div class="qt-grid">
@@ -286,7 +338,7 @@
                     (click)="useSuggestion('What Indian food, fluids, and safe home care should I follow right now for Fever?')"
                     [disabled]="busy() || !connected()"
                   >
-                    <span class="qt-dot emerald"></span>
+                    <span class="qt-dot emerald" aria-hidden="true"></span>
                     <span class="qt-text">
                       <strong>Fever &amp; Viral Care</strong>
                       <small>Indian meals, fluids &amp; recovery</small>
@@ -300,7 +352,7 @@
                     (click)="useSuggestion('Create a balanced Indian daily meal plan for managing Diabetes and blood sugar safely.')"
                     [disabled]="busy() || !connected()"
                   >
-                    <span class="qt-dot teal"></span>
+                    <span class="qt-dot teal" aria-hidden="true"></span>
                     <span class="qt-text">
                       <strong>Diabetes Diet Plan</strong>
                       <small>Low-GI Indian meals &amp; portions</small>
@@ -314,7 +366,7 @@
                     (click)="useSuggestion('What Indian foods soothe acidity, bloating, and gastric discomfort, and what should I avoid?')"
                     [disabled]="busy() || !connected()"
                   >
-                    <span class="qt-dot indigo"></span>
+                    <span class="qt-dot indigo" aria-hidden="true"></span>
                     <span class="qt-text">
                       <strong>Gastric &amp; Acidity Relief</strong>
                       <small>Soothing foods &amp; trigger list</small>
@@ -328,7 +380,7 @@
                     (click)="useSuggestion('What are the urgent warning signs and red flags when I should see a doctor immediately?')"
                     [disabled]="busy() || !connected()"
                   >
-                    <span class="qt-dot amber"></span>
+                    <span class="qt-dot amber" aria-hidden="true"></span>
                     <span class="qt-text">
                       <strong>Urgent Warning Signs</strong>
                       <small>Red flags &amp; when to seek care</small>
