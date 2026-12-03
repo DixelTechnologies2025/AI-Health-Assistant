@@ -566,10 +566,24 @@ export class App {
             body: formData,
           });
           const data = await res.json();
-          if (res.ok && data.text) {
+          const spoken = String(data?.text || '').trim();
+          if (res.ok && spoken) {
             this.lastInputWasVoice = true;
-            this.question.set(data.text);
+            this.question.set(spoken);
             this.send();
+          } else {
+            this.messages.update((list) => [
+              ...list,
+              {
+                role: 'assistant',
+                text: "I couldn't catch that clearly. Could you please repeat?",
+                sources: [],
+                steps: [],
+                blocked: false,
+                suggestions: [],
+              },
+            ]);
+            this.scrollToBottom();
           }
         } catch {
           // Ignore network errors silently

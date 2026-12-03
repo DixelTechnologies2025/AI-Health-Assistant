@@ -31,7 +31,7 @@ def _prepare_speech_text(text: str) -> str:
     return " ".join(clean.split()).strip()
 
 
-def transcribe_audio_bytes(audio_bytes: bytes, filename: str = "speech.webm") -> str:
+def transcribe_audio_bytes(audio_bytes: bytes, filename: str = "speech.webm", language: str = "Simple English") -> str:
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is not configured.")
@@ -40,11 +40,21 @@ def transcribe_audio_bytes(audio_bytes: bytes, filename: str = "speech.webm") ->
     audio_file = io.BytesIO(audio_bytes)
     audio_file.name = filename or "speech.webm"
 
-    result = client.audio.transcriptions.create(
-        file=audio_file,
-        model="whisper-large-v3",
-        response_format="text",
-    )
+    kwargs: dict = {
+        "file": audio_file,
+        "model": "whisper-large-v3",
+        "response_format": "text",
+        "temperature": 0.0,
+        "prompt": (
+            "CarePulse health consultation in Indian English. "
+            "Common phrases: Hi, Hello, See you later, I am not feeling well, "
+            "fever, headache, cough, cold, diabetes, gastric, acidity, stomach pain, body pain, yesterday, mild, moderate, severe."
+        ),
+    }
+    if language == "Simple English":
+        kwargs["language"] = "en"
+
+    result = client.audio.transcriptions.create(**kwargs)
     return str(result).strip()
 
 
