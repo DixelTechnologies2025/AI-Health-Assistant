@@ -396,27 +396,12 @@ def get_ist_meal_context(question: str = "") -> str:
 
     if wants_full_day_meal_plan(question):
         return (
-            f"Current IST Time: {time_str}. MODE: FULL-DAY MEAL PLAN. "
-            "Provide a practical, everyday Indian full-day plan clearly organized into: "
-            "Morning, Breakfast, Mid-morning, Lunch, Evening snack, and Dinner, "
-            "plus 1-2 foods to avoid, tailored strictly to the condition and REFERENCE MEDICAL NOTES."
+            f"Current IST Time: {time_str}. MODE: EXPLICIT FULL-DAY PLAN. "
+            "Keep it brief and practical across Morning, Lunch, Evening snack, and Dinner using familiar Indian foods, plus 1-2 items to avoid."
         )
-    if wants_full_or_specific_meals(question):
-        return (
-            f"Current IST Time: {time_str}. MODE: SPECIFIC FOOD OR MEAL REQUEST. "
-            "Answer the exact meal, cooking, or fruit question directly using familiar Indian foods "
-            "grounded in the REFERENCE MEDICAL NOTES, briefly explain why they help, and mention 1-2 items to limit or avoid."
-        )
-    if is_fasting_query(question):
-        return (
-            f"Current IST Time: {time_str} -> Active Meal Window: {current_slot}. "
-            "MODE: FASTING QUERY. Provide fasting-appropriate guidance based on REFERENCE MEDICAL NOTES only."
-        )
-    
     return (
-        f"Current IST Time: {time_str} -> Active Meal Window: {current_slot}. "
-        "MODE: CURRENT TIME ONLY. Give practical, gentle food and drink suggestions for right now "
-        "using familiar Indian foods grounded in the REFERENCE MEDICAL NOTES, briefly why they help, and what to avoid."
+        f"Current IST Time: {time_str} ({current_slot}). MODE: SHORT & SWEET (1-3 SENTENCES). "
+        "Answer directly in 2-3 short, plain sentences naming 3-4 familiar Indian foods/drinks suited to the condition and 1 brief precaution. No bullet lists or tables."
     )
 
 

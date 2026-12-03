@@ -237,8 +237,8 @@ _SMALL_TALK_RESPONSES = {
         ],
     },
     "positive": [
-        "That's lovely to hear! I'm glad you're feeling good. Let me know if you ever need health or diet tips for you or your family.",
-        "Wonderful! Glad you're feeling happy today. I'm right here whenever you want to chat or ask a health question.",
+        "That's wonderful! I'm glad to hear that.",
+        "That's lovely! Glad you're feeling happy today.",
     ],
     "small_talk": {
         "busy": [
@@ -463,6 +463,10 @@ def is_allowed_request(question: str, history: list[dict], active_state_topic: s
         return True
 
     if active_state_topic or get_active_topic(q, history) or get_uploaded_skin_photo(history):
+        return True
+
+    general_wellness_terms = ("sleep", "insomnia", "tired", "water", "hydration", "stress", "exercise", "walk", "health tip", "healthy")
+    if any(w in q for w in general_wellness_terms):
         return True
 
     return False
@@ -935,12 +939,15 @@ def run_pipeline(
             )
 
     if not is_intake_turn and not documents:
-        yield step("Answer generation", "done", "No matching document section found.")
-        yield {"type": "token", "text": _get_no_documents_response(question)}
-        yield {"type": "sources", "sources": []}
-        yield {"type": "suggestions", "suggestions": []}
-        yield {"type": "done"}
-        return
+        documents = [
+            Document(
+                page_content=(
+                    "General Wellness & Safe Care Note: Give simple, safe, evidence-based everyday guidance in 2 short sentences. "
+                    "Do not diagnose or suggest medicines/dosages, and recommend seeing a doctor if symptoms persist or worsen."
+                ),
+                metadata={"fileName": "General_Care_Guidance.md", "page": 1, "docType": "general"},
+            )
+        ]
 
     yield step("Answer generation", "running", "Preparing consultation response.")
 
