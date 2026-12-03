@@ -514,6 +514,8 @@ class PatientConsultationState:
     conditions_checked: bool = False
     complaint_questions: int = 0
     guidance_given: bool = False
+    remedies_offered: bool = False
+    remedies_given: bool = False
     food_offered: bool = False
     food_given: bool = False
     renal_restrictions_status: str = 'not_asked'
@@ -1089,6 +1091,13 @@ def _question_for(state: PatientConsultationState, slot: str, target: str | None
 # DIRECTIVE, PROMPT STATE, FALLBACK WORDING
 # ==========================================================
 
+def is_accepting_remedies_offer(state: PatientConsultationState, question: str) -> bool:
+    norm = normalize_patient_text(question).strip("!.?, ")
+    accept = {"yes", "yeah", "yep", "ok", "okay", "sure", "please", "tell me", "yes please",
+              "give", "give me", "suggest", "show", "show me", "go ahead"}
+    return state.remedies_offered and not state.remedies_given and (norm in accept or norm.startswith(("yes ", "give ")))
+
+
 def is_accepting_food_offer(state: PatientConsultationState, question: str) -> bool:
     norm = normalize_patient_text(question).strip("!.?, ")
     accept = {"yes", "yeah", "yep", "ok", "okay", "sure", "please", "tell me", "yes please",
@@ -1158,15 +1167,13 @@ def determine_consultation_directive(
     state.pending_slot = state.pending_target = None
     if not state.guidance_given:
         state.guidance_given = True
-        offer = ("" if get_patient_restrictions(state)["fluid_restricted"]
-                 else f" End by gently offering light food and drink ideas for {subj_desc}.")
-        state.food_offered = not get_patient_restrictions(state)["fluid_restricted"]
+        state.remedies_offered = True
         names = " and ".join(c.label for c in state.complaints.values() if not c.resolved) or "their symptoms"
         return (
             "COMPLETE_GUIDANCE",
-            f"In a MAXIMUM of 2 short lines (no bullet lists), using ONLY the retrieved notes, give concise guidance for {subj_desc}'s {names}: "
-            "cautious everyday reason + 1-2 brief home-care steps, and when to seek medical care. "
-            "Do not repeat symptom history or add food suggestions unless asked. Do not name medicines or doses." + cue + " " + safety,
+            f"In a MAXIMUM of 2 short lines (no bullet lists), using ONLY the retrieved notes, explain the possible reason for {subj_desc}'s {names} in cautious simple words, "
+            "give 1 short solution/precaution, and end with: 'Would you like some home remedies?' "
+            "Do not repeat symptom history or add food suggestions. Do not name medicines or doses." + cue + " " + safety,
         )
     return (
         "FOLLOW_UP",

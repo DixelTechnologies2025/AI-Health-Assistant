@@ -14,6 +14,7 @@ from backend.chat.conversation_state import (
     get_or_create_state,
     has_generic_symptom,
     is_accepting_food_offer,
+    is_accepting_remedies_offer,
     is_general_unwell_message,
     normalize_patient_text,
     record_asked_question,
@@ -32,6 +33,7 @@ from backend.chat.generator import (
 )
 from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
 from backend.chat.intent_router import route_question
+from backend.chat.nutrition import get_patient_restrictions
 from backend.chat.llm import to_langchain_messages
 from backend.chat.metadata_search import metadata_search
 from backend.chat.nutrition import (
@@ -842,7 +844,18 @@ def run_pipeline(
 
     # 5. Determine consultation mode and directive
     nutrition_mode = is_nutrition_request(question) or is_accepting_food_offer(state, question)
-    if nutrition_mode:
+    remedies_mode = is_accepting_remedies_offer(state, question)
+    if remedies_mode:
+        state.remedies_given = True
+        state.food_offered = not get_patient_restrictions(state)["fluid_restricted"]
+        stage = "FOLLOW_UP"
+        subj_desc = state.subject_label or "the user"
+        offer_food = " End with: 'Would you like food suggestions?'" if state.food_offered else ""
+        next_action = (
+            f"Give 1-2 brief, safe home remedies for {subj_desc} grounded ONLY in the retrieved notes, in a MAXIMUM of 2 short lines."
+            + offer_food
+        )
+    elif nutrition_mode:
         detected_topic = get_active_topic(question, conversation)
         if detected_topic:
             state.active_topic = detected_topic
@@ -922,6 +935,14 @@ def run_pipeline(
         documents = limit_context(merge_documents(semantic_docs, metadata_docs))
         if not documents and (semantic_docs or metadata_docs):
             documents = (semantic_docs or metadata_docs)[:6]
+        if active_topic:
+            topic_docs = [
+                d for d in documents
+                if (d.metadata or {}).get("docType") in (active_topic, "report")
+                or (d.metadata or {}).get("doc_type") in (active_topic, "report")
+            ]
+            if topic_docs:
+                documents = topic_docs
         yield step("Combine results", "done", f"Using {len(documents)} document chunks.")
 
     if not is_intake_turn and not documents:

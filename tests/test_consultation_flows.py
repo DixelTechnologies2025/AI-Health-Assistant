@@ -65,7 +65,7 @@ def test_headache_caring_example_flow():
     update_state_from_turn(st, "No", [])
     stage, _ = determine_consultation_directive(st, is_nutrition=False)
     assert stage == "COMPLETE_GUIDANCE"
-    assert st.offered_food_followup is True
+    assert st.remedies_offered is True
 
 
 def test_emotional_cue_and_topic_lock_during_intake():
