@@ -935,11 +935,14 @@ def run_pipeline(
         documents = limit_context(merge_documents(semantic_docs, metadata_docs))
         if not documents and (semantic_docs or metadata_docs):
             documents = (semantic_docs or metadata_docs)[:6]
+        allowed_topics = {c.key for c in state.complaints.values() if c.kind == "topic" and not c.resolved}
         if active_topic:
+            allowed_topics.add(active_topic)
+        if allowed_topics:
             topic_docs = [
                 d for d in documents
-                if (d.metadata or {}).get("docType") in (active_topic, "report")
-                or (d.metadata or {}).get("doc_type") in (active_topic, "report")
+                if (d.metadata or {}).get("docType") in (allowed_topics | {"report"})
+                or (d.metadata or {}).get("doc_type") in (allowed_topics | {"report"})
             ]
             if topic_docs:
                 documents = topic_docs
