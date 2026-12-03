@@ -453,12 +453,9 @@ def detect_category(text: str) -> DiseaseCategory | None:
 
 
 def get_out_of_scope_message() -> str:
-    active_labels = [c.display_name for c in DISEASE_CATEGORIES.values() if c.active]
-    joined = ", ".join(active_labels)
     return (
-        f"I can currently help with {joined} based on my uploaded medical documents. "
-        "I don't have enough information about this in my medical documents. "
-        "Please consult a healthcare professional."
+        "I can only help with health, symptom, and nutrition questions. "
+        "What health concern can I help you with today?"
     )
 
 

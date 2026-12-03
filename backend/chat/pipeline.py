@@ -810,10 +810,20 @@ def run_pipeline(
         yield {"type": "done"}
         return
 
-    # General symptom check-in starter
+    # General symptom check-in / Start Consultation starter
     q_norm = question.strip().lower().rstrip("!.?")
-    if q_norm in {"i need a symptom check-in", "symptom check-in", "start symptom check-in", "check my symptoms"} and not state.active_topic:
-        reply_txt = "I'm ready to help with a symptom check-in. Which symptom or condition is bothering you or your family member right now (for example: fever, headache, cough & cold, stomach/gastric issue, skin rash, or eye discomfort)?"
+    start_phrases = {
+        "i need help with a health question",
+        "i need help with my health",
+        "i have a health question",
+        "start consultation",
+        "i need a symptom check-in",
+        "symptom check-in",
+        "start symptom check-in",
+        "check my symptoms",
+    }
+    if q_norm in start_phrases and not state.active_topic:
+        reply_txt = "Hello! I'm here to help. What health concern are you experiencing today?"
         yield {"type": "token", "text": reply_txt}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
