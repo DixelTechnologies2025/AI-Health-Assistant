@@ -463,6 +463,14 @@ async def analyze_medical_record_endpoint(
             state.medication_context = f"{result['title']}: {names}"
 
     reply_parts = [result["summary"]]
+    if result.get("items"):
+        item_lines = [
+            f"- **{i.get('name', 'Item')}**: {i.get('detail', '')} ({i.get('status', '')})"
+            for i in result["items"][:8]
+            if i.get("name")
+        ]
+        if item_lines:
+            reply_parts.append("\n".join(item_lines))
     if result.get("followup_question"):
         reply_parts.append(result["followup_question"])
 
@@ -475,6 +483,14 @@ async def analyze_medical_record_endpoint(
         "items": result["items"],
         "reply": "\n".join(p for p in reply_parts if p),
     }
+
+
+@app.get("/api/medicines/search")
+def search_medicines_endpoint(q: str = "", language: str = "Simple English") -> dict[str, Any]:
+    """Search medicine uses, precautions, and common side effects."""
+    from backend.chat.medical_records import search_medicine_info
+
+    return search_medicine_info(query=q, language=language)
 
 
 @app.get("/health")

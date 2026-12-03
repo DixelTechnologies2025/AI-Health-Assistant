@@ -226,3 +226,53 @@ def analyze_medical_upload(
         "items": parsed.get("items") if isinstance(parsed.get("items"), list) else [],
         "followup_question": str(parsed.get("followup_question") or "").strip(),
     }
+
+
+def search_medicine_info(query: str, language: str = "Simple English") -> dict[str, Any]:
+    """Look up general uses, precautions, and common side effects for a medicine name."""
+    q = (query or "").strip()
+    if len(q) < 2:
+        return {"found": False, "name": q, "message": "Please enter a medicine name to search."}
+
+    client = Groq(api_key=config.GROQ_API_KEY or os.getenv("GROQ_API_KEY"))
+    text_model, _ = _resolve_models(client)
+    system_prompt = (
+        f"You are a warm, caring healthcare assistant speaking in {language}. "
+        "Provide safe, accurate general information about the requested medicine. "
+        "NEVER recommend starting, stopping, or changing prescribed doses without a doctor's guidance. "
+        "Return strict JSON with keys: "
+        '\"found\" (boolean: false if the query is not a recognizable medicine/salt), '
+        '\"name\" (medicine/salt name), '
+        '\"uses\" (1-2 short sentences on common uses), '
+        '\"precautions\" (1-2 short sentences on key precautions), '
+        '\"side_effects\" (1-2 short sentences on common side effects), '
+        '\"safety_note\" (short reminder not to change or stop prescribed medication without medical guidance).'
+    )
+    try:
+        resp = client.chat.completions.create(
+            model=text_model,
+            temperature=0.1,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": f"Medicine query: {q}"},
+            ],
+        )
+        parsed = json.loads(resp.choices[0].message.content or "{}")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Medicine search failed: {exc}") from exc
+
+    if not parsed.get("found"):
+        return {
+            "found": False,
+            "name": q,
+            "message": f'No matching medicine information found for "{q}". Please check the spelling or ask a pharmacist.',
+        }
+    return {
+        "found": True,
+        "name": str(parsed.get("name") or q),
+        "uses": str(parsed.get("uses") or "").strip(),
+        "precautions": str(parsed.get("precautions") or "").strip(),
+        "side_effects": str(parsed.get("side_effects") or "").strip(),
+        "safety_note": str(parsed.get("safety_note") or "Do not change or stop prescribed medication without your doctor's guidance.").strip(),
+    }

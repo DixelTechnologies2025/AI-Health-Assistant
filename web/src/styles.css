@@ -866,6 +866,49 @@ summary:focus-visible {
   }
 }
 
+/* === Records: Medicine Search & Category Filters === */
+.record-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.record-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.med-search-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.med-search-bar .filter-input {
+  flex: 1 1 auto;
+}
+
+.med-result-card {
+  background: #f0fdfa;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.med-safety-note {
+  color: #b45309 !important;
+  font-weight: 600;
+}
+
+.record-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-fade-up,
   .anim-drawer-in,

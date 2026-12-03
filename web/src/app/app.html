@@ -648,24 +648,83 @@
         <div class="subpage-box anim-fade-up">
           <div class="subpage-head">
             <div>
-              <h2>Health Reports &amp; Prescriptions</h2>
-              <p>Upload lab reports or prescriptions to ask grounded questions.</p>
+              <h2>Health Reports, Prescriptions &amp; Medicines</h2>
+              <p>Upload reports, prescriptions (PDF/image), or medicine photos, and search medicine info.</p>
             </div>
-            <label class="btn-accent">
-              + Upload Report
-              <input type="file" accept=".pdf,.docx,.txt,.md" (change)="onReportSelected($event)" hidden />
-            </label>
+            <div class="record-upload-actions">
+              <label class="btn-accent">
+                + Report
+                <input type="file" accept=".pdf,.docx,.txt,.md" (change)="onReportSelected($event)" hidden />
+              </label>
+              <label class="btn-teal-soft record-upload-btn">
+                + Prescription
+                <input type="file" accept=".pdf,image/*" (change)="onMedicalRecordSelected($event, 'prescription')" [disabled]="busy()" hidden />
+              </label>
+              <label class="btn-teal-soft record-upload-btn">
+                + Medicine
+                <input type="file" accept="image/*" (change)="onMedicalRecordSelected($event, 'medicine')" [disabled]="busy()" hidden />
+              </label>
+            </div>
           </div>
+
+          <!-- Medicine Search -->
+          <form class="med-search-bar" (submit)="$event.preventDefault(); searchMedicine()">
+            <input
+              type="search"
+              class="filter-input"
+              placeholder="Search medicine name (e.g., Paracetamol, Metformin)..."
+              [value]="medicineQuery()"
+              (input)="medicineQuery.set($any($event.target).value)"
+              aria-label="Search medicine name"
+            />
+            <button type="submit" class="btn-accent" [disabled]="medicineSearching() || !medicineQuery().trim()">
+              {{ medicineSearching() ? 'Searching...' : 'Search' }}
+            </button>
+          </form>
+
+          @if (medicineError()) {
+            <div class="empty-state">{{ medicineError() }}</div>
+          }
+          @if (medicineResult(); as med) {
+            <div class="med-result-card">
+              @if (!med.found) {
+                <p class="item-desc">{{ med.message }}</p>
+              } @else {
+                <strong>{{ med.name }}</strong>
+                <p class="item-desc"><b>Uses:</b> {{ med.uses }}</p>
+                <p class="item-desc"><b>Precautions:</b> {{ med.precautions }}</p>
+                <p class="item-desc"><b>Common side effects:</b> {{ med.side_effects }}</p>
+                <p class="item-desc med-safety-note">{{ med.safety_note }}</p>
+              }
+            </div>
+          }
+
+          <!-- Category Filter & Record Search -->
+          <div class="record-filter-row">
+            <button type="button" class="top-nav-pill" [class.active]="recordFilter() === 'all'" (click)="recordFilter.set('all')">All</button>
+            <button type="button" class="top-nav-pill" [class.active]="recordFilter() === 'health_report'" (click)="recordFilter.set('health_report')">Health Reports</button>
+            <button type="button" class="top-nav-pill" [class.active]="recordFilter() === 'prescription'" (click)="recordFilter.set('prescription')">Prescriptions</button>
+            <button type="button" class="top-nav-pill" [class.active]="recordFilter() === 'medicine'" (click)="recordFilter.set('medicine')">Medicines</button>
+          </div>
+
+          <input
+            type="search"
+            class="filter-input"
+            placeholder="Filter uploaded reports, prescriptions, or medicines..."
+            [value]="recordSearch()"
+            (input)="recordSearch.set($any($event.target).value)"
+            aria-label="Filter uploaded records"
+          />
 
           @if (uploadMessage()) {
             <div class="toast-ok">{{ uploadMessage() }}</div>
           }
 
-          @if (reports().length === 0) {
-            <div class="empty-state">No health reports uploaded yet.</div>
+          @if (filteredReports().length === 0) {
+            <div class="empty-state">No matching records found.</div>
           } @else {
             <div class="item-list">
-              @for (rep of reports(); track rep.id) {
+              @for (rep of filteredReports(); track rep.id) {
                 <div class="item-row">
                   <div class="item-info">
                     <strong>{{ rep.name }}</strong>

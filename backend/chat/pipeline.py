@@ -461,7 +461,9 @@ def is_allowed_request(question: str, history: list[dict], active_state_topic: s
     if detect_allowed_topic(q) or is_nutrition_request(q):
         return True
 
-    if re.search(r"\b[\w\-. ]+\.(?:pdf|docx|txt|md)\b", question, re.IGNORECASE) or "report" in q:
+    if re.search(r"\b[\w\-. ]+\.(?:pdf|docx|txt|md)\b", question, re.IGNORECASE) or any(
+        w in q for w in ("report", "prescription", "medicine", "tablet", "dosage", "pill")
+    ):
         return True
 
     if active_state_topic or get_active_topic(q, history) or get_uploaded_skin_photo(history):

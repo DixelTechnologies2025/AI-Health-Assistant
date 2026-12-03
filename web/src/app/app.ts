@@ -125,7 +125,13 @@ export class App {
   protected readonly chatHistory = signal<ChatHistoryItem[]>([]);
   protected readonly historySearch = signal('');
   protected readonly reports = signal<UploadedReport[]>([]);
+  protected readonly recordFilter = signal<'all' | 'health_report' | 'prescription' | 'medicine'>('all');
+  protected readonly recordSearch = signal('');
   protected readonly uploadMessage = signal('');
+  protected readonly medicineQuery = signal('');
+  protected readonly medicineSearching = signal(false);
+  protected readonly medicineResult = signal<any>(null);
+  protected readonly medicineError = signal('');
   protected readonly activeCategories = signal<CategoryChip[]>([
     { key: 'fever', label: 'Fever', samplePrompt: 'I have a fever since yesterday' },
     { key: 'diabetes', label: 'Diabetes', samplePrompt: 'My fasting blood sugar is 160 mg/dL' },
@@ -918,6 +924,48 @@ export class App {
     const updated = this.reports().filter((r) => r.id !== id);
     this.reports.set(updated);
     this.persistReports(updated);
+  }
+
+  protected filteredReports(): UploadedReport[] {
+    const filter = this.recordFilter();
+    const query = this.recordSearch().toLowerCase().trim();
+    return this.reports().filter((r) => {
+      const rType = r.recordType || 'health_report';
+      if (filter !== 'all' && rType !== filter) {
+        return false;
+      }
+      if (!query) {
+        return true;
+      }
+      return (
+        r.name.toLowerCase().includes(query) ||
+        (r.summary || '').toLowerCase().includes(query) ||
+        (r.items || []).some((i) => i.name.toLowerCase().includes(query) || i.detail.toLowerCase().includes(query))
+      );
+    });
+  }
+
+  protected async searchMedicine(): Promise<void> {
+    const q = this.medicineQuery().trim();
+    if (!q || this.medicineSearching()) {
+      return;
+    }
+    this.medicineSearching.set(true);
+    this.medicineError.set('');
+    this.medicineResult.set(null);
+    try {
+      const url = `${API_BASE}/api/medicines/search?q=${encodeURIComponent(q)}&language=${encodeURIComponent(this.language())}`;
+      const res = await fetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Search failed (${res.status})`);
+      }
+      this.medicineResult.set(data);
+    } catch (err: any) {
+      this.medicineError.set(err?.message || 'Could not search medicine information.');
+    } finally {
+      this.medicineSearching.set(false);
+    }
   }
 
   // Handle backend WebSocket events
