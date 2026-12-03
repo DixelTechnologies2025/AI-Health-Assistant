@@ -109,6 +109,8 @@ export class App {
   protected readonly busy = signal(false);
   protected readonly mealPickerOpen = signal(false);
   protected readonly symptomPickerOpen = signal(false);
+  protected readonly mobileTopicsOpen = signal(false);
+  protected readonly mobileGuidanceOpen = signal(false);
   protected readonly recording = signal(false);
   protected readonly speakingIndex = signal<number | null>(null);
   private mediaRecorder?: MediaRecorder;

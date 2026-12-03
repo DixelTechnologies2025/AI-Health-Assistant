@@ -228,8 +228,11 @@
                 <span>CarePulse AI &bull; {{ language() }}</span>
               </div>
 
-              <h1 class="hero-title">
+              <h1 class="hero-title desktop-hero-title">
                 Calm, caring health guidance for <span class="cap-name">{{ userName() }}</span> &amp; family
+              </h1>
+              <h1 class="hero-title mobile-hero-title">
+                Health guidance for you
               </h1>
               <p class="hero-copy">
                 Ask about symptoms for yourself or a loved one, get condition-safe Indian meal ideas, or upload a skin photo or lab report for clear, everyday explanations.
@@ -305,8 +308,19 @@
                 </div>
               }
 
+              <!-- Mobile-only compact toggle for Health Topics -->
+              <button
+                type="button"
+                class="mobile-collapse-btn"
+                [attr.aria-expanded]="mobileTopicsOpen()"
+                (click)="mobileTopicsOpen.set(!mobileTopicsOpen())"
+              >
+                <span>Health topics</span>
+                <span aria-hidden="true">{{ mobileTopicsOpen() ? '−' : '+' }}</span>
+              </button>
+
               <!-- Quick Access Health Categories -->
-              <div class="categories-card anim-fade-up delay-1">
+              <div class="categories-card anim-fade-up delay-1" [class.mobile-hidden]="!mobileTopicsOpen()">
                 <div class="qt-header">
                   <span class="qt-label">HEALTH CATEGORIES</span>
                   <span class="qt-hint">Tap to consult</span>
@@ -326,7 +340,18 @@
                 </div>
               </div>
 
-              <div class="quick-topics-panel anim-fade-up delay-2">
+              <!-- Mobile-only compact toggle for Quick Guidance -->
+              <button
+                type="button"
+                class="mobile-collapse-btn"
+                [attr.aria-expanded]="mobileGuidanceOpen()"
+                (click)="mobileGuidanceOpen.set(!mobileGuidanceOpen())"
+              >
+                <span>Quick guidance &amp; food ideas</span>
+                <span aria-hidden="true">{{ mobileGuidanceOpen() ? '−' : '+' }}</span>
+              </button>
+
+              <div class="quick-topics-panel anim-fade-up delay-2" [class.mobile-hidden]="!mobileGuidanceOpen()">
                 <div class="qt-header">
                   <span class="qt-label">QUICK GUIDANCE &amp; FOOD IDEAS</span>
                   <span class="qt-hint">Tap to start</span>

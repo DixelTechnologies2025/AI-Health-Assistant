@@ -186,6 +186,11 @@ html, body {
   }
 }
 
+.mobile-hero-title,
+.mobile-collapse-btn {
+  display: none;
+}
+
 @media (max-width: 640px) {
   body * {
     max-width: 100%;
@@ -196,36 +201,96 @@ html, body {
     padding: 0.45rem 0.65rem !important;
   }
 
-  header select.lang-pill {
-    max-width: 104px !important;
-    padding: 0 0.45rem !important;
-    font-size: 0.75rem !important;
+  /* Simplify mobile top bar to logo/title, Live status, and compact right controls */
+  header.portal-nav nav.nav-tabs {
+    display: none !important;
   }
 
-  .top-nav-pill {
-    height: 30px;
-    padding: 0 0.65rem;
-    font-size: 0.74rem;
+  header select.lang-pill {
+    max-width: 96px !important;
+    padding: 0 0.4rem !important;
+    font-size: 0.72rem !important;
+  }
+
+  .greeting-badge,
+  .desktop-hero-title {
+    display: none !important;
+  }
+
+  .mobile-hero-title {
+    display: block !important;
+    font-size: 1.3rem !important;
+    line-height: 1.22 !important;
+    margin: 0 0 0.65rem !important;
+  }
+
+  .hero-cta-row {
+    gap: 0.5rem !important;
+    margin-bottom: 0.65rem !important;
+  }
+
+  .hero-primary-cta {
+    flex: 1 1 auto !important;
+    height: 42px !important;
+    font-size: 0.86rem !important;
+  }
+
+  .btn-outline-teal {
+    flex: 0 0 auto !important;
+    height: 42px !important;
+    padding: 0 0.8rem !important;
+    font-size: 0.78rem !important;
+  }
+
+  .patient-snapshot {
+    padding: 0.45rem 0.65rem !important;
+    margin-bottom: 0.55rem !important;
+  }
+
+  .snapshot-chips {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .snapshot-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .meta-chip {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 0.72rem !important;
+    padding: 3px 8px !important;
+  }
+
+  .mobile-collapse-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.62rem 0.85rem;
+    margin-bottom: 0.5rem;
+    border-radius: 12px;
+    border: 1px solid rgba(15, 118, 110, 0.2);
+    background: #ffffff;
+    color: #0f766e;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .mobile-hidden {
+    display: none !important;
   }
 
   main.stage-scroll,
   main.subpage-scroll {
-    padding: 0.75rem 0.75rem 8.5rem !important;
+    padding: 0.65rem 0.75rem 8.5rem !important;
   }
 
   .hero-grid {
-    gap: 0.85rem !important;
-  }
-
-  .hero-title {
-    font-size: 1.45rem !important;
-    line-height: 1.2 !important;
-    margin-bottom: 0.5rem !important;
-  }
-
-  .patient-snapshot {
-    padding: 0.65rem 0.8rem !important;
-    margin-bottom: 0.65rem !important;
+    gap: 0.5rem !important;
   }
 
   .hero-subtitle, [class*="hero"] > p, [class*="welcome"] > p {
