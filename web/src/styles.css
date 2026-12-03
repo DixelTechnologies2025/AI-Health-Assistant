@@ -767,9 +767,60 @@ summary:focus-visible {
   }
 }
 
+/* === Chat Screen Reference Style (Bubbles, Avatars & Pill Input) === */
+.stage-scroll {
+  scroll-behavior: smooth;
+}
+
+.msg-user-wrap {
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.user-emblem {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.22);
+}
+
+.ai-emblem {
+  border-radius: 50% !important;
+  width: 32px !important;
+  height: 32px !important;
+}
+
+.msg-user {
+  border-radius: 18px 18px 4px 18px !important;
+}
+
 .chat-stream .msg-ai {
-  border-color: rgba(15, 118, 110, 0.12);
+  border-radius: 18px 18px 18px 4px !important;
+  background: #f8fafc !important;
+  border-color: rgba(15, 118, 110, 0.14);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.dock-bar {
+  border-radius: 999px !important;
+  padding: 6px 8px 6px 12px !important;
+  border: 1.5px solid #cbd5e1 !important;
+}
+
+.dock-bar .icon-circle.send {
+  border-radius: 50% !important;
+}
+
+.dock-bar .icon-circle.mic {
+  border-radius: 50% !important;
 }
 
 .chat-stream .msg-ai:hover {

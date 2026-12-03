@@ -428,6 +428,9 @@
                     }
                     <div>{{ msg.text }}</div>
                   </div>
+                  <div class="user-emblem" aria-hidden="true">
+                    {{ userName().slice(0, 1).toUpperCase() || 'U' }}
+                  </div>
                 </div>
               } @else {
                 <div class="msg-ai-wrap anim-msg-in">
