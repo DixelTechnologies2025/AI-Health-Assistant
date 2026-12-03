@@ -909,6 +909,108 @@ summary:focus-visible {
   margin-bottom: 0.75rem;
 }
 
+/* === Dixel Technologies Brand Palette === */
+:root {
+  --dixel-primary: #0b4b9a;
+  --dixel-dark: #08366e;
+  --dixel-accent: #3b82f6;
+  --dixel-sky: #60a5fa;
+  --dixel-soft: #ebf3fc;
+  --dixel-border: #bfdbfe;
+  --dixel-bg: #f2f7fd;
+  --dixel-surface: #ffffff;
+  --dixel-ink: #0f172a;
+  --dixel-muted: #475569;
+}
+
+/* Brand overrides across CarePulse */
+body,
+.portal-shell,
+.onboard-shell {
+  background: var(--dixel-bg) !important;
+  color: var(--dixel-ink);
+}
+
+.logo-badge,
+.btn-accent,
+.user-emblem,
+.msg-user,
+.dock-bar .icon-circle.send {
+  background: linear-gradient(135deg, var(--dixel-primary), var(--dixel-dark)) !important;
+  color: #ffffff !important;
+}
+
+.cap-name {
+  background: linear-gradient(135deg, var(--dixel-primary), var(--dixel-accent)) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+.top-nav-pill,
+.btn-outline-teal,
+.cat-pill-btn,
+.mobile-collapse-btn,
+.tab-btn.active,
+.m-tab.active {
+  color: var(--dixel-primary) !important;
+  border-color: var(--dixel-border) !important;
+}
+
+.top-nav-pill {
+  background: var(--dixel-soft) !important;
+}
+
+.top-nav-pill:hover:not(:disabled):not(.is-disabled),
+.top-nav-pill.active,
+.meal-cond-btn:hover:not(:disabled) {
+  background: var(--dixel-primary) !important;
+  color: #ffffff !important;
+  border-color: var(--dixel-primary) !important;
+}
+
+.btn-outline-teal:hover:not(:disabled),
+.cat-pill-btn:hover:not(:disabled),
+.reply-chip:hover:not(:disabled) {
+  background: var(--dixel-soft) !important;
+  border-color: var(--dixel-primary) !important;
+  color: var(--dixel-dark) !important;
+}
+
+.qt-label,
+.meal-picker-title,
+.qt-arrow,
+.dock-tool svg,
+.preview-head {
+  color: var(--dixel-primary) !important;
+}
+
+.cat-dot,
+.qt-dot.teal {
+  background: var(--dixel-primary) !important;
+}
+
+.chat-stream .msg-ai,
+.med-result-card {
+  background: var(--dixel-soft) !important;
+  border-color: var(--dixel-border) !important;
+}
+
+.ai-emblem {
+  background: var(--dixel-soft) !important;
+  border-color: var(--dixel-border) !important;
+  color: var(--dixel-primary) !important;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible,
+summary:focus-visible {
+  outline: 2.5px solid var(--dixel-primary) !important;
+  outline-offset: 2px !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-fade-up,
   .anim-drawer-in,
