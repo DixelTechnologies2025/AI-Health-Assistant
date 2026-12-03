@@ -74,7 +74,7 @@ def _resolve_models(client: Groq) -> tuple[str, str | None]:
 
     vision_model = next(
         (m for m in chat_ids if any(k in m.lower() for k in ("scout", "maverick", "vision", "llava", "vl"))),
-        None,
+        getattr(config, "GROQ_VISION_MODEL", None) or os.getenv("GROQ_VISION_MODEL") or "meta-llama/llama-4-scout-17b-16e-instruct",
     )
 
     if configured and configured in chat_ids:
