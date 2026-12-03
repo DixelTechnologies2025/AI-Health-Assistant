@@ -814,8 +814,21 @@ def run_pipeline(
         yield {"type": "done"}
         return
 
-    # General symptom check-in / Start Consultation starter
     q_norm = question.strip().lower().rstrip("!.?")
+
+    # Direct response for Urgent Warning Signs guide
+    if any(p in q_norm for p in ("urgent warning signs", "red flags when i should see a doctor")):
+        reply_txt = (
+            "Seek emergency care (112 / 108) right away for chest pain, trouble breathing, confusion, stiff neck with fever, or severe bleeding. "
+            "If you or a family member has a specific symptom right now, tell me what it is so I can guide you."
+        )
+        yield {"type": "token", "text": reply_txt}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # General symptom check-in / Start Consultation starter
     start_phrases = {
         "i need help with a health question",
         "i need help with my health",

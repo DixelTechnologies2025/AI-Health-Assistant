@@ -258,38 +258,15 @@
                 </button>
               </div>
 
-              <div class="patient-snapshot anim-fade-up delay-1">
-                <div class="snapshot-chips">
-                  <span class="meta-chip primary">{{ age() }} yrs &bull; {{ gender() }}</span>
-                  <span class="meta-chip">Allergies: {{ allergies() || 'None reported' }}</span>
-                  @if (healthNotes()) {
-                    <span class="meta-chip highlight">Notes: {{ healthNotes() }}</span>
-                  }
-                </div>
-              </div>
-
-              <!-- Simple Health Assistant Chat Preview -->
-              <div class="chat-preview-card anim-fade-up delay-2" aria-label="Example CarePulse conversation">
-                <div class="preview-head">
-                  <span class="preview-dot" aria-hidden="true"></span>
-                  <span>How CarePulse helps</span>
-                </div>
-                <div class="preview-bubble user">My mother has a fever. What should I give her for breakfast?</div>
-                <div class="preview-bubble ai">Soft idli with light sambar or warm moong dal khichdi is gentle on her stomach and easy to digest.</div>
-              </div>
-            </div>
-
-            <!-- Right Column: Meal Drawer, Health Categories & Quick Consultation -->
-            <div class="hero-right">
               @if (mealPickerOpen()) {
-                <div class="meal-picker-drawer anim-drawer-in" role="region" aria-label="Select condition for meal plan">
+                <div class="meal-picker-drawer anim-drawer-in" role="region" aria-label="Select condition for food suggestions">
                   <div class="meal-picker-header">
-                    <span class="meal-picker-title">Select condition for Indian meal &amp; fluid plan:</span>
+                    <span class="meal-picker-title">Choose a condition for Indian food suggestions:</span>
                     <button
                       type="button"
                       class="drawer-close-btn"
                       (click)="mealPickerOpen.set(false)"
-                      aria-label="Close meal plan selector"
+                      aria-label="Close food suggestions selector"
                     >
                       &times;
                     </button>
@@ -308,6 +285,29 @@
                 </div>
               }
 
+              <div class="patient-snapshot anim-fade-up delay-1">
+                <div class="snapshot-chips">
+                  <span class="meta-chip primary">{{ age() }} yrs &bull; {{ gender() }}</span>
+                  <span class="meta-chip">Allergies: {{ allergies() || 'None reported' }}</span>
+                  @if (healthNotes()) {
+                    <span class="meta-chip highlight">Notes: {{ healthNotes() }}</span>
+                  }
+                </div>
+              </div>
+
+              <!-- Simple Health Assistant Chat Preview -->
+              <div class="chat-preview-card anim-fade-up delay-2" aria-label="Example CarePulse symptom consultation">
+                <div class="preview-head">
+                  <span class="preview-dot" aria-hidden="true"></span>
+                  <span>How CarePulse helps</span>
+                </div>
+                <div class="preview-bubble user">I have a headache since yesterday.</div>
+                <div class="preview-bubble ai">Sorry you're dealing with that. Is the pain mild, moderate, or severe?</div>
+              </div>
+            </div>
+
+            <!-- Right Column: Health Categories & Health Guides -->
+            <div class="hero-right">
               <!-- Mobile-only compact toggle for Health Topics -->
               <button
                 type="button"
@@ -340,33 +340,33 @@
                 </div>
               </div>
 
-              <!-- Mobile-only compact toggle for Quick Guidance -->
+              <!-- Mobile-only compact toggle for Health Guides -->
               <button
                 type="button"
                 class="mobile-collapse-btn"
                 [attr.aria-expanded]="mobileGuidanceOpen()"
                 (click)="mobileGuidanceOpen.set(!mobileGuidanceOpen())"
               >
-                <span>Quick guidance &amp; food ideas</span>
+                <span>Health guides</span>
                 <span aria-hidden="true">{{ mobileGuidanceOpen() ? '−' : '+' }}</span>
               </button>
 
               <div class="quick-topics-panel anim-fade-up delay-2" [class.mobile-hidden]="!mobileGuidanceOpen()">
                 <div class="qt-header">
-                  <span class="qt-label">QUICK GUIDANCE &amp; FOOD IDEAS</span>
+                  <span class="qt-label">HEALTH GUIDES</span>
                   <span class="qt-hint">Tap to start</span>
                 </div>
                 <div class="qt-grid">
                   <button
                     type="button"
                     class="qt-chip anim-fade-up delay-1"
-                    (click)="useSuggestion('What Indian food, fluids, and safe home care should I follow right now for Fever?')"
+                    (click)="useSuggestion('What safe home care and precautions should I follow for Fever?')"
                     [disabled]="busy() || !connected()"
                   >
                     <span class="qt-dot emerald" aria-hidden="true"></span>
                     <span class="qt-text">
                       <strong>Fever &amp; Viral Care</strong>
-                      <small>Indian meals, fluids &amp; recovery</small>
+                      <small>Temperature, home care &amp; recovery</small>
                     </span>
                     <span class="qt-arrow" aria-hidden="true">&rarr;</span>
                   </button>
@@ -374,13 +374,13 @@
                   <button
                     type="button"
                     class="qt-chip anim-fade-up delay-2"
-                    (click)="useSuggestion('Create a balanced Indian daily meal plan for managing Diabetes and blood sugar safely.')"
+                    (click)="useSuggestion('How should I manage Diabetes and blood sugar safely?')"
                     [disabled]="busy() || !connected()"
                   >
                     <span class="qt-dot teal" aria-hidden="true"></span>
                     <span class="qt-text">
-                      <strong>Diabetes Diet Plan</strong>
-                      <small>Low-GI Indian meals &amp; portions</small>
+                      <strong>Diabetes Care</strong>
+                      <small>Blood sugar tracking &amp; daily care</small>
                     </span>
                     <span class="qt-arrow" aria-hidden="true">&rarr;</span>
                   </button>
@@ -388,13 +388,13 @@
                   <button
                     type="button"
                     class="qt-chip anim-fade-up delay-3"
-                    (click)="useSuggestion('What Indian foods soothe acidity, bloating, and gastric discomfort, and what should I avoid?')"
+                    (click)="useSuggestion('What safe steps relieve gastric acidity and bloating?')"
                     [disabled]="busy() || !connected()"
                   >
                     <span class="qt-dot indigo" aria-hidden="true"></span>
                     <span class="qt-text">
                       <strong>Gastric &amp; Acidity Relief</strong>
-                      <small>Soothing foods &amp; trigger list</small>
+                      <small>Acidity, bloating &amp; soothing care</small>
                     </span>
                     <span class="qt-arrow" aria-hidden="true">&rarr;</span>
                   </button>
