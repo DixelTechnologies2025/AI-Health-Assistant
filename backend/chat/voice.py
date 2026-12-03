@@ -2,6 +2,7 @@
 
 import io
 import os
+import re
 import edge_tts
 from groq import Groq
 
@@ -11,6 +12,23 @@ VOICE_MAP = {
     "English + Telugu": "te-IN-ShrutiNeural",
     "English + Hindi": "hi-IN-SwaraNeural",
 }
+
+VOICE_RATE = "-6%"
+VOICE_PITCH = "+2Hz"
+
+
+def _prepare_speech_text(text: str) -> str:
+    """Clean markdown and expand clinical abbreviations for warm, clear pronunciation."""
+    clean = re.sub(r"[*_`#>]+", "", text)
+    clean = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", clean)
+    clean = clean.replace("°F", " degrees Fahrenheit").replace("°C", " degrees Celsius")
+    clean = re.sub(r"\bmg\s*/\s*dL\b", "milligrams per deciliter", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"\bORS\b", "O R S", clean)
+    clean = clean.replace("112 / 108", "1 1 2 or 1 0 8").replace("112/108", "1 1 2 or 1 0 8")
+    # Ensure natural pauses between sentences
+    clean = re.sub(r"\s*[\r\n]+\s*", ". ", clean)
+    clean = re.sub(r"\.\.+", ".", clean)
+    return " ".join(clean.split()).strip()
 
 
 def transcribe_audio_bytes(audio_bytes: bytes, filename: str = "speech.webm") -> str:
@@ -32,8 +50,15 @@ def transcribe_audio_bytes(audio_bytes: bytes, filename: str = "speech.webm") ->
 
 async def synthesize_speech_mp3(text: str, language: str = "Simple English") -> bytes:
     voice = VOICE_MAP.get(language, "en-IN-NeerjaNeural")
-    clean_text = " ".join(text.replace("*", "").replace("#", "").split())
-    communicate = edge_tts.Communicate(clean_text, voice)
+    clean_text = _prepare_speech_text(text)
+    if not clean_text:
+        return b""
+    communicate = edge_tts.Communicate(
+        clean_text,
+        voice,
+        rate=VOICE_RATE,
+        pitch=VOICE_PITCH,
+    )
     chunks: list[bytes] = []
     async for chunk in communicate.stream():
         if chunk["type"] == "audio":
