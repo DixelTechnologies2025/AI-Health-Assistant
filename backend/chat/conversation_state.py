@@ -1164,9 +1164,9 @@ def determine_consultation_directive(
         names = " and ".join(c.label for c in state.complaints.values() if not c.resolved) or "their symptoms"
         return (
             "COMPLETE_GUIDANCE",
-            f"In 2-3 short, caring sentences (no bullet lists), using ONLY the retrieved notes, help with {subj_desc}'s {names}: say what it may be in cautious "
-            "everyday words (never a confirmed diagnosis), one practical self-care step the notes support, and when to see a doctor. "
-            "If the notes do not cover something, say so and recommend a doctor. Do not name medicines or doses." + offer + cue + " " + safety,
+            f"In 2-3 short sentences (~30-50 words, no bullet lists), using ONLY the retrieved notes, give concise guidance for {subj_desc}'s {names}: "
+            "cautious everyday reason (never a confirmed diagnosis), 1-2 simple home-care steps, and when to seek medical care. "
+            "Do not repeat symptom history or add food suggestions unless asked. Do not name medicines or doses." + cue + " " + safety,
         )
     return (
         "FOLLOW_UP",
