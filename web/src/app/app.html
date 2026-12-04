@@ -200,197 +200,57 @@
     @if (activeSection() === 'Chat') {
       <main class="stage-scroll" #messagesContainer>
         @if (messages().length === 0) {
-          <div class="hero-grid">
-            <!-- Left Column: Welcome & Patient Context -->
-            <div class="hero-left anim-fade-up">
-              <div class="greeting-badge">
-                <span class="live-dot" aria-hidden="true"></span>
-                <span>CarePulse AI &bull; {{ language() }}</span>
-              </div>
+          <div class="hero-chat-focus anim-fade-up">
+            <h1 class="hero-title">
+              Calm, caring health guidance for <span class="cap-name">{{ userName() }}</span> &amp; family
+            </h1>
 
-              <h1 class="hero-title desktop-hero-title">
-                Calm, caring health guidance for <span class="cap-name">{{ userName() }}</span> &amp; family
-              </h1>
-              <h1 class="hero-title mobile-hero-title">
-                Health guidance for you
-              </h1>
-              <p class="hero-copy">
-                Ask about symptoms for yourself or a loved one, get condition-safe Indian meal ideas, or upload a skin photo or lab report for clear, everyday explanations.
-              </p>
-
-              <div class="hero-cta-row">
-                <button
-                  type="button"
-                  class="btn-accent hero-primary-cta"
-                  (click)="useSuggestion('I need help with a health question.')"
-                  [disabled]="busy() || !connected()"
-                >
-                  <span>Start Consultation</span>
-                  <span aria-hidden="true">&rarr;</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn-outline-teal"
-                  (click)="mealPickerOpen.set(!mealPickerOpen())"
-                  [disabled]="busy()"
-                >
-                  Food Suggestions
-                </button>
-              </div>
-
-              @if (mealPickerOpen()) {
-                <div class="meal-picker-drawer anim-drawer-in" role="region" aria-label="Select condition for food suggestions">
-                  <div class="meal-picker-header">
-                    <span class="meal-picker-title">Choose a condition for Indian food suggestions:</span>
-                    <button
-                      type="button"
-                      class="drawer-close-btn"
-                      (click)="mealPickerOpen.set(false)"
-                      aria-label="Close food suggestions selector"
-                    >
-                      &times;
-                    </button>
-                  </div>
-                  <div class="meal-picker-chips">
-                    @for (cat of activeCategories(); track cat.key) {
-                      <button
-                        type="button"
-                        class="meal-cond-btn"
-                        (click)="startMealPlanForCondition(cat.label)"
-                      >
-                        {{ cat.label }}
-                      </button>
-                    }
-                  </div>
-                </div>
-              }
-
-              <div class="patient-snapshot anim-fade-up delay-1">
-                <div class="snapshot-chips">
-                  <span class="meta-chip primary">{{ age() }} yrs &bull; {{ gender() }}</span>
-                </div>
-              </div>
-
-              <!-- Simple Health Assistant Chat Preview -->
-              <div class="chat-preview-card anim-fade-up delay-2" aria-label="Example CarePulse symptom consultation">
-                <div class="preview-head">
-                  <span class="preview-dot" aria-hidden="true"></span>
-                  <span>How CarePulse helps</span>
-                </div>
-                <div class="preview-bubble user">I have a headache since yesterday.</div>
-                <div class="preview-bubble ai">Sorry you're dealing with that. Is the pain mild, moderate, or severe?</div>
-              </div>
-            </div>
-
-            <!-- Right Column: Health Categories & Health Guides -->
-            <div class="hero-right">
-              <!-- Mobile-only compact toggle for Health Topics -->
+            <div class="hero-cta-row">
               <button
                 type="button"
-                class="mobile-collapse-btn"
-                [attr.aria-expanded]="mobileTopicsOpen()"
-                (click)="mobileTopicsOpen.set(!mobileTopicsOpen())"
+                class="btn-accent hero-primary-cta"
+                (click)="useSuggestion('I need help with a health question.')"
+                [disabled]="busy() || !connected()"
               >
-                <span>Health topics</span>
-                <span aria-hidden="true">{{ mobileTopicsOpen() ? '−' : '+' }}</span>
+                <span>Start Consultation</span>
+                <span aria-hidden="true">&rarr;</span>
               </button>
+              <button
+                type="button"
+                class="btn-outline-teal"
+                (click)="mealPickerOpen.set(!mealPickerOpen())"
+                [disabled]="busy()"
+              >
+                Food Suggestions
+              </button>
+            </div>
 
-              <!-- Quick Access Health Categories -->
-              <div class="categories-card anim-fade-up delay-1" [class.mobile-hidden]="!mobileTopicsOpen()">
-                <div class="qt-header">
-                  <span class="qt-label">HEALTH CATEGORIES</span>
-                  <span class="qt-hint">Tap to consult</span>
+            @if (mealPickerOpen()) {
+              <div class="meal-picker-drawer anim-drawer-in" role="region" aria-label="Select condition for food suggestions">
+                <div class="meal-picker-header">
+                  <span class="meal-picker-title">Choose a condition for Indian food suggestions:</span>
+                  <button
+                    type="button"
+                    class="drawer-close-btn"
+                    (click)="mealPickerOpen.set(false)"
+                    aria-label="Close food suggestions selector"
+                  >
+                    &times;
+                  </button>
                 </div>
-                <div class="category-pills-grid">
+                <div class="meal-picker-chips">
                   @for (cat of activeCategories(); track cat.key) {
                     <button
                       type="button"
-                      class="cat-pill-btn"
-                      (click)="useSuggestion(cat.samplePrompt)"
-                      [disabled]="busy() || !connected()"
+                      class="meal-cond-btn"
+                      (click)="startMealPlanForCondition(cat.label)"
                     >
-                      <span class="cat-dot" aria-hidden="true"></span>
-                      <span>{{ cat.label }}</span>
+                      {{ cat.label }}
                     </button>
                   }
                 </div>
               </div>
-
-              <!-- Mobile-only compact toggle for Health Guides -->
-              <button
-                type="button"
-                class="mobile-collapse-btn"
-                [attr.aria-expanded]="mobileGuidanceOpen()"
-                (click)="mobileGuidanceOpen.set(!mobileGuidanceOpen())"
-              >
-                <span>Health guides</span>
-                <span aria-hidden="true">{{ mobileGuidanceOpen() ? '−' : '+' }}</span>
-              </button>
-
-              <div class="quick-topics-panel anim-fade-up delay-2" [class.mobile-hidden]="!mobileGuidanceOpen()">
-                <div class="qt-header">
-                  <span class="qt-label">HEALTH GUIDES</span>
-                  <span class="qt-hint">Tap to start</span>
-                </div>
-                <div class="qt-grid">
-                  <button
-                    type="button"
-                    class="qt-chip anim-fade-up delay-1"
-                    (click)="useSuggestion('What safe home care and precautions should I follow for Fever?')"
-                    [disabled]="busy() || !connected()"
-                  >
-                    <span class="qt-dot emerald" aria-hidden="true"></span>
-                    <span class="qt-text">
-                      <strong>Fever &amp; Viral Care</strong>
-                      <small>Temperature, home care &amp; recovery</small>
-                    </span>
-                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    class="qt-chip anim-fade-up delay-2"
-                    (click)="useSuggestion('How should I manage Diabetes and blood sugar safely?')"
-                    [disabled]="busy() || !connected()"
-                  >
-                    <span class="qt-dot teal" aria-hidden="true"></span>
-                    <span class="qt-text">
-                      <strong>Diabetes Care</strong>
-                      <small>Blood sugar tracking &amp; daily care</small>
-                    </span>
-                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    class="qt-chip anim-fade-up delay-3"
-                    (click)="useSuggestion('What safe steps relieve gastric acidity and bloating?')"
-                    [disabled]="busy() || !connected()"
-                  >
-                    <span class="qt-dot indigo" aria-hidden="true"></span>
-                    <span class="qt-text">
-                      <strong>Gastric &amp; Acidity Relief</strong>
-                      <small>Acidity, bloating &amp; soothing care</small>
-                    </span>
-                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    class="qt-chip anim-fade-up delay-4"
-                    (click)="useSuggestion('What are the urgent warning signs and red flags when I should see a doctor immediately?')"
-                    [disabled]="busy() || !connected()"
-                  >
-                    <span class="qt-dot amber" aria-hidden="true"></span>
-                    <span class="qt-text">
-                      <strong>Urgent Warning Signs</strong>
-                      <small>Red flags &amp; when to seek care</small>
-                    </span>
-                    <span class="qt-arrow" aria-hidden="true">&rarr;</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+            }
           </div>
         } @else {
           <!-- Active Consultation Stream -->

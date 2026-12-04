@@ -1034,3 +1034,27 @@ summary:focus-visible {
     transition: none !important;
   }
 }
+
+.hero-chat-focus {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 2.5rem 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1.25rem;
+}
+
+.hero-chat-focus .hero-title {
+  margin: 0;
+}
+
+.hero-chat-focus .hero-cta-row {
+  justify-content: center;
+}
+
+.hero-chat-focus .meal-picker-drawer {
+  width: 100%;
+  text-align: left;
+}
