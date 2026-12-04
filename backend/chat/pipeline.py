@@ -730,9 +730,9 @@ def run_pipeline(
                 f"Would you like simple Indian food and drink suggestions to help {svars['obj']} feel more comfortable?"
             )
         else:
-            reply = (
-                f"Okay, noted! Let me know if any new symptoms come up, or if you'd like food and drink ideas for {svars['obj']}."
-            )
+            state.remedies_offered = False
+            state.food_offered = False
+            reply = "Okay, take care and follow the guidance. I hope you feel better soon."
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
@@ -867,7 +867,8 @@ def run_pipeline(
         subj_desc = state.subject_label or "the user"
         offer_food = " End with: 'Would you like food suggestions?'" if state.food_offered else ""
         next_action = (
-            f"Give 1-2 brief, safe home remedies for {subj_desc} grounded ONLY in the retrieved notes, in a MAXIMUM of 2 short lines."
+            f"Give ONLY 2 practical, safe home remedies for {subj_desc} in ONE short sentence grounded ONLY in the retrieved notes. "
+            "Do NOT include any food, snack, or diet recommendations, never suggest hot steam inhalation over a bowl/towel (burn risk), and never suggest honey for infants under 1 year."
             + offer_food
         )
     elif nutrition_mode:
@@ -876,7 +877,10 @@ def run_pipeline(
             state.active_topic = detected_topic
         stage = "NUTRITION_PLAN"
         subj_desc = state.subject_label or "the user"
-        next_action = f"Give practical, everyday Indian food and fluid recommendations for {subj_desc}, grounded in the selected condition report and safety notes."
+        next_action = (
+            f"In ONE single line (no bullet points, no lengthy explanations, no extra questions), "
+            f"give 2-3 suitable Indian food or drink suggestions for {subj_desc}, grounded in the selected condition report and safety notes."
+        )
     else:
         stage, next_action = determine_consultation_directive(
             state,

@@ -64,6 +64,7 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
             ("temperature", "Have you been able to check {poss} temperature?"),
             ("duration", "When did the fever start?"),
             ("severity", "How high has the fever seemed?"),
+            ("warning", "Have you noticed any trouble breathing, confusion, or signs of dehydration?"),
         ),
         keywords=(
             "fever", "fevr", "fiver", "feverish", "temperature", "temprature", "tempature",
@@ -222,6 +223,7 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
             ("duration", "When did this stomach discomfort start?"),
             ("meal_relation", "Does it feel worse on an empty stomach, or after eating spicy or heavy meals?"),
             ("severity", "How uncomfortable is it?"),
+            ("warning", "Have you noticed any severe chest pain, trouble swallowing, vomiting blood, or black stools?"),
             ("detail", "{subj_is_cap} feeling burning, bloating, sour burps, or nausea?"),
         ),
         keywords=(
@@ -302,7 +304,9 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         question_overrides=(
             ("duration", "How long {subj_has} had this cough or cold?"),
             ("detail", "How has the cough been affecting you?"),
+            ("warning", "Have you noticed any trouble breathing, chest pain, or blood in the cough?"),
             ("severity", "How uncomfortable is it?"),
+            ("warning", "Have you noticed any severe chest pain, trouble swallowing, vomiting blood, or black stools?"),
         ),
         keywords=(
             "cough", "cold", "cough and cold", "runny nose", "blocked nose", "stuffy nose",
