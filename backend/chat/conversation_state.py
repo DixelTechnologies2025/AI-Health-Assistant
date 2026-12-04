@@ -960,6 +960,12 @@ def update_state_from_turn(
     if head and not head.data.get("location") and _STRONG_HEAD_LOCATION.search(norm):
         head.data["location"] = _STRONG_HEAD_LOCATION.search(norm).group(1)
 
+    loc = _parse_location(norm, pending=False)
+    if loc:
+        loc_targets = [c for c in (newly_added or list(state.complaints.values())) if not c.data.get("location") and not c.resolved]
+        if len(loc_targets) == 1:
+            loc_targets[0].data["location"] = loc
+
     # 5. Corrections to earlier values
     # (handled above through the `correction` flag on duration/temperature/glucose)
 
@@ -1006,14 +1012,14 @@ _DEFAULT_SLOTS = ("duration", "severity")
 
 _SLOT_QUESTIONS = {
     "duration": "When did {poss} {label} start?",
-    "severity": "How would you describe {poss} {label}, and is it affecting normal activities?",
+    "severity": "How would you describe {poss} {label}?",
     "location": "Can you tell me where {subj} {subj_is} feeling the {label}?",
     "temperature": "Have you been able to check {poss} temperature?",
     "glucose": "What was {poss} latest blood sugar reading?",
     "diagnosis": "Has a doctor confirmed diabetes for {obj}, and if so, which type?",
     "detail": "Could you share one more detail — {hint}?",
     "meal_relation": "Does it feel worse on an empty stomach or after eating?",
-    "warning": "Just to be safe — {subj_has} had any trouble breathing, confusion, severe vomiting, a stiff neck, or pain getting much worse?",
+    "warning": "Have you noticed any other unusual symptoms along with it?",
     "conditions": "Does {subj} have any other health conditions, regular medicines, or allergies I should keep in mind?",
     "symptoms": "What symptom is bothering {obj} the most right now?",
 }

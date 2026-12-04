@@ -63,7 +63,7 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         question_overrides=(
             ("temperature", "Have you been able to check {poss} temperature?"),
             ("duration", "When did the fever start?"),
-            ("severity", "How high has the fever seemed — mild, moderate, or high?"),
+            ("severity", "How high has the fever seemed?"),
         ),
         keywords=(
             "fever", "fevr", "fiver", "feverish", "temperature", "temprature", "tempature",
@@ -138,8 +138,8 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         detail_hint="is it throbbing, pressing, one-sided, or all over; any nausea, light/sound sensitivity",
         question_overrides=(
             ("duration", "When did the headache start?"),
-            ("location", "Where is the headache felt most — forehead, temples, back of the head, or one side?"),
-            ("severity", "How strong is the headache — mild, moderate, or severe?"),
+            ("location", "Can you tell me where {subj} {subj_is} feeling the headache?"),
+            ("severity", "How would you describe the pain?"),
             ("detail", "Is there any nausea, vomiting, or sensitivity to light or sound?"),
         ),
         keywords=(
@@ -221,7 +221,7 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         question_overrides=(
             ("duration", "When did this stomach discomfort start?"),
             ("meal_relation", "Does it feel worse on an empty stomach, or after eating spicy or heavy meals?"),
-            ("severity", "How uncomfortable is it — mild, moderate, or severe?"),
+            ("severity", "How uncomfortable is it?"),
             ("detail", "{subj_is_cap} feeling burning, bloating, sour burps, or nausea?"),
         ),
         keywords=(
@@ -301,8 +301,8 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         detail_hint="is it a dry cough or with phlegm, and do you have a sore throat, runny nose, or fever",
         question_overrides=(
             ("duration", "How long {subj_has} had this cough or cold?"),
-            ("detail", "Is it a dry cough or with phlegm, and is there any sore throat or fever?"),
-            ("severity", "How uncomfortable is it — mild, moderate, or severe?"),
+            ("detail", "How has the cough been affecting you?"),
+            ("severity", "How uncomfortable is it?"),
         ),
         keywords=(
             "cough", "cold", "cough and cold", "runny nose", "blocked nose", "stuffy nose",
