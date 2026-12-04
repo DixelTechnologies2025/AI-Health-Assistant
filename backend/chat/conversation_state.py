@@ -1066,7 +1066,13 @@ def _next_question(state: PatientConsultationState) -> tuple[str, str | None] | 
                     return (slot, c.key)
     if not state.warning_checked and state.attempts.get("warning:None", 0) < MAX_ATTEMPTS:
         return ("warning", None)
-    if (not state.conditions_checked and not state.conditions and not state.medicines
+    needs_conditions = (
+        len(targets) > 1
+        or any(c.key == "diabetes" for c in targets)
+        or any((c.data.get("severity") or "").lower() in {"moderate", "severe", "high"} for c in targets)
+        or any(re.search(r"\b(\d+\s*(?:day|week|month|year)|few days|several days|weeks|months)\b", (c.data.get("duration") or "").lower()) for c in targets)
+    )
+    if (needs_conditions and not state.conditions_checked and not state.conditions and not state.medicines
             and state.attempts.get("conditions:None", 0) < MAX_ATTEMPTS):
         return ("conditions", None)
     return None
