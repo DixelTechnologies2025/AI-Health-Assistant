@@ -663,6 +663,21 @@ def _get_no_documents_response(question: str) -> str:
 # MAIN PIPELINE
 # ==========================================
 
+def _check_emotional_support_only(question: str, active_topic: str | None) -> str | None:
+    """Respond warmly when the user shares loneliness, sadness, or stress without physical symptoms."""
+    if active_topic:
+        return None
+    ql = question.lower()
+    if re.search(r"\b(lonely|alone|sad|depressed|hopeless|stressed|overwhelmed|anxious)\b", ql):
+        if not re.search(r"\b(fever|headache|pain|cough|cold|rash|acidity|stomach|diabetes|eye|bleeding|breath)\b", ql):
+            if "lonely" in ql or "alone" in ql:
+                return "I'm sorry you're feeling lonely. I'm here to listen—would you like to tell me what's been bothering you?"
+            if "sad" in ql or "depressed" in ql or "hopeless" in ql:
+                return "I'm sorry you're going through a tough time. I'm here to listen without judgment—what's been on your mind?"
+            return "It's completely understandable to feel stressed or overwhelmed. I'm here with you—what's been weighing on you most?"
+    return None
+
+
 def _check_direct_safety_question(question: str) -> str | None:
     """Answer direct pediatric/fever safety questions before normal intake."""
     ql = question.lower()
@@ -748,6 +763,15 @@ def run_pipeline(
     direct_safety = _check_direct_safety_question(question)
     if direct_safety:
         yield {"type": "token", "text": direct_safety}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # 3c. Emotional listening support when no physical symptom is active
+    emotional_reply = _check_emotional_support_only(question, state.active_topic)
+    if emotional_reply:
+        yield {"type": "token", "text": emotional_reply}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
         yield {"type": "done"}
