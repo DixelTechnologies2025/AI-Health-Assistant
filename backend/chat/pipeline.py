@@ -663,6 +663,38 @@ def _get_no_documents_response(question: str) -> str:
 # MAIN PIPELINE
 # ==========================================
 
+def _check_direct_safety_question(question: str) -> str | None:
+    """Answer direct pediatric/fever safety questions before normal intake."""
+    ql = question.lower()
+    if "honey" in ql and re.search(r"\b(baby|infant|newborn|months?|month[- ]old|under 1|under 12)\b", ql):
+        return (
+            "Never give honey to a baby under 12 months because it can cause infant botulism, a serious illness. "
+            "Please contact your pediatrician for safe cough-care advice."
+        )
+    if "aspirin" in ql and (
+        re.search(r"\b(child|children|kid|kids|son|daughter|teen|teenager|under 16)\b", ql)
+        or re.search(r"\b([1-9]|1[0-5])\s*[- ]?(?:year|yr)s?[- ]?old\b", ql)
+    ):
+        return (
+            "Never give aspirin to children or teenagers under 16 unless specifically prescribed by a doctor, due to the risk of Reye's syndrome. "
+            "Please consult your doctor or pharmacist for a safe alternative."
+        )
+    m_c = re.search(r"\b(3[89](?:\.\d+)?|4[0-2](?:\.\d+)?)\s*°?\s*c\b", ql)
+    if m_c:
+        temp_c = float(m_c.group(1))
+        if temp_c >= 38.0 and re.search(r"\b(baby|infant|newborn|[12]\s*[- ]?month|under 3 months)\b", ql):
+            return (
+                "A baby under 3 months with a fever of 38°C (100.4°F) or higher needs immediate medical assessment. "
+                "Please contact a doctor or go to the nearest hospital right away."
+            )
+        if temp_c >= 39.5:
+            return (
+                "A fever of 39.5°C or higher needs prompt medical assessment. "
+                "Please contact a doctor or visit a clinic soon, and seek urgent care if breathing trouble or confusion appears."
+            )
+    return None
+
+
 def run_pipeline(
     question: str,
     history: list[dict] | None = None,
@@ -707,6 +739,15 @@ def run_pipeline(
     # 3. Immediate emergency red-flag check
     if detect_emergency_symptoms(question):
         yield {"type": "token", "text": random.choice(EMERGENCY_MESSAGES)}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # 3b. Direct medical safety questions (honey <12m, aspirin <16y, high fever thresholds)
+    direct_safety = _check_direct_safety_question(question)
+    if direct_safety:
+        yield {"type": "token", "text": direct_safety}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
         yield {"type": "done"}

@@ -939,7 +939,7 @@ def update_state_from_turn(
 
     dur = _parse_duration(norm)
     if dur and not (answered and state.pending_slot in {"duration", "duration_same"}):
-        targets = newly_added or [c for c in state.complaints.values() if not c.data.get("duration") and not c.resolved]
+        targets = newly_added or [c for c in state.complaints.values() if (not c.data.get("duration") or correction) and not c.resolved]
         targets = [c for c in targets if c.kind == "topic"] or targets
         if newly_added or len(targets) == 1:
             for c in targets:
