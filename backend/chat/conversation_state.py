@@ -1006,8 +1006,8 @@ _DEFAULT_SLOTS = ("duration", "severity")
 
 _SLOT_QUESTIONS = {
     "duration": "When did {poss} {label} start?",
-    "severity": "How strong is {poss} {label} — mild, moderate, or severe?",
-    "location": "Where exactly is the {label} felt?",
+    "severity": "How would you describe {poss} {label}, and is it affecting normal activities?",
+    "location": "Can you tell me where {subj} {subj_is} feeling the {label}?",
     "temperature": "Have you been able to check {poss} temperature?",
     "glucose": "What was {poss} latest blood sugar reading?",
     "diagnosis": "Has a doctor confirmed diabetes for {obj}, and if so, which type?",
@@ -1162,8 +1162,8 @@ def determine_consultation_directive(
             "INTAKE_" + slot.upper(),
             f"Refer consistently to {subj_desc} (never switch to 'you' if asking about a family member). "
             "Acknowledge what was just shared in one warm, natural sentence." + cue + comfort_hint +
-            f' Then ask ONLY this ONE clear question, rephrased naturally: "{state.pending_question}". '
-            "No diagnosis, no medicine names, and no second question. " + safety,
+            f' Then ask ONLY this ONE clear, open-ended question, rephrased naturally (avoid listing multiple-choice options): "{state.pending_question}". '
+            "Vary your opening naturally, keep sentences short for voice and text, and include no diagnosis, no medicine names, and no second question. " + safety,
         )
 
     state.pending_slot = state.pending_target = None
