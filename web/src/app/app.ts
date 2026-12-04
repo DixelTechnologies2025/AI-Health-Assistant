@@ -86,8 +86,6 @@ export class App {
   protected readonly userName = signal('');
   protected readonly age = signal('');
   protected readonly gender = signal('');
-  protected readonly allergies = signal('');
-  protected readonly healthNotes = signal('');
   protected readonly language = signal<ComfortLanguage>('Simple English');
   protected readonly settingsSaved = signal(false);
 
@@ -174,8 +172,6 @@ export class App {
         if (p.userName) this.userName.set(p.userName);
         if (p.age) this.age.set(String(p.age));
         if (p.gender) this.gender.set(p.gender);
-        if (p.allergies) this.allergies.set(p.allergies);
-        if (p.healthNotes) this.healthNotes.set(p.healthNotes);
         if (
           p.language === 'Simple English' ||
           p.language === 'English + Telugu' ||
@@ -226,8 +222,6 @@ export class App {
           userName: this.userName().trim(),
           age: this.age(),
           gender: this.gender(),
-          allergies: this.allergies().trim(),
-          healthNotes: this.healthNotes().trim(),
           language: this.language(),
           mode: this.mode(),
         })
@@ -352,8 +346,6 @@ export class App {
       name: this.userName().trim(),
       age: Number(this.age()),
       gender: this.gender(),
-      allergies: this.allergies().trim(),
-      notes: this.healthNotes().trim(),
       language: this.language(),
     };
 

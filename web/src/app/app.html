@@ -62,26 +62,6 @@
           </select>
         </label>
 
-        <label class="input-group">
-          <span>Known Allergies (optional)</span>
-          <input
-            type="text"
-            placeholder="e.g., Penicillin, peanuts, dust"
-            [value]="allergies()"
-            (input)="allergies.set($any($event.target).value)"
-          />
-        </label>
-
-        <label class="input-group">
-          <span>Ongoing Conditions / Medicines (optional)</span>
-          <input
-            type="text"
-            placeholder="e.g., Diabetes, BP, asthma"
-            [value]="healthNotes()"
-            (input)="healthNotes.set($any($event.target).value)"
-          />
-        </label>
-
         <button
           type="submit"
           class="btn-accent btn-block"
@@ -288,10 +268,6 @@
               <div class="patient-snapshot anim-fade-up delay-1">
                 <div class="snapshot-chips">
                   <span class="meta-chip primary">{{ age() }} yrs &bull; {{ gender() }}</span>
-                  <span class="meta-chip">Allergies: {{ allergies() || 'None reported' }}</span>
-                  @if (healthNotes()) {
-                    <span class="meta-chip highlight">Notes: {{ healthNotes() }}</span>
-                  }
                 </div>
               </div>
 
@@ -752,7 +728,7 @@
           <div class="subpage-head">
             <div>
               <h2>Patient Profile &amp; Settings</h2>
-              <p>Keep your allergies, age, and chronic conditions accurate for safer guidance.</p>
+              <p>Keep your name, age, gender, and preferred language accurate for personalized guidance.</p>
             </div>
           </div>
 
@@ -792,16 +768,6 @@
                 </select>
               </label>
             </div>
-
-            <label class="input-group">
-              <span>Allergies</span>
-              <input type="text" [value]="allergies()" (input)="allergies.set($any($event.target).value)" placeholder="None reported" />
-            </label>
-
-            <label class="input-group">
-              <span>Ongoing Conditions &amp; Regular Medicines</span>
-              <input type="text" [value]="healthNotes()" (input)="healthNotes.set($any($event.target).value)" placeholder="e.g., Kidney problem, Type 2 diabetes, Metformin" />
-            </label>
 
             <div class="input-group">
               <span>Consultation Mode</span>
