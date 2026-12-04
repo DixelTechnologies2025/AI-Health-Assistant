@@ -139,7 +139,7 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         detail_hint="is it throbbing, pressing, one-sided, or all over; any nausea, light/sound sensitivity",
         question_overrides=(
             ("duration", "When did the headache start?"),
-            ("location", "Can you tell me where {subj} {subj_is} feeling the headache?"),
+            ("location", "Where are you feeling the headache?"),
             ("severity", "How would you describe the pain?"),
             ("detail", "Is there any nausea, vomiting, or sensitivity to light or sound?"),
         ),

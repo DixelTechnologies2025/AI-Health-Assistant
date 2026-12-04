@@ -1064,7 +1064,13 @@ def _next_question(state: PatientConsultationState) -> tuple[str, str | None] | 
                         return ("duration_same", c.key)
                 if not _slot_filled(state, c, slot):
                     return (slot, c.key)
-    if not state.warning_checked and state.attempts.get("warning:None", 0) < MAX_ATTEMPTS:
+    is_mild_simple_headache = (
+        len(targets) == 1
+        and targets[0].key == "headache"
+        and (targets[0].data.get("severity") or "").lower() == "mild"
+        and not re.search(r"\b(\d+\s*(?:day|week|month|year)|few days|several days|weeks|months)\b", (targets[0].data.get("duration") or "").lower())
+    )
+    if not is_mild_simple_headache and not state.warning_checked and state.attempts.get("warning:None", 0) < MAX_ATTEMPTS:
         return ("warning", None)
     needs_conditions = (
         len(targets) > 1
@@ -1185,8 +1191,9 @@ def determine_consultation_directive(
         names = " and ".join(c.label for c in state.complaints.values() if not c.resolved) or "their symptoms"
         return (
             "COMPLETE_GUIDANCE",
-            f"In a MAXIMUM of 2 short lines (no bullet lists), using ONLY the retrieved notes, explain the possible reason for {subj_desc}'s {names} in cautious simple words, "
-            "give 1 short solution/precaution, and end with: 'Would you like some home remedies?' "
+            f"In 1-2 short sentences (no bullet lists), using ONLY the retrieved notes, briefly mention the possible type for {subj_desc}'s {names} cautiously "
+            "(for example: 'Your symptoms may be consistent with a tension-type headache.', never as a confirmed diagnosis), "
+            "give 1 short basic suggestion (like rest and staying hydrated), and end with: 'Would you like some home remedies?' "
             "Do not repeat symptom history or add food suggestions. Do not name medicines or doses." + cue + " " + safety,
         )
     return (

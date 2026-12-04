@@ -348,6 +348,37 @@ def format_context(docs: list[Document]) -> str:
     return "\n\n".join(context_parts)
 
 
+def _safe_api_fallback(stage: str, conv_context: str) -> str:
+    ctx = conv_context.lower()
+    if stage.startswith("URGENT"):
+        return "Please seek emergency medical care (112 / 108) or visit the nearest hospital right away."
+    if stage.startswith("NUTRITION"):
+        if "fever" in ctx:
+            return "Try soft khichdi, bananas, and plenty of plain water or ORS."
+        if "cough" in ctx:
+            return "Try warm vegetable soup, ginger tea, and soft khichdi."
+        if "gastric" in ctx or "acidity" in ctx:
+            return "Try plain curd, bananas, and soft moong dal khichdi."
+        return "Try moong dal khichdi, bananas, and plain buttermilk."
+    if stage == "FOLLOW_UP" and "home remedies" in ctx:
+        if "fever" in ctx:
+            return "Take plenty of rest and keep sipping water or oral rehydration solution. Would you like food suggestions?"
+        if "cough" in ctx:
+            return "Try a warm shower or cool-mist humidifier and sip warm water to soothe your throat. Would you like food suggestions?"
+        if "gastric" in ctx or "acidity" in ctx:
+            return "Try sitting upright after meals and sipping plain water slowly. Would you like food suggestions?"
+        return "Try resting in a quiet room and placing a cool cloth on your forehead. Would you like food suggestions?"
+    if stage == "COMPLETE_GUIDANCE":
+        if "fever" in ctx:
+            return "Your fever may be a mild viral response, though other causes are possible. Rest and stay hydrated. Would you like some home remedies?"
+        if "cough" in ctx:
+            return "Your cough may be a mild upper-respiratory irritation. Rest and sip warm fluids. Would you like some home remedies?"
+        if "gastric" in ctx or "acidity" in ctx:
+            return "Your symptoms may be consistent with mild acidity. Rest and avoid spicy or heavy foods. Would you like some home remedies?"
+        return "Your symptoms may be consistent with a tension-type headache. Rest in a quiet room and stay hydrated. Would you like some home remedies?"
+    return "I'm sorry, I had trouble generating a response. Please try again or consult a doctor for medical advice."
+
+
 def stream_answer(
     question: str,
     docs: list[Document],
@@ -436,6 +467,6 @@ def stream_answer(
         logger.error(f"Stream answer error: {exc}", exc_info=True)
         yield {
             "type": "token",
-            "text": "I'm sorry, I had trouble generating a response. Please try again or consult a doctor for medical advice.",
+            "text": _safe_api_fallback(stage, conv_context),
         }
         return
