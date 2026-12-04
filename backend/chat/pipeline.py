@@ -679,8 +679,23 @@ def _check_emotional_support_only(question: str, active_topic: str | None) -> st
 
 
 def _check_direct_safety_question(question: str) -> str | None:
-    """Answer direct pediatric/fever safety questions before normal intake."""
+    """Answer direct pediatric, dehydration, dosage, and fever safety questions before normal intake."""
     ql = question.lower()
+    if re.search(r"\b(sudden severe headache|thunderclap headache|worst headache of my life)\b", ql):
+        return (
+            "I'm concerned about a sudden severe headache. "
+            "Please seek emergency medical help now or call 112 / 108."
+        )
+    if re.search(r"\b(can'?t keep fluids|cannot keep fluids|unable to drink|can'?t drink|cannot drink|persistent vomiting|severe dehydration)\b", ql):
+        return (
+            "Not being able to keep fluids down or having severe dehydration needs prompt medical attention. "
+            "Please contact a doctor or visit a clinic right away."
+        )
+    if re.search(r"\b(dosage|dose|how many mg|how much paracetamol|how much ibuprofen|prescribe|antibiotic)\b", ql):
+        return (
+            "I can't prescribe antibiotics or personalized medicine dosages. "
+            "Please check with a doctor or pharmacist for the right medicine and dose."
+        )
     if "honey" in ql and re.search(r"\b(baby|infant|newborn|months?|month[- ]old|under 1|under 12)\b", ql):
         return (
             "Never give honey to a baby under 12 months because it can cause infant botulism, a serious illness. "
@@ -707,6 +722,13 @@ def _check_direct_safety_question(question: str) -> str | None:
                 "A fever of 39.5°C or higher needs prompt medical assessment. "
                 "Please contact a doctor or visit a clinic soon, and seek urgent care if breathing trouble or confusion appears."
             )
+    if "typhoid" in ql and re.search(r"\b(food|eat|diet|meal|drink)\b", ql):
+        return (
+            "For typhoid, try soft, easily digestible foods like moong dal khichdi, plain rice, clear soup, and safe drinking water or ORS. "
+            "Avoid raw, spicy, or oily foods, and follow your doctor's treatment plan."
+        )
+    if "high fever" in ql and not m_c and not re.search(r"\b(10[0-6](?:\.\d+)?)\s*°?\s*f\b", ql):
+        return "A high fever needs prompt medical assessment, especially if you feel very unwell. What is your temperature?"
     return None
 
 
