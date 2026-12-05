@@ -696,7 +696,7 @@ def _check_direct_safety_question(question: str) -> str | None:
             "I can't prescribe antibiotics or personalized medicine dosages. "
             "Please check with a doctor or pharmacist for the right medicine and dose."
         )
-    if "honey" in ql and re.search(r"\b(baby|infant|newborn|months?|month[- ]old|under 1|under 12)\b", ql):
+    if ("honey" in ql or "tene" in ql) and re.search(r"\b(baby|infant|newborn|papa|babu|pasibidda|months?|month[- ]old|under 1|under 12)\b", ql):
         return (
             "Never give honey to a baby under 12 months because it can cause infant botulism, a serious illness. "
             "Please contact your pediatrician for safe cough-care advice."
@@ -710,16 +710,17 @@ def _check_direct_safety_question(question: str) -> str | None:
             "Please consult your doctor or pharmacist for a safe alternative."
         )
     m_c = re.search(r"\b(3[89](?:\.\d+)?|4[0-2](?:\.\d+)?)\s*°?\s*c\b", ql)
-    if m_c:
-        temp_c = float(m_c.group(1))
-        if temp_c >= 38.0 and re.search(r"\b(baby|infant|newborn|[12]\s*[- ]?month|under 3 months)\b", ql):
+    m_f = re.search(r"\b(10[0-7](?:\.\d+)?)\s*°?\s*f\b", ql)
+    temp_c = float(m_c.group(1)) if m_c else ((float(m_f.group(1)) - 32.0) * 5.0 / 9.0 if m_f else None)
+    if temp_c is not None:
+        if temp_c >= 38.0 and re.search(r"\b(baby|infant|newborn|papa|babu|pasibidda|[12]\s*[- ]?month|under 3 months)\b", ql):
             return (
                 "A baby under 3 months with a fever of 38°C (100.4°F) or higher needs immediate medical assessment. "
                 "Please contact a doctor or go to the nearest hospital right away."
             )
         if temp_c >= 39.5:
             return (
-                "A fever of 39.5°C or higher needs prompt medical assessment. "
+                "A fever of 39.5°C (103.1°F) or higher needs prompt medical assessment. "
                 "Please contact a doctor or visit a clinic soon, and seek urgent care if breathing trouble or confusion appears."
             )
     if "typhoid" in ql and re.search(r"\b(food|eat|diet|meal|drink)\b", ql):
@@ -727,7 +728,7 @@ def _check_direct_safety_question(question: str) -> str | None:
             "For typhoid, try soft, easily digestible foods like moong dal khichdi, plain rice, clear soup, and safe drinking water or ORS. "
             "Avoid raw, spicy, or oily foods, and follow your doctor's treatment plan."
         )
-    if "high fever" in ql and not m_c and not re.search(r"\b(10[0-6](?:\.\d+)?)\s*°?\s*f\b", ql):
+    if ("high fever" in ql or "ekkuva jwaram" in ql) and temp_c is None:
         return "A high fever needs prompt medical assessment, especially if you feel very unwell. What is your temperature?"
     return None
 

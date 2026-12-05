@@ -448,6 +448,13 @@ def _detect_subject_relation(norm: str) -> tuple[str, str, str, str, str, str] |
     for pattern, rel, label, pron, poss, obj, age_grp in _SUBJECT_SPECS:
         if re.search(pattern, norm):
             return (rel, label, pron, poss, obj, age_grp)
+    age_mod = r"(?:\d+\s*[- ]?(?:year|yr|month|mo)s?\s*[- ]?old\s+)"
+    if re.search(rf"\bmy\s+{age_mod}?(?:mother|mom|mummy|amma)\b", norm):
+        return ("mother", "your mother", "she", "her", "her", "")
+    if re.search(rf"\bmy\s+{age_mod}?(?:father|dad|daddy|nanna)\b", norm):
+        return ("father", "your father", "he", "his", "him", "")
+    if re.search(rf"\bmy\s+{age_mod}?(?:baby|infant|child|kid|son|daughter)\b", norm):
+        return ("child", "your child", "they", "their", "them", "child")
     if re.search(r"\b(?:for me|for myself|myself)\b", norm):
         return ("self", "", "you", "your", "you", "")
     return None
@@ -494,6 +501,7 @@ class PatientConsultationState:
     subject_possessive: str = "your"
     subject_object: str = "you"
     subject_age_group: str = ""
+    patient_age: str | None = None
     profile_synced_for_self: bool = False
     asked_what_to_do: bool = False
     complaints: "OrderedDict[str, Complaint]" = field(default_factory=OrderedDict)
@@ -856,6 +864,20 @@ def update_state_from_turn(
         if age_grp:
             state.subject_age_group = age_grp
 
+    m_age = re.search(
+        r"\b(\d{1,3})\s*[- ]?(?:year|yr)s?\s*[- ]?old\b"
+        r"|\b(\d{1,2})\s*[- ]?(?:month|mo)s?\s*[- ]?old\b"
+        r"|\b(?:he|she|patient|age|father|mother|mom|dad|child|son|daughter|wife|husband|baby)\s+(?:is\s+)?(\d{1,3})\b",
+        norm,
+    )
+    if m_age:
+        if m_age.group(1):
+            state.patient_age = f"{m_age.group(1)} years"
+        elif m_age.group(2):
+            state.patient_age = f"{m_age.group(2)} months"
+        elif m_age.group(3):
+            state.patient_age = f"{m_age.group(3)} years"
+
     state.asked_what_to_do = bool(
         re.search(
             r"\b(?:what should i do|what to do|what can i do|what should we do|how can i help|how to help|what do i do|what next)\b",
@@ -948,7 +970,7 @@ def update_state_from_turn(
 
     if not (answered and state.pending_slot == "severity"):
         sev = _parse_severity(norm)
-        pain = [c for c in state.complaints.values() if not c.data.get("severity") and not c.resolved]
+        pain = [c for c in state.complaints.values() if (not c.data.get("severity") or correction) and not c.resolved]
         if sev and len(pain) > 1:
             named = [c for c in pain if c.key in norm or c.label in norm]
             located = [c for c in pain if c.data.get("location")]

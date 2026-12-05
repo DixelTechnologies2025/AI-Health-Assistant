@@ -349,11 +349,22 @@ def format_context(docs: list[Document]) -> str:
     return "\n\n".join(context_parts)
 
 
-def _safe_api_fallback(stage: str, conv_context: str) -> str:
+def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str = "") -> str:
     ctx = conv_context.lower()
+    is_telugu = "telugu" in language_instruction.lower()
     if stage.startswith("URGENT"):
+        if is_telugu:
+            return "Dayachesi ventane emergency medical care (112 / 108) leda daggari hospital ki vellandi."
         return "Please seek emergency medical care (112 / 108) or visit the nearest hospital right away."
     if stage.startswith("NUTRITION"):
+        if is_telugu:
+            if "fever" in ctx:
+                return "Mettaga unde khichdi, aratipandu, mariyu manchi neeru leda ORS taagandi."
+            if "cough" in ctx:
+                return "Vechati vegetable soup, allam tea, mariyu mettaga unde khichdi teesukondi."
+            if "gastric" in ctx or "acidity" in ctx:
+                return "Perugu, aratipandu, mariyu mettaga unde moong dal khichdi teesukondi."
+            return "Moong dal khichdi, aratipandu, mariyu majjiga teesukondi."
         if "fever" in ctx:
             return "Try soft khichdi, bananas, and plenty of plain water or ORS."
         if "cough" in ctx:
@@ -362,6 +373,8 @@ def _safe_api_fallback(stage: str, conv_context: str) -> str:
             return "Try plain curd, bananas, and soft moong dal khichdi."
         return "Try moong dal khichdi, bananas, and plain buttermilk."
     if stage == "FOLLOW_UP" and "home remedies" in ctx:
+        if is_telugu:
+            return "Prashantanga vishranti teesukondi mariyu saripada neeru taagandi. Meeku food suggestions kavalante cheppandi?"
         if "fever" in ctx:
             return "Take plenty of rest and keep sipping water or oral rehydration solution. Would you like food suggestions?"
         if "cough" in ctx:
@@ -370,6 +383,8 @@ def _safe_api_fallback(stage: str, conv_context: str) -> str:
             return "Try sitting upright after meals and sipping plain water slowly. Would you like food suggestions?"
         return "Try resting in a quiet room and placing a cool cloth on your forehead. Would you like food suggestions?"
     if stage == "COMPLETE_GUIDANCE":
+        if is_telugu:
+            return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
             return "Your fever may be a mild viral response, though other causes are possible. Rest and stay hydrated. Would you like some home remedies?"
         if "cough" in ctx:
@@ -468,6 +483,6 @@ def stream_answer(
         logger.error(f"Stream answer error: {exc}", exc_info=True)
         yield {
             "type": "token",
-            "text": _safe_api_fallback(stage, conv_context),
+            "text": _safe_api_fallback(stage, conv_context, language_instruction),
         }
         return
