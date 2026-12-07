@@ -16,21 +16,88 @@
         Your profile personalizes symptom triage, allergy safety checks, and condition-safe Indian nutrition guidance.
       </p>
 
-      <div class="auth-bar" style="margin-bottom: 14px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc;">
+      <div class="auth-card">
         @if (authLoggedInUser()) {
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-            <span style="font-size:0.9rem;">Signed in as <strong>{{ authLoggedInUser() }}</strong></span>
-            <button type="button" class="btn-secondary" (click)="logoutAccount()">Logout</button>
+          <div class="auth-signed-in">
+            <div class="auth-user-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span>Signed in as <strong>{{ authLoggedInUser() }}</strong></span>
+            </div>
+            <button type="button" class="auth-logout-btn" (click)="logoutAccount()">Logout</button>
           </div>
+          @if (authSuccess()) {
+            <p class="auth-msg auth-msg-success">{{ authSuccess() }}</p>
+          }
         } @else {
-          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-            <input type="text" placeholder="Username" [value]="authUsername()" (input)="authUsername.set($any($event.target).value)" style="flex:1; min-width:110px; padding:6px 8px;" />
-            <input type="password" placeholder="Password (6+)" [value]="authPassword()" (input)="authPassword.set($any($event.target).value)" style="flex:1; min-width:110px; padding:6px 8px;" />
-            <button type="button" class="btn-secondary" [disabled]="authLoading()" (click)="loginAccount()">Login</button>
-            <button type="button" class="btn-secondary" [disabled]="authLoading()" (click)="registerAccount()">Register</button>
+          <div class="auth-tabs" role="tablist" aria-label="Account authentication">
+            <button
+              type="button"
+              class="auth-tab"
+              [class.active]="authMode() === 'login'"
+              (click)="authMode.set('login'); authError.set('')"
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              class="auth-tab"
+              [class.active]="authMode() === 'register'"
+              (click)="authMode.set('register'); authError.set('')"
+            >
+              Register
+            </button>
           </div>
+
+          <div class="auth-fields">
+            <div class="auth-input-wrap">
+              <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <input
+                type="text"
+                placeholder="Username"
+                [value]="authUsername()"
+                (input)="authUsername.set($any($event.target).value)"
+              />
+            </div>
+
+            <div class="auth-input-wrap">
+              <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <input
+                [type]="showPassword() ? 'text' : 'password'"
+                placeholder="Password (min 6 chars)"
+                [value]="authPassword()"
+                (input)="authPassword.set($any($event.target).value)"
+              />
+              <button
+                type="button"
+                class="auth-eye-btn"
+                [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+                (click)="showPassword.set(!showPassword())"
+              >
+                {{ showPassword() ? 'Hide' : 'Show' }}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="auth-submit-btn"
+              [disabled]="authLoading()"
+              (click)="authMode() === 'login' ? loginAccount() : registerAccount()"
+            >
+              {{ authLoading() ? 'Please wait...' : (authMode() === 'login' ? 'Sign In' : 'Create Account') }}
+            </button>
+          </div>
+
           @if (authError()) {
-            <p style="color:#dc2626; font-size:0.82rem; margin:6px 0 0;">{{ authError() }}</p>
+            <p class="auth-msg auth-msg-error">{{ authError() }}</p>
           }
         }
       </div>

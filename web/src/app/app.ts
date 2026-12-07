@@ -94,7 +94,10 @@ export class App {
   protected readonly authPassword = signal('');
   protected readonly authLoggedInUser = signal<string | null>(null);
   protected readonly authError = signal('');
+  protected readonly authSuccess = signal('');
   protected readonly authLoading = signal(false);
+  protected readonly authMode = signal<'login' | 'register'>('login');
+  protected readonly showPassword = signal(false);
 
   // User registration & profile
   protected readonly started = signal(false);
@@ -340,6 +343,7 @@ export class App {
       localStorage.setItem(STORAGE_KEYS.authUsername, username);
       this.authLoggedInUser.set(username);
       this.authPassword.set('');
+      this.authSuccess.set(endpoint === '/api/auth/register' ? 'Account created and signed in.' : 'Signed in successfully.');
     } catch {
       this.authError.set('Network error. Please try again.');
     } finally {
@@ -358,6 +362,7 @@ export class App {
     this.authLoggedInUser.set(null);
     this.authPassword.set('');
     this.authError.set('');
+    this.authSuccess.set('');
   }
 
   protected startChat(): void {
