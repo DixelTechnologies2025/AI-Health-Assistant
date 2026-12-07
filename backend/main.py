@@ -115,11 +115,34 @@ SESSION_SKIN_PHOTOS: dict[str, dict[str, str]] = {}
 # Privacy retention, WebSocket rate limiting, and latency tracking (no PHI stored)
 CHAT_RETENTION_SECONDS = int(os.getenv("CAREPULSE_CHAT_RETENTION_SECONDS", "86400"))
 WS_RATE_LIMIT_MAX = int(os.getenv("CAREPULSE_WS_RATE_LIMIT_MAX", "20"))
+WS_EMERGENCY_RATE_LIMIT_MAX = int(os.getenv("CAREPULSE_WS_EMERGENCY_RATE_LIMIT_MAX", "5"))
 WS_RATE_LIMIT_WINDOW = float(os.getenv("CAREPULSE_WS_RATE_LIMIT_WINDOW", "60"))
 LATENCY_WARN_MS = float(os.getenv("CAREPULSE_LATENCY_WARN_MS", "3000"))
 
 SESSION_TIMESTAMPS: dict[str, float] = {}
+SESSION_TOKENS: dict[str, str] = {}
 WS_RATE_BUCKETS: dict[str, list[float]] = {}
+WS_EMERGENCY_BUCKETS: dict[str, list[float]] = {}
+
+
+def register_session_token(conversation_id: str) -> str:
+    """Create or return the cryptographic ownership token for a conversation_id."""
+    import secrets
+    cid = conversation_id.strip()
+    if cid not in SESSION_TOKENS:
+        SESSION_TOKENS[cid] = secrets.token_urlsafe(32)
+    return SESSION_TOKENS[cid]
+
+
+def verify_session_token(conversation_id: str, provided_token: str | None) -> bool:
+    """Verify ownership token using constant-time comparison."""
+    import hmac
+    if not conversation_id or not conversation_id.strip() or not provided_token:
+        return False
+    expected = SESSION_TOKENS.get(conversation_id.strip())
+    if not expected:
+        return False
+    return hmac.compare_digest(provided_token.strip(), expected)
 
 
 def expire_stale_sessions(now: float | None = None) -> int:
@@ -133,38 +156,63 @@ def expire_stale_sessions(now: float | None = None) -> int:
 
 
 def delete_chat_session(conversation_id: str) -> bool:
-    """Delete a single conversation's in-memory state, skin photo, and rate-limit bucket."""
+    """Delete a single conversation's in-memory state, skin photo, token, and rate-limit bucket."""
     if not conversation_id or not conversation_id.strip():
         return False
     cid = conversation_id.strip()
     reset_state(cid)
     SESSION_SKIN_PHOTOS.pop(cid, None)
     SESSION_TIMESTAMPS.pop(cid, None)
+    SESSION_TOKENS.pop(cid, None)
     WS_RATE_BUCKETS.pop(cid, None)
     return True
 
 
-def check_ws_rate_limit(session_key: str, is_emergency: bool = False, now: float | None = None) -> bool:
-    """Return True if allowed, False if rate-limited. Emergency messages always bypass."""
-    if is_emergency:
-        return True
-    import time as _time
-    ts = now if now is not None else _time.time()
-    bucket = [t for t in WS_RATE_BUCKETS.get(session_key, []) if (ts - t) < WS_RATE_LIMIT_WINDOW]
-    if len(bucket) >= WS_RATE_LIMIT_MAX:
-        WS_RATE_BUCKETS[session_key] = bucket
+def _check_bucket(buckets: dict[str, list[float]], key: str, limit: int, ts: float) -> bool:
+    bucket = [t for t in buckets.get(key, []) if (ts - t) < WS_RATE_LIMIT_WINDOW]
+    if len(bucket) >= limit:
+        buckets[key] = bucket
         return False
     bucket.append(ts)
-    WS_RATE_BUCKETS[session_key] = bucket
+    buckets[key] = bucket
     return True
 
 
+def check_ws_rate_limit(
+    session_key: str,
+    is_emergency: bool = False,
+    now: float | None = None,
+    connection_key: str | None = None,
+) -> bool:
+    """Return True if allowed, False if rate-limited.
+
+    Enforces both per-conversation and per-connection limits so changing conversationId
+    cannot bypass rate limiting. Emergency messages use a dedicated emergency bucket
+    to keep safety guidance available while preventing unlimited flooding.
+    """
+    import time as _time
+    ts = now if now is not None else _time.time()
+    if is_emergency:
+        ekey = connection_key or session_key
+        return _check_bucket(WS_EMERGENCY_BUCKETS, ekey, WS_EMERGENCY_RATE_LIMIT_MAX, ts)
+    if connection_key and not _check_bucket(WS_RATE_BUCKETS, connection_key, WS_RATE_LIMIT_MAX, ts):
+        return False
+    return _check_bucket(WS_RATE_BUCKETS, session_key, WS_RATE_LIMIT_MAX, ts)
+
+
 @app.delete("/api/chat/{conversation_id}")
-async def api_delete_chat(conversation_id: str):
-    """Delete stored in-memory state for a specific conversation."""
-    ok = delete_chat_session(conversation_id)
-    if not ok:
+async def api_delete_chat(
+    conversation_id: str,
+    request: Request,
+    session_token: str | None = None,
+):
+    """Delete stored in-memory state for a specific conversation after verifying ownership."""
+    if not conversation_id or not conversation_id.strip():
         raise HTTPException(status_code=400, detail="Invalid conversation_id")
+    token = request.headers.get("X-Session-Token") or session_token
+    if not verify_session_token(conversation_id, token):
+        raise HTTPException(status_code=403, detail="Unauthorized: invalid or missing session token")
+    delete_chat_session(conversation_id)
     return {"deleted": True}
 
 
@@ -616,6 +664,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
     await websocket.accept()
     history: list[dict[str, Any]] = []
     active_conversation_id = str(uuid.uuid4())
+    connection_key = f"conn:{uuid.uuid4().hex[:12]}"
+    register_session_token(active_conversation_id)
     client_host = websocket.client.host if websocket.client else "unknown"
     
     print(f"[WS CONNECT] Client: {client_host}, Conversation: {active_conversation_id}")
@@ -637,6 +687,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
             incoming_cid = str(payload.get("conversationId") or "").strip()
             if incoming_cid and incoming_cid != active_conversation_id:
                 active_conversation_id = incoming_cid
+                register_session_token(active_conversation_id)
                 history.clear()
                 print(f"[WS] Conversation ID changed to: {active_conversation_id}")
 
@@ -663,7 +714,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
             from backend.chat.guardrails import detect_emergency_symptoms
             SESSION_TIMESTAMPS[active_conversation_id] = _time.time()
             expire_stale_sessions()
-            if not check_ws_rate_limit(active_conversation_id, is_emergency=detect_emergency_symptoms(question)):
+            if not check_ws_rate_limit(
+                active_conversation_id,
+                is_emergency=detect_emergency_symptoms(question),
+                connection_key=connection_key,
+            ):
                 await websocket.send_text(json.dumps({
                     "type": "token",
                     "text": "You're sending messages very quickly. Please wait a moment before sending another message.",
