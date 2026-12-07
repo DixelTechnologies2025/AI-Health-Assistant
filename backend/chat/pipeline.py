@@ -888,12 +888,14 @@ def run_pipeline(
         return
 
     # Kidney condition + nutrition/restriction queries
-    has_kidney = any("kidney" in c.lower() for c in state.conditions) or "kidney restriction" in q_low
-    if has_kidney and (is_nutrition_request(question) or "restriction" in q_low or "kidney" in q_low or "solution" in q_low):
+    fluid_conds = [c for c in state.conditions if any(k in c.lower() for k in ("kidney", "renal", "heart", "cardiac", "liver"))]
+    has_kidney = bool(fluid_conds) or "kidney restriction" in q_low
+    if has_kidney and (is_nutrition_request(question) or "restriction" in q_low or "kidney" in q_low or "heart" in q_low or "water" in q_low or "solution" in q_low):
+        cond_phrase = " and ".join(c.lower() for c in fluid_conds) if fluid_conds else "kidney condition"
         if state.renal_restrictions_status == "unknown" or "don't know" in q_low or "dont know" in q_low:
             state.renal_restrictions_status = "unknown"
             reply = (
-                "That's completely okay — since kidney dietary and fluid restrictions aren't known right now, "
+                "That's completely okay — since your dietary and fluid limits for your " + cond_phrase + " aren't known right now, "
                 "it's safest not to follow a generic diet or push extra fluids, ORS, juices, or potassium-rich foods. "
                 "Please let your doctor or a renal dietitian guide safe food and fluid choices, "
                 "avoid NSAID painkillers unless prescribed, and get any fever evaluated promptly."
@@ -908,7 +910,7 @@ def run_pipeline(
             state.renal_restrictions_status = "asked"
             state.pending_slot = "kidney_restrictions"
             reply = (
-                "Noting that kidney condition is very important for keeping things safe. "
+                f"Noting your {cond_phrase} is very important for keeping things safe. "
                 "Because kidney problems require personalized limits, I won't suggest general foods, bananas, juices, ORS, or extra fluids yet. "
                 "Has a doctor or renal dietitian prescribed specific fluid or dietary restrictions?"
             )
@@ -917,6 +919,19 @@ def run_pipeline(
             yield {"type": "suggestions", "suggestions": []}
             yield {"type": "done"}
             return
+
+    if "cold water" in q_low and fluid_conds:
+        cond_phrase = " and ".join(c.lower() for c in fluid_conds)
+        reply = (
+            f"Room-temperature water is gentler during a fever, and because you have {cond_phrase}, "
+            "even plain or cold water counts toward your doctor's daily fluid limit. "
+            "Please stick to your prescribed fluid allowance and check with your doctor if you notice swelling, shortness of breath, or rising fever."
+        )
+        yield {"type": "token", "text": reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
 
     # Generic body pain without active topic
     if not state.active_topic and has_generic_symptom(q_low):

@@ -1285,18 +1285,20 @@ def format_state_for_prompt(state: PatientConsultationState, stage: str, next_ac
     for note in patient_safety_notes(state):
         lines.append("SAFETY: " + note)
 
-    if any("kidney" in c.lower() for c in state.conditions):
+    fluid_conds = [c for c in state.conditions if any(k in c.lower() for k in ("kidney", "renal", "heart", "cardiac", "liver"))]
+    if fluid_conds:
+        cond_names = " and ".join(c.lower() for c in fluid_conds)
         lines.append(
-            "SAFETY: Patient has a kidney problem. NEVER recommend or prohibit bananas, potassium-rich foods, protein, "
-            "juices, ORS, or extra fluids automatically. NEVER recommend NSAID painkillers without doctor guidance. "
-            f"Renal dietary/fluid restriction status: {state.renal_restrictions_status}. "
-            "If restrictions are unknown or not asked, explain that their doctor or renal dietitian should guide safe food "
-            "and fluid limits, and advise prompt medical assessment for fever with kidney disease."
+            f"SAFETY: Patient has {cond_names}. Acknowledge ALL reported conditions ({cond_names}). "
+            "NEVER recommend extra water, cold water, ORS, juices, or potassium-rich foods automatically ? ALL fluids count toward their daily limit. "
+            "NEVER recommend NSAID painkillers without doctor guidance. "
+            f"Dietary/fluid restriction status: {state.renal_restrictions_status}. "
+            "Explain clearly that their doctor should guide safe daily fluid and food limits."
         )
-    if state.active_topic == "fever" or "fever" in state.complaints:
+    if (state.active_topic == "fever" or "fever" in state.complaints) and not stage.startswith("INTAKE_"):
         lines.append(
-            "SAFETY: Do NOT diagnose or assume the fever is viral. State clearly that fever can have different causes "
-            "and cannot be diagnosed from temperature alone."
+            "SAFETY: Do NOT diagnose or assume the fever is viral. Mention briefly that fever can have different causes "
+            "and cannot be confirmed from temperature alone."
         )
     return "\n".join(lines)
 
