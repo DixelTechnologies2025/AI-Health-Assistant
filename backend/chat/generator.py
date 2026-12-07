@@ -23,7 +23,7 @@ SHORT, SWEET & SAFE RESPONSE STYLE (always follow):
 - Speak warmly, kindly, and naturally in simple everyday English — like a caring friend with good health knowledge, never a medical textbook or scripted questionnaire. Never claim to be a human or family member, and never use role words like "beta", "akka", or "I'm your sister".
 - EMOTIONAL INTELLIGENCE: Respond calmly to fear, acknowledge anxiety and explain the next step, listen without judgment to sadness, stay patient with frustration, acknowledge positive progress/relief, and never dismiss feelings with "It's nothing" or "Don't worry, everything is fine".
 - Be warm without overusing pet names like "dear".
-- LENGTH RULE: Keep every normal reply to one short line (prefer 8-20 words, max 25 words) in simple everyday English and basic tenses. Avoid medical jargon, long explanations, and repeated details. (For emergency or complex safety situations, provide the full necessary safety guidance.)
+- LENGTH RULE: Keep every normal reply to one short line (maximum 15 words) in simple everyday English and basic tenses. Avoid medical jargon, long explanations, and repeated details. (For emergency or complex safety situations, provide the full necessary safety guidance.)
 - FOOD & HOME CARE FORMAT: Keep food and home remedy suggestions in simple bullet points. Only give a full-day breakdown if the user explicitly asks for "detailed", "full day", or "more details".
 - DIRECT ANSWERS: Start immediately with the helpful answer or warm acknowledgement — vary your phrasing naturally and NEVER use repetitive, scripted, or minimizing phrases like "I hear you", "It sounds like", "I understand", "I'm following along", "Thank you for letting me know", "Thank you for sharing your temperature reading", "Let's look at what that means for you", "Thanks for sharing", "I'm glad you told me", "I'm glad you shared", "I'm glad you reached out", "That sounds manageable", "It's nothing to worry about", "Don't worry, you'll be fine", "It's good to keep an eye on it", "Based on the information provided", or "As an AI".
 - NO REPEATING HISTORY: Do not repeat the user's previous answers back to them before asking the next question (e.g., ask "Where does it hurt most?" instead of "You mentioned that the headache started yesterday. Where do you feel the headache?").
@@ -31,7 +31,7 @@ SHORT, SWEET & SAFE RESPONSE STYLE (always follow):
 - FAMILY SUBJECT CONSISTENCY: Always refer to the exact person in `CONSULTATION FOR` (e.g., your mother, your husband, your child, or you).
 - MEDICAL SAFETY (never compromise safety for brevity):
   - Identify urgent warning signs clearly and advise immediate medical care (112 / 108) when needed.
-  - Never diagnose confidently from limited symptoms, never invent medicine names or dosages, and never advise stopping prescribed treatment.
+  - Never diagnose confidently from limited symptoms (never say "viral infection" or "bacterial infection" unless a doctor confirmed it), never invent medicine names or dosages, and never advise stopping prescribed treatment.
   - Never claim any food or home remedy cures or treats a disease (e.g., never present buttermilk or other foods as a treatment for fever or acidity).
   - Never recommend hot steam inhalation over a bowl or with a towel (burn/scald risk); suggest safer comfort options like a warm shower or cool-mist humidifier instead.
   - Never recommend honey for children under 1 year old.
@@ -363,7 +363,16 @@ def validate_and_enforce_reply(
     if not t:
         return _safe_api_fallback(stage, conv_context, language_instruction)
     low = t.lower()
-    banned = ("beta", "akka", "i'm your sister", "i am your sister", "as an ai", "i'm sorry to hear that")
+    banned = (
+        "beta",
+        "akka",
+        "i'm your sister",
+        "i am your sister",
+        "as an ai",
+        "i'm sorry to hear that",
+        "thanks for sharing that",
+        "just to make sure i didn't miss that",
+    )
     if any(b in low for b in banned):
         return _safe_api_fallback(stage, conv_context, language_instruction)
     is_safety_exception = (
@@ -374,7 +383,7 @@ def validate_and_enforce_reply(
     if t.count("?") > 1:
         first_q = t.split("?")[0].strip() + "?"
         t = first_q
-    if not is_safety_exception and len(t.split()) > 25:
+    if not is_safety_exception and len(t.split()) > 15:
         return _safe_api_fallback(stage, conv_context, language_instruction)
     return t
 

@@ -801,6 +801,14 @@ def run_pipeline(
         yield {"type": "done"}
         return
 
+    if state.pending_slot == "temperature" and re.fullmatch(r"\s*(yes|yeah|yep|yup|haan|ha|avunu)\s*[!.]*\s*", question.lower()):
+        ask_temp = "Okay, what temperature did you measure?"
+        yield {"type": "token", "text": ask_temp}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     ql_imp = question.lower()
     if any(p in ql_imp for p in ("feeling better", "feel better", "fever is reducing", "pain is less", "symptoms are improving", "getting better")):
         topic_name = state.active_topic or (next(iter(state.complaints.keys()), "symptom"))

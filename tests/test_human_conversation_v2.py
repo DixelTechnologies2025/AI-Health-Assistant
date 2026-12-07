@@ -34,8 +34,12 @@ def test_validator_10_and_25_and_26_to_32_words():
     msg_10 = " ".join(["word"] * 9) + "?"
     assert validate_and_enforce_reply(msg_10, "COMPLETE_GUIDANCE", "active_topic: fever") == msg_10
 
+    msg_15 = " ".join(["word"] * 15) + "?"
+    assert validate_and_enforce_reply(msg_15, "COMPLETE_GUIDANCE", "active_topic: fever") == msg_15
+
     msg_25 = " ".join(["word"] * 24) + "?"
-    assert validate_and_enforce_reply(msg_25, "COMPLETE_GUIDANCE", "active_topic: fever") == msg_25
+    out = validate_and_enforce_reply(msg_25, "COMPLETE_GUIDANCE", "active_topic: fever")
+    assert out != msg_25
 
     msg_28 = " ".join(["word"] * 28) + "?"
     out_28 = validate_and_enforce_reply(msg_28, "COMPLETE_GUIDANCE", "active_topic: headache")
@@ -323,6 +327,23 @@ def test_temperature_clarification_all_variants():
         update_state_from_turn(st, msg, [])
         assert st.temperature == expected, f"{msg}: expected {expected}, got {st.temperature}"
         assert st.temperature_unit_ambiguous is False
+
+
+def test_fever_yes_temp_and_no_repeat_flow():
+    """Verify Fever -> Since yesterday -> Yes (asks measured temp) -> 101 (101°F)."""
+    from backend.chat.pipeline import run_pipeline
+
+    cid = f"flow_{uuid.uuid4()}"
+    st = get_or_create_state(cid)
+    update_state_from_turn(st, "Fever", [])
+    update_state_from_turn(st, "Since yesterday", [])
+    st.pending_slot = "temperature"
+
+    reply_yes = "".join(e["text"] for e in run_pipeline("Yes", [], conversation_id=cid) if e.get("type") == "token")
+    assert "what temperature did you measure" in reply_yes.lower()
+
+    update_state_from_turn(st, "101", [])
+    assert st.temperature == "101°F"
 
 
 def test_cannot_keep_any_fluids_down_safety():
