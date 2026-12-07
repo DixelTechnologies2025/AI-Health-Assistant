@@ -829,6 +829,32 @@ async def websocket_chat(websocket: WebSocket) -> None:
             if elapsed_ms > LATENCY_WARN_MS:
                 print(f"[LATENCY WARN] pipeline_ms={elapsed_ms:.1f}")
 
+            # Automatically save meaningful health details to authenticated user's account memory
+            from backend.chat.account_memory import authenticate_token, save_health_record
+            auth_user_id = authenticate_token(payload.get("authToken"))
+            if auth_user_id:
+                st = get_or_create_state(active_conversation_id)
+                conditions = list(st.complaints.keys())
+                if st.active_topic and st.active_topic not in conditions:
+                    conditions.append(st.active_topic)
+                notes: list[str] = []
+                if st.temperature:
+                    notes.append(f"temperature: {st.temperature}")
+                for comp in st.complaints.values():
+                    dur = comp.data.get("duration")
+                    if dur:
+                        notes.append(f"duration: {dur}")
+                if conditions or st.allergies or notes:
+                    save_health_record(
+                        auth_user_id,
+                        st.subject_relation or "self",
+                        member_label=st.subject_label or st.subject_relation or "self",
+                        age=st.patient_age,
+                        conditions=conditions,
+                        allergies=st.allergies,
+                        notes=notes,
+                    )
+
     except WebSocketDisconnect:
         print(f"[WS DISCONNECT] Client: {client_host}, Conversation: {active_conversation_id}")
     except Exception as exc:

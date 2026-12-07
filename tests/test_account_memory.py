@@ -175,3 +175,48 @@ def test_new_chat_recovery_followup_and_new_symptom(tmp_path, monkeypatch):
     # User with no saved history gets None from build_recovery_followup_hint (normal greeting preserved)
     u_empty = register_user("raju", "pass1234", db_path=db)
     assert build_recovery_followup_hint(u_empty["auth_token"], db_path=db) is None
+
+
+def test_auto_save_from_conversation_state_and_greeting_ignored(tmp_path, monkeypatch):
+    """Verify Chat 1 state saves mother's fever/101.5°F/duration and Chat 2 'Hi' recalls it."""
+    from backend.chat.account_memory import build_recovery_followup_hint
+    from backend.chat.conversation_state import get_or_create_state, update_state_from_turn
+
+    db = str(tmp_path / "acct_auto.db")
+    monkeypatch.setenv("CAREPULSE_ACCOUNT_DB_PATH", db)
+
+    u = register_user("kiran", "pass1234", db_path=db)
+
+    # Ordinary greeting does not produce health conditions/notes to save
+    st_hi = get_or_create_state("chat_hi_only")
+    update_state_from_turn(st_hi, "Hi", [])
+    assert not st_hi.complaints and not st_hi.active_topic
+
+    # Chat 1: mother's fever of 101.5°F for two days
+    st1 = get_or_create_state("chat_1_mother")
+    update_state_from_turn(st1, "My mother had a fever of 101.5°F for two days.", [])
+    conditions = list(st1.complaints.keys())
+    notes = []
+    if st1.temperature:
+        notes.append(f"temperature: {st1.temperature}")
+    for comp in st1.complaints.values():
+        if comp.data.get("duration"):
+            notes.append(f"duration: {comp.data['duration']}")
+    assert conditions
+    save_health_record(
+        u["user_id"],
+        st1.subject_relation or "self",
+        member_label=st1.subject_label or st1.subject_relation or "self",
+        age=st1.patient_age,
+        conditions=conditions,
+        allergies=st1.allergies,
+        notes=notes,
+        db_path=db,
+    )
+
+    # Chat 2: new chat "Hi" recalls mother's fever
+    followup = build_recovery_followup_hint(u["auth_token"], db_path=db)
+    assert followup is not None
+    assert "mother" in followup.lower()
+    assert "fever" in followup.lower()
+    assert "feeling better now?" in followup.lower()
