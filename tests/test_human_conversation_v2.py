@@ -321,6 +321,50 @@ def test_ambiguous_temperature_unit_and_recovery_confirmation():
     assert "completely gone away" in reply_rec.lower()
 
 
+def test_temperature_clarification_all_variants():
+    """Cover 101->101f, 101->F, 101->101c, and direct 101f without repeating clarification."""
+    from backend.chat.pipeline import run_pipeline
+
+    # 1. 101 -> 101f
+    c1 = f"t_101f_{uuid.uuid4()}"
+    s1 = get_or_create_state(c1)
+    update_state_from_turn(s1, "I have fever", [])
+    s1.pending_slot = "temperature"
+    update_state_from_turn(s1, "101", [])
+    assert "101°F or 101°C" in "".join(e["text"] for e in run_pipeline("101", [], conversation_id=c1) if e.get("type") == "token")
+    update_state_from_turn(s1, "101f", [])
+    assert s1.temperature == "101°F"
+    assert s1.temperature_unit_ambiguous is False
+
+    # 2. 101 -> F
+    c2 = f"t_f_{uuid.uuid4()}"
+    s2 = get_or_create_state(c2)
+    update_state_from_turn(s2, "I have fever", [])
+    s2.pending_slot = "temperature"
+    update_state_from_turn(s2, "101", [])
+    assert s2.temperature_unit_ambiguous is True
+    update_state_from_turn(s2, "F", [])
+    assert s2.temperature == "101°F"
+    assert s2.temperature_unit_ambiguous is False
+
+    # 3. 101 -> 101c
+    c3 = f"t_c_{uuid.uuid4()}"
+    s3 = get_or_create_state(c3)
+    update_state_from_turn(s3, "I have fever", [])
+    s3.pending_slot = "temperature"
+    update_state_from_turn(s3, "101", [])
+    update_state_from_turn(s3, "101c", [])
+    assert s3.temperature == "101°C"
+    assert s3.temperature_unit_ambiguous is False
+
+    # 4. Direct 101f -> no clarification
+    c4 = f"t_dir_{uuid.uuid4()}"
+    s4 = get_or_create_state(c4)
+    update_state_from_turn(s4, "I have fever 101f", [])
+    assert s4.temperature == "101°F"
+    assert s4.temperature_unit_ambiguous is False
+
+
 def test_cannot_keep_any_fluids_down_safety():
     """Verify 'I cannot keep any fluids down at all' triggers dehydration safety guidance."""
     reply = _check_direct_safety_question("I cannot keep any fluids down at all")

@@ -963,12 +963,12 @@ def update_state_from_turn(
 
     # 4. Explicit values volunteered outside the pending question
     if state.temperature_unit_ambiguous and state.raw_temperature_value:
-        if re.search(r"\b(f|fahrenheit)\b", norm):
+        if re.search(r"(?:\d\s*°?\s*f\b|\bf\b|\bfahrenheit\b)", norm):
             state.temperature = f"{state.raw_temperature_value}°F"
             state.temperature_unit_ambiguous = False
             state.raw_temperature_value = None
             state.new_facts.append(("temperature", state.temperature))
-        elif re.search(r"\b(c|celsius|centigrade)\b", norm):
+        elif re.search(r"(?:\d\s*°?\s*c\b|\bc\b|\bcelsius\b|\bcentigrade\b)", norm):
             state.temperature = f"{state.raw_temperature_value}°C"
             state.temperature_unit_ambiguous = False
             state.raw_temperature_value = None
