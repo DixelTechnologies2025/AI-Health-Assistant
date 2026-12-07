@@ -160,9 +160,20 @@ export class App {
 
   private responseStartTime = 0;
 
+  private greetingTimer?: ReturnType<typeof setInterval>;
+  protected readonly currentHour = signal(new Date().getHours());
+
   constructor() {
     this.restoreFromStorage();
     this.restoreAuthSession();
+    if (typeof window !== 'undefined') {
+      this.greetingTimer = setInterval(() => {
+        const h = new Date().getHours();
+        if (this.currentHour() !== h) {
+          this.currentHour.set(h);
+        }
+      }, 60_000);
+    }
     void this.loadActiveCategories();
 
     this.socket.events$
@@ -385,6 +396,25 @@ export class App {
     this.authError.set('');
     this.authSuccess.set('');
     this.started.set(false);
+  }
+
+  protected getTimeGreeting(): string {
+    const hour = this.currentHour();
+    let label = 'Good night';
+    let emoji = '🌙';
+    if (hour >= 5 && hour < 12) {
+      label = 'Good morning';
+      emoji = '☀️';
+    } else if (hour >= 12 && hour < 17) {
+      label = 'Good afternoon';
+      emoji = '🌤️';
+    } else if (hour >= 17 && hour < 21) {
+      label = 'Good evening';
+      emoji = '🌆';
+    }
+    const rawName = (this.userName().trim() || this.authLoggedInUser() || '').trim();
+    const firstName = rawName ? rawName.split(/\s+/)[0] : '';
+    return firstName ? `${label}, ${firstName}! ${emoji}` : `${label}! ${emoji}`;
   }
 
   protected startChat(): void {

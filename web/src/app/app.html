@@ -292,8 +292,9 @@
         @if (messages().length === 0) {
           <div class="hero-chat-focus anim-fade-up">
             <h1 class="hero-title">
-              Calm, caring health guidance for <span class="cap-name">{{ userName() }}</span> &amp; family
+              {{ getTimeGreeting() }}
             </h1>
+            <p class="hero-subtitle">Calm, caring health guidance for you and your family.</p>
 
             <div class="hero-cta-row">
               <button
