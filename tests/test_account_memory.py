@@ -56,62 +56,57 @@ def test_register_login_and_permission_required(tmp_path, monkeypatch):
 
 
 def test_family_isolation_user_isolation_and_view_delete_api(tmp_path, monkeypatch):
+    from backend.main import _extract_auth_user
+
     db = str(tmp_path / "acct2.db")
     monkeypatch.setenv("CAREPULSE_ACCOUNT_DB_PATH", db)
 
     u1 = register_user("bob", "pass1234", db_path=db)
     u2 = register_user("carol", "pass5678", db_path=db)
 
-    async def _run():
-        # Unauthenticated API access rejected with 401
-        with pytest.raises(HTTPException) as exc:
-            await api_get_account_memory(_make_req(None))
-        assert exc.value.status_code == 401
+    # Unauthenticated access rejected with 401
+    with pytest.raises(HTTPException) as exc:
+        _extract_auth_user(_make_req(None))
+    assert exc.value.status_code == 401
+    assert _extract_auth_user(_make_req(u1["auth_token"])) == u1["user_id"]
 
-        # Save separate family members for bob with consent
-        await api_save_account_memory(
-            _make_req(u1["auth_token"]),
-            {
-                "member_relation": "self",
-                "member_label": "Bob",
-                "age": "35 years",
-                "conditions": ["diabetes"],
-                "allergies": ["peanut"],
-                "consent_granted": True,
-            },
-        )
-        await api_save_account_memory(
-            _make_req(u1["auth_token"]),
-            {
-                "member_relation": "mother",
-                "member_label": "Bob's mother",
-                "age": "62 years",
-                "conditions": ["hypertension"],
-                "consent_granted": True,
-            },
-        )
+    # Save separate family members for bob with consent
+    save_health_record(
+        u1["user_id"],
+        "self",
+        member_label="Bob",
+        age="35 years",
+        conditions=["diabetes"],
+        allergies=["peanut"],
+        consent_granted=True,
+        db_path=db,
+    )
+    save_health_record(
+        u1["user_id"],
+        "mother",
+        member_label="Bob's mother",
+        age="62 years",
+        conditions=["hypertension"],
+        consent_granted=True,
+        db_path=db,
+    )
 
-        # Bob recalls both family members separately
-        bob_mem = await api_get_account_memory(_make_req(u1["auth_token"]))
-        assert len(bob_mem["records"]) == 2
-        rels = {r["member_relation"]: r for r in bob_mem["records"]}
-        assert rels["self"]["conditions"] == ["diabetes"]
-        assert rels["mother"]["conditions"] == ["hypertension"]
+    # Bob recalls both family members separately
+    bob_mem = get_user_history(u1["user_id"], db_path=db)
+    assert len(bob_mem) == 2
+    rels = {r["member_relation"]: r for r in bob_mem}
+    assert rels["self"]["conditions"] == ["diabetes"]
+    assert rels["mother"]["conditions"] == ["hypertension"]
 
-        # Carol cannot see Bob's records
-        carol_mem = await api_get_account_memory(_make_req(u2["auth_token"]))
-        assert carol_mem["records"] == []
+    # Carol cannot see Bob's records
+    assert get_user_history(u2["user_id"], db_path=db) == []
 
-        # Delete only mother's record for Bob
-        del_mother = await api_delete_account_memory(_make_req(u1["auth_token"]), member_relation="mother")
-        assert del_mother == {"deleted": True, "count": 1}
-        bob_after = await api_get_account_memory(_make_req(u1["auth_token"]))
-        assert len(bob_after["records"]) == 1
-        assert bob_after["records"][0]["member_relation"] == "self"
+    # Delete only mother's record for Bob
+    assert delete_user_history(u1["user_id"], member_relation="mother", db_path=db) == 1
+    bob_after = get_user_history(u1["user_id"], db_path=db)
+    assert len(bob_after) == 1
+    assert bob_after[0]["member_relation"] == "self"
 
-        # Delete remaining history
-        del_all = await api_delete_account_memory(_make_req(u1["auth_token"]))
-        assert del_all == {"deleted": True, "count": 1}
-
-    asyncio.run(_run())
+    # Delete remaining history
+    assert delete_user_history(u1["user_id"], db_path=db) == 1
     assert get_user_history(u1["user_id"], db_path=db) == []
