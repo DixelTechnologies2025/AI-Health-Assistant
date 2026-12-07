@@ -933,6 +933,32 @@ def run_pipeline(
         yield {"type": "done"}
         return
 
+    if not fluid_conds and re.search(r"\bhow much water\b", q_low):
+        reply = (
+            "Most healthy adults need around 2 to 3 liters (8 to 10 glasses) of water a day, "
+            "or slightly more in warm weather or mild fever. If you have a kidney, heart, or liver condition, follow your doctor's fluid limit."
+        )
+        yield {"type": "token", "text": reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # 2. When a second fluid-risk condition (e.g., heart condition) is added after kidney disease, acknowledge BOTH
+    if fluid_conds and state.renal_restrictions_status == "asked" and any(
+        k in q_low for k in ("heart", "cardiac", "liver", "water", "fluid", "drink")
+    ):
+        cond_phrase = " and ".join(c.lower() for c in fluid_conds)
+        reply = (
+            f"Since you have both {cond_phrase}, do not increase your water intake on your own. "
+            "Your doctor needs to set one combined daily fluid limit that is safe for both conditions."
+        )
+        yield {"type": "token", "text": reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     # Generic body pain without active topic
     if not state.active_topic and has_generic_symptom(q_low):
         reply = (
