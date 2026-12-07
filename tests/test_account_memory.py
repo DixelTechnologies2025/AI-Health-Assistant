@@ -141,3 +141,33 @@ def test_cross_chat_websocket_mother_history_recall(tmp_path, monkeypatch):
 
     # Conversation ID alone never resolves to an account
     assert build_account_memory_context("brand_new_chat_999", db_path=db) is None
+
+
+def test_new_chat_recovery_followup_and_new_symptom(tmp_path, monkeypatch):
+    """Verify new chat asks about recovery first for 'Hi' and also acknowledges new symptoms."""
+    from backend.chat.account_memory import build_account_memory_context, build_recovery_followup_hint
+
+    db = str(tmp_path / "acct_recovery.db")
+    monkeypatch.setenv("CAREPULSE_ACCOUNT_DB_PATH", db)
+
+    u = register_user("anita", "pass1234", db_path=db)
+    # Automatically saves without needing explicit consent_granted=True
+    res = save_health_record(
+        u["user_id"],
+        "mother",
+        member_label="mother",
+        conditions=["fever"],
+        notes=["duration: 2 days", "temperature: 101.5°F"],
+        db_path=db,
+    )
+    assert res["saved"] is True
+
+    # New chat greeting ("Hi") -> recovery follow-up
+    followup = build_recovery_followup_hint(u["auth_token"], db_path=db)
+    assert followup == "Last time, you mentioned your mother had a fever of 101.5°F. Is she feeling better now?"
+
+    # New chat with new symptom ("I have a headache") -> context instructs AI to ask recovery AND acknowledge new symptom
+    ctx = build_account_memory_context(u["auth_token"], db_path=db)
+    assert ctx is not None
+    assert "acknowledge the new symptom too" in ctx
+    assert "Avoid repeating old questions" in ctx

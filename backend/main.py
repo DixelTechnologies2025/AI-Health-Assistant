@@ -268,7 +268,7 @@ async def api_save_account_memory(request: Request, payload: dict[str, Any]):
     return save_health_record(
         user_id,
         str(payload.get("member_relation") or "self"),
-        consent_granted=bool(payload.get("consent_granted", False)),
+        consent_granted=bool(payload.get("consent_granted", True)),
         member_label=str(payload.get("member_label") or ""),
         age=payload.get("age"),
         conditions=payload.get("conditions") or [],

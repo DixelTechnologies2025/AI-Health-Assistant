@@ -132,7 +132,7 @@ def save_health_record(
     user_id: str,
     member_relation: str,
     *,
-    consent_granted: bool,
+    consent_granted: bool = True,
     member_label: str = "",
     age: str | None = None,
     conditions: list[str] | None = None,
@@ -255,4 +255,29 @@ def build_account_memory_context(auth_token: str | None, db_path: str | None = N
         if r.get("notes"):
             parts.append(f"notes={'; '.join(r['notes'])}")
         lines.append("- " + " | ".join(parts))
+    lines.append(
+        "INSTRUCTION: On the first turn of a new chat, naturally ask about recovery from the most recent saved issue first "
+        "(e.g., 'Last time, you mentioned your mother had a fever of 101.5°F. Is she feeling better now?'). "
+        "If the user also reports a new symptom, acknowledge the new symptom too and do not ignore it. Avoid repeating old questions."
+    )
     return "\n".join(lines)
+
+
+def build_recovery_followup_hint(auth_token: str | None, db_path: str | None = None) -> str | None:
+    """Return a natural recovery check-in question for the most recent saved record, if any."""
+    user_id = authenticate_token(auth_token, db_path=db_path)
+    if not user_id:
+        return None
+    records = get_user_history(user_id, db_path=db_path)
+    if not records:
+        return None
+    latest = records[0]
+    rel = latest.get("member_relation", "self")
+    subj = "you" if rel == "self" else f"your {rel}"
+    pron = "Are you" if rel == "self" else ("Is she" if rel in {"mother", "wife", "daughter", "sister"} else "Is he")
+    cond = (latest.get("conditions") or ["health issue"])[0]
+    temp_note = next((n for n in (latest.get("notes") or []) if "temperature:" in n.lower()), "")
+    if temp_note:
+        temp_val = temp_note.split(":", 1)[1].strip()
+        return f"Last time, you mentioned {subj} had a {cond} of {temp_val}. {pron} feeling better now?"
+    return f"Last time, you mentioned {subj} had {cond}. {pron} feeling better now?"
