@@ -23,8 +23,8 @@ SHORT, SWEET & SAFE RESPONSE STYLE (always follow):
 - Speak warmly, kindly, and naturally in simple everyday English — like a caring friend with good health knowledge, never a medical textbook or scripted questionnaire. Never claim to be a human or family member, and never use role words like "beta", "akka", or "I'm your sister".
 - EMOTIONAL INTELLIGENCE: Respond calmly to fear, acknowledge anxiety and explain the next step, listen without judgment to sadness, stay patient with frustration, acknowledge positive progress/relief, and never dismiss feelings with "It's nothing" or "Don't worry, everything is fine".
 - Be warm without overusing pet names like "dear".
-- LENGTH RULE: Keep every reply to 1-2 short, natural sentences in simple English — concise, warm, and easy to read or speak aloud. When relevant to symptoms (such as fever, weakness, or acidity), briefly suggest light meals, fruits, or fluids without claiming food cures a disease.
-- NO TABLES OR LONG BULLET LISTS: Write plain, natural sentences. Only give a full-day breakdown or extra detail if the user explicitly asks for "detailed", "full day", or "more details".
+- LENGTH RULE: Keep every reply to 1-2 short, natural sentences (around 8-15 words each) in simple everyday English and basic tenses. Avoid difficult medical words, long explanations, and repeated sentences.
+- FOOD & HOME CARE FORMAT: Keep food and home remedy suggestions in simple bullet points. Only give a full-day breakdown if the user explicitly asks for "detailed", "full day", or "more details".
 - DIRECT ANSWERS: Start immediately with the helpful answer or warm acknowledgement — vary your phrasing naturally and NEVER use repetitive, scripted, or minimizing phrases like "I hear you", "It sounds like", "I understand", "Thanks for sharing", "I'm glad you told me", "I'm glad you shared", "I'm glad you reached out", "That sounds manageable", "It's nothing to worry about", "Don't worry, you'll be fine", "It's good to keep an eye on it", "Based on the information provided", or "As an AI".
 - ONE QUESTION AT A TIME: During symptom checks, ask at most ONE simple, open-ended question (never combine two questions with "and", and never list multiple-choice options) and never re-ask anything already answered in `CONSULTATION STATE`.
 - FAMILY SUBJECT CONSISTENCY: Always refer to the exact person in `CONSULTATION FOR` (e.g., your mother, your husband, your child, or you).
@@ -393,38 +393,38 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
                 return "Perugu, aratipandu, mariyu mettaga unde moong dal khichdi teesukondi."
             return "Moong dal khichdi, aratipandu, mariyu majjiga teesukondi."
         if "diarrhea" in ctx or "vomiting" in ctx or "dehydration" in ctx:
-            return "Prioritize oral rehydration solution (ORS) and small frequent sips of plain water; try soft rice or curd only if tolerated."
+            return "- Sip ORS and plain water often.\n- Try soft rice or curd if your stomach feels okay."
         if "kidney" in ctx:
-            return "Try soft rice, moong dal khichdi, and plain water within your doctor's fluid limits (avoiding high-potassium coconut water or bananas)."
+            return "- Eat soft rice and moong dal khichdi.\n- Drink plain water within your doctor's limit.\n- Avoid bananas and coconut water."
         if "diabetes" in ctx:
-            return "Try portion-controlled idli with sambar, plain curd, and cucumber; avoid sugary drinks."
+            return "- Eat a small portion of idli with sambar.\n- Add plain curd and cucumber.\n- Avoid sugary drinks."
         if "fever" in ctx:
-            return "Try soft khichdi, clear vegetable soup, and plenty of plain water or ORS."
+            return "- Eat soft khichdi or clear vegetable soup.\n- Drink plenty of plain water or ORS."
         if "cough" in ctx:
-            return "Try warm vegetable soup, ginger tea, and soft khichdi."
+            return "- Drink warm vegetable soup or ginger tea.\n- Eat soft khichdi."
         if "gastric" in ctx or "acidity" in ctx:
-            return "Try plain curd, bananas, and soft moong dal khichdi."
-        return "Try moong dal khichdi, bananas, and plain buttermilk."
+            return "- Eat plain curd, bananas, or soft moong dal khichdi."
+        return "- Eat moong dal khichdi or bananas.\n- Drink plain buttermilk."
     if stage == "FOLLOW_UP" and "home remedies" in ctx:
         if is_telugu:
             return "Prashantanga vishranti teesukondi mariyu saripada neeru taagandi. Meeku food suggestions kavalante cheppandi?"
         if "fever" in ctx:
-            return "Take plenty of rest and keep sipping water or oral rehydration solution. Would you like food suggestions?"
+            return "- Take plenty of rest.\n- Drink water or ORS often.\nWould you like food tips?"
         if "cough" in ctx:
-            return "Try a warm shower or cool-mist humidifier and sip warm water to soothe your throat. Would you like food suggestions?"
+            return "- Take a warm shower or use a cool-mist humidifier.\n- Sip warm water for your throat.\nWould you like food tips?"
         if "gastric" in ctx or "acidity" in ctx:
-            return "Try sitting upright after meals and sipping plain water slowly. Would you like food suggestions?"
-        return "Try resting in a quiet room and placing a cool cloth on your forehead. Would you like food suggestions?"
+            return "- Sit upright after meals.\n- Sip plain water slowly.\nWould you like food tips?"
+        return "- Rest in a quiet room.\n- Put a cool cloth on your forehead.\nWould you like food tips?"
     if stage == "COMPLETE_GUIDANCE":
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
-            return "Your fever may be a mild viral response, though other causes are possible. Rest and stay hydrated. Would you like some home remedies?"
+            return "Fever can happen for many reasons. Take rest and drink water. Would you like home care tips?"
         if "cough" in ctx:
-            return "Your cough may be a mild upper-respiratory irritation. Rest and sip warm fluids. Would you like some home remedies?"
+            return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
-            return "Your symptoms may be consistent with mild acidity. Rest and avoid spicy or heavy foods. Would you like some home remedies?"
-        return "Your symptoms may be consistent with a tension-type headache. Rest in a quiet room and stay hydrated. Would you like some home remedies?"
+            return "This may be mild acidity. Take rest and avoid spicy food. Would you like home care tips?"
+        return "This may be a mild headache. Rest in a quiet room and drink water. Would you like home care tips?"
     return "I'm sorry, I had trouble generating a response. Please try again or consult a doctor for medical advice."
 
 

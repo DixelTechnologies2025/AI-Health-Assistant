@@ -856,6 +856,8 @@ def update_state_from_turn(
             state.conditions = []
             state.allergies = []
             state.profile_synced_for_self = False
+        if rel != state.subject_relation:
+            state.active_topic = None
         state.subject_relation = rel
         state.subject_label = label
         state.subject_pronoun = pron

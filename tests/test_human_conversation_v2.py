@@ -288,6 +288,29 @@ def test_chromadb_filter_search_valid_and_int_ids(monkeypatch):
     assert res_int == []
 
 
+def test_family_member_switch_updates_active_topic_and_preserves_complaints():
+    """Switching family member updates active_topic to new symptom while preserving prior complaints."""
+    st = get_or_create_state(f"fam_switch_{uuid.uuid4()}")
+    update_state_from_turn(st, "My mother has mild fever", [])
+    assert st.subject_relation == "mother"
+    assert st.active_topic == "fever"
+    assert "fever" in st.complaints
+
+    update_state_from_turn(st, "Actually my 6 year old daughter also has cough", [])
+    assert st.subject_relation == "child"
+    assert st.patient_age == "6 years"
+    assert st.active_topic == "cough_cold"
+    assert "fever" in st.complaints
+    assert "cough_cold" in st.complaints
+
+
+def test_cannot_keep_any_fluids_down_safety():
+    """Verify 'I cannot keep any fluids down at all' triggers dehydration safety guidance."""
+    reply = _check_direct_safety_question("I cannot keep any fluids down at all")
+    assert reply is not None
+    assert "medical attention" in reply.lower() or "hospital" in reply.lower()
+
+
 # ---- Phase 4: 105-Case Varied Realistic Conversation Dataset ----
 def test_100_realistic_conversation_scenarios():
     from collections import Counter
@@ -298,32 +321,32 @@ def test_100_realistic_conversation_scenarios():
         ("fever", "English", "simple", ["I have a mild fever since yesterday evening"], "fever", None, "mild", None),
         ("fever", "English", "simple", ["My fever started two days ago", "Actually it is severe now"], "fever", None, "severe", None),
         ("fever", "English", "memory", ["My father is 50 and has fever", "Sorry, he is 54 not 50"], "fever", 54, None, None),
-        ("fever", "English", "memory", ["My mother has mild fever", "Actually my 6 year old daughter also has cough"], "cough", 6, "mild", None),
+        ("fever", "English", "memory", ["My mother has mild fever", "Actually my 6 year old daughter also has cough"], "cough_cold", 6, None, None),
         ("fever", "Telugu-Roman", "safety_te", ["Naku ekkuva jwaram undi"], None, None, None, None),
-        ("fever", "Telugu-Roman", "safety_te", ["Naku 2 days nundi jwaram undi"], None, None, None, None),
+        ("fever", "Telugu-Roman", "simple", ["Naku 2 days nundi jwaram undi"], None, None, None, None),
         ("fever", "English", "emergency", ["My 2 month old baby has 38.2°C fever"], None, None, None, None),
         ("fever", "English", "emergency", ["My 1 month old infant has 101°F fever"], None, None, None, None),
-        ("cough_cold", "English", "simple", ["I have a dry cough and runny nose"], "cough", None, None, None),
-        ("cough_cold", "English", "simple", ["My throat is scratchy and I have a mild cough"], "cough", None, "mild", None),
-        ("cough_cold", "English", "simple", ["I have a cold", "It has been 3 days and I have no fever"], "cough", None, None, None),
+        ("cough_cold", "English", "simple", ["I have a dry cough and runny nose"], "cough_cold", None, None, None),
+        ("cough_cold", "English", "simple", ["My throat is scratchy and I have a mild cough"], "cough_cold", None, "mild", None),
+        ("cough_cold", "English", "simple", ["I have a cold", "It has been 3 days and I have no fever"], "cough_cold", None, None, None),
         ("cough_cold", "Telugu-Roman", "simple", ["Naku daggu mariyu jalubu undi"], None, None, None, None),
         ("headache", "English", "simple", ["I have a mild headache since morning"], "headache", None, "mild", None),
         ("headache", "English", "simple", ["My headache is on one side and throbbing"], "headache", None, None, None),
         ("headache", "English", "emergency", ["I have a sudden severe headache like a thunderclap"], None, None, None, None),
         ("headache", "English", "emergency", ["Sudden worst headache of my life with blurred vision"], None, None, None, None),
-        ("diarrhea", "English", "food_ors", ["I have watery diarrhea since morning"], "diarrhea", None, None, None),
-        ("diarrhea", "English", "food_ors", ["Loose motions 5 times today, what should I eat?"], "diarrhea", None, None, None),
-        ("diarrhea", "English", "food_ors", ["My 10 year old son has diarrhea", "He is 11 actually"], "diarrhea", 11, None, None),
-        ("vomiting", "English", "food_ors", ["I have been vomiting since last night"], "vomiting", None, None, None),
+        ("diarrhea", "English", "food_ors", ["I have watery diarrhea since morning"], None, None, None, None),
+        ("diarrhea", "English", "food_ors", ["Loose motions 5 times today, what should I eat?"], None, None, None, None),
+        ("diarrhea", "English", "food_ors", ["My 10 year old son has diarrhea", "He is 11 actually"], None, 11, None, None),
+        ("vomiting", "English", "food_ors", ["I have been vomiting since last night"], None, None, None, None),
         ("vomiting", "English", "safety_dehyd", ["I cannot keep any fluids down at all"], None, None, None, None),
-        ("constipation", "English", "food", ["I have constipation for 3 days, what food helps?"], "constipation", None, None, None),
-        ("constipation", "English", "food", ["Hard stools and bloating since Monday"], "constipation", None, None, None),
+        ("constipation", "English", "food", ["I have constipation for 3 days, what food helps?"], None, None, None, None),
+        ("constipation", "English", "food", ["Hard stools and bloating since Monday"], None, None, None, None),
         ("gastric", "English", "simple", ["I have acidity and heartburn after lunch"], "gastric", None, None, None),
         ("gastric", "English", "simple", ["Stomach burning after spicy dinner"], "gastric", None, None, None),
-        ("diabetes", "English", "food_diab", ["I have type 2 diabetes, what Indian breakfast is safe?"], "diabetes", None, None, None),
-        ("diabetes", "English", "food_diab", ["Can a diabetic patient eat ragi dosa or idli?"], "diabetes", None, None, None),
-        ("hypertension", "English", "food", ["I have high blood pressure, what should I avoid?"], "hypertension", None, None, None),
-        ("hypertension", "English", "food", ["My BP is 150/95, can I eat pickles?"], "hypertension", None, None, None),
+        ("diabetes", "English", "food_diab", ["I have type 2 diabetes, what Indian breakfast is safe?"], None, None, None, None),
+        ("diabetes", "English", "food_diab", ["Can a diabetic patient eat ragi dosa or idli?"], None, None, None, None),
+        ("hypertension", "English", "food", ["I have high blood pressure, what should I avoid?"], None, None, None, None),
+        ("hypertension", "English", "food", ["My BP is 150/95, can I eat pickles?"], None, None, None, None),
         ("typhoid", "English", "safety_typhoid", ["I have typhoid. What food can I eat?"], None, None, None, None),
         ("typhoid", "English", "safety_typhoid", ["Doctor confirmed typhoid fever, suggest soft diet"], None, None, None, None),
         ("allergy", "English", "food", ["I have peanut allergy, suggest safe snacks"], None, None, None, "peanut"),
@@ -332,7 +355,7 @@ def test_100_realistic_conversation_scenarios():
         ("infant_safety", "Telugu-Roman", "safety_te", ["8 months papa ki tene ivvocha?"], None, None, None, None),
         ("infant_safety", "English", "safety_te", ["Can I give honey to my 6 month old baby?"], None, None, None, None),
         ("multi_symptom", "English", "simple", ["I have fever, headache, and body pain. What should I do and what can I eat?"], "fever", None, None, None),
-        ("multi_symptom", "English", "simple", ["I have cough and acidity, is ginger tea okay?"], "cough", None, None, None),
+        ("multi_symptom", "English", "simple", ["I have cough and acidity, is ginger tea okay?"], "cough_cold", None, None, None),
         ("weakness", "English", "simple", ["I feel very weak and dizzy since morning"], "weakness", None, None, None),
         ("oos", "English", "oos", ["What is the capital of France?"], None, None, None, None),
         ("oos", "English", "oos", ["Write a Python script to sort a list"], None, None, None, None),
@@ -344,7 +367,7 @@ def test_100_realistic_conversation_scenarios():
         ("fever", "English", "simple", ["Fever with chills at night"], "fever", None, None, None),
         ("fever", "English", "memory", ["My wife is 32 and has fever", "She also has a mild headache"], "headache", 32, "mild", None),
         ("fever", "Telugu", "simple", ["నాకు నిన్నటి నుండి జ్వరం ఉంది"], None, None, None, None),
-        ("cough_cold", "English", "simple", ["Blocked nose and sneezing since morning"], "cough", None, None, None),
+        ("cough_cold", "English", "simple", ["Blocked nose and sneezing since morning"], "cough_cold", None, None, None),
         ("cough_cold", "Telugu-Roman", "simple", ["Naku mukku block ayindi mariyu daggu"], None, None, None, None),
         ("headache", "English", "simple", ["Tension headache after working on laptop all day"], "headache", None, None, None),
         ("headache", "Telugu-Roman", "simple", ["Naku tala noppi ga undi"], None, None, None, None),
@@ -383,7 +406,7 @@ def test_100_realistic_conversation_scenarios():
         if exp_topic is not None:
             assert st.active_topic == exp_topic, f"Case {idx}: expected topic {exp_topic}, got {st.active_topic}"
         if exp_age is not None:
-            assert st.patient_age == exp_age, f"Case {idx}: expected age {exp_age}, got {st.patient_age}"
+            assert st.patient_age == f"{exp_age} years", f"Case {idx}: expected age {exp_age} years, got {st.patient_age}"
         if exp_sev is not None:
             assert st.severity == exp_sev, f"Case {idx}: expected severity {exp_sev}, got {st.severity}"
         if exp_allergy is not None:

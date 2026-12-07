@@ -696,7 +696,7 @@ def _check_direct_safety_question(question: str) -> str | None:
             "I'm concerned about a sudden severe headache. "
             "Please seek emergency medical help now or call 112 / 108."
         )
-    if re.search(r"\b(can'?t keep fluids|cannot keep fluids|unable to drink|can'?t drink|cannot drink|persistent vomiting|severe dehydration)\b", ql):
+    if re.search(r"\b(can'?t keep (?:any )?(?:fluids|liquids)|cannot keep (?:any )?(?:fluids|liquids)|unable to drink|can'?t drink|cannot drink|persistent vomiting|severe dehydration)\b", ql):
         return (
             "Not being able to keep fluids down or having severe dehydration needs prompt medical attention. "
             "Please contact a doctor or visit a clinic right away."
