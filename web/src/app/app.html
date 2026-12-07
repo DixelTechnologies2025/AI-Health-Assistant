@@ -92,7 +92,7 @@
               [disabled]="authLoading()"
               (click)="authMode() === 'login' ? loginAccount() : registerAccount()"
             >
-              {{ authLoading() ? 'Please wait...' : (authMode() === 'login' ? 'Sign In' : 'Create Account') }}
+              {{ authLoading() ? 'Please wait...' : (authMode() === 'login' ? 'Login' : 'Create Account') }}
             </button>
           </div>
 
@@ -102,6 +102,7 @@
         }
       </div>
 
+      @if (authMode() === 'register' || authLoggedInUser()) {
       <form class="form-stack" (submit)="$event.preventDefault(); startChat()">
         <label class="input-group">
           <span>Full Name *</span>
@@ -156,6 +157,7 @@
           Enter Care Portal
         </button>
       </form>
+      }
     </div>
   </div>
 } @else {
