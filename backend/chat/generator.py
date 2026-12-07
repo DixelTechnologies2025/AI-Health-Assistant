@@ -402,6 +402,12 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
             return "Dayachesi ventane emergency medical care (112 / 108) leda daggari hospital ki vellandi."
         return "Please seek emergency medical care (112 / 108) or visit the nearest hospital right away."
     if stage.startswith("NUTRITION"):
+        if "kidney" in ctx:
+            return "- Eat soft rice and moong dal khichdi.\n- Drink plain water within your doctor's limit.\n- Avoid bananas and coconut water."
+        if re.search(r"\b(how much water|daily water|water intake|stay hydrated|hydration)\b", ctx) and not any(
+            w in ctx for w in ("heart", "fluid limit", "fluid restrict", "dialysis")
+        ):
+            return "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
         if is_telugu:
             if "fever" in ctx:
                 return "Mettaga unde khichdi, aratipandu, mariyu manchi neeru leda ORS taagandi."

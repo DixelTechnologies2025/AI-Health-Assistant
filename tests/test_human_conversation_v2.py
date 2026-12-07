@@ -320,6 +320,19 @@ def test_ambiguous_temperature_unit_and_recovery_confirmation():
     assert "viral" not in out_no_diag.lower()
     assert "bacterial" not in out_no_diag.lower()
     assert len(out_no_diag.split()) <= 15
+
+
+def test_hydration_fallback_and_kidney_safety():
+    """Verify general hydration questions get hydration advice, while kidney/unrelated water queries stay safe."""
+    hyd = _safe_api_fallback("NUTRITION_PLAN", "question: how much water should an adult drink daily?")
+    assert hyd == "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
+    assert len(hyd.split()) <= 15
+
+    kidney_hyd = _safe_api_fallback("NUTRITION_PLAN", "kidney disease, how much water should I drink?")
+    assert "doctor's limit" in kidney_hyd.lower()
+
+    unrelated = _safe_api_fallback("NUTRITION_PLAN", "active_topic: fever, drank cold water")
+    assert "khichdi" in unrelated.lower()
     assert st.temperature_unit_ambiguous is False
 
     reply_rec = "".join(e["text"] for e in run_pipeline("I am feeling better", [], conversation_id=cid) if e.get("type") == "token")
@@ -362,6 +375,19 @@ def test_fever_yes_temp_and_no_repeat_flow():
     assert "viral" not in out_no_diag.lower()
     assert "bacterial" not in out_no_diag.lower()
     assert len(out_no_diag.split()) <= 15
+
+
+def test_hydration_fallback_and_kidney_safety():
+    """Verify general hydration questions get hydration advice, while kidney/unrelated water queries stay safe."""
+    hyd = _safe_api_fallback("NUTRITION_PLAN", "question: how much water should an adult drink daily?")
+    assert hyd == "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
+    assert len(hyd.split()) <= 15
+
+    kidney_hyd = _safe_api_fallback("NUTRITION_PLAN", "kidney disease, how much water should I drink?")
+    assert "doctor's limit" in kidney_hyd.lower()
+
+    unrelated = _safe_api_fallback("NUTRITION_PLAN", "active_topic: fever, drank cold water")
+    assert "khichdi" in unrelated.lower()
 
 
 def test_cannot_keep_any_fluids_down_safety():
