@@ -86,14 +86,16 @@
               </button>
             </div>
 
-            <button
-              type="button"
-              class="auth-submit-btn"
-              [disabled]="authLoading()"
-              (click)="authMode() === 'login' ? loginAccount() : registerAccount()"
-            >
-              {{ authLoading() ? 'Please wait...' : (authMode() === 'login' ? 'Login' : 'Create Account') }}
-            </button>
+            @if (authMode() === 'login') {
+              <button
+                type="button"
+                class="auth-submit-btn"
+                [disabled]="authLoading()"
+                (click)="loginAccount()"
+              >
+                {{ authLoading() ? 'Please wait...' : 'Login' }}
+              </button>
+            }
           </div>
 
           @if (authError()) {
@@ -102,8 +104,8 @@
         }
       </div>
 
-      @if (authMode() === 'register' || authLoggedInUser()) {
-      <form class="form-stack" (submit)="$event.preventDefault(); startChat()">
+      @if (authMode() === 'register' && !authLoggedInUser()) {
+      <form class="form-stack" (submit)="$event.preventDefault(); registerAccount()">
         <label class="input-group">
           <span>Full Name *</span>
           <input
@@ -151,10 +153,10 @@
 
         <button
           type="submit"
-          class="btn-accent btn-block"
-          [disabled]="!userName().trim() || !age().trim() || !gender()"
+          class="auth-submit-btn"
+          [disabled]="authLoading() || !userName().trim() || !age().trim() || !gender()"
         >
-          Enter Care Portal
+          {{ authLoading() ? 'Please wait...' : 'Create Account' }}
         </button>
       </form>
       }

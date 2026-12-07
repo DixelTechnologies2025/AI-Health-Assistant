@@ -344,6 +344,11 @@ export class App {
       this.authLoggedInUser.set(username);
       this.authPassword.set('');
       this.authSuccess.set(endpoint === '/api/auth/register' ? 'Account created and signed in.' : 'Signed in successfully.');
+      if (this.userName().trim() && this.age().trim() && this.gender()) {
+        this.startChat();
+      } else {
+        this.started.set(true);
+      }
     } catch {
       this.authError.set('Network error. Please try again.');
     } finally {
