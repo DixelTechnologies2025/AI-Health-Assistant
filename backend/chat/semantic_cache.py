@@ -32,6 +32,22 @@ class CacheEntry:
     created_at: float
 
 
+def compute_text_embedding(text: str, dim: int = 256) -> np.ndarray:
+    """Deterministic, zero-dependency hashed unigram+bigram embedding for semantic similarity."""
+    vec = np.zeros(dim, dtype=np.float32)
+    tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
+    for tok in tokens:
+        idx = hash(tok) % dim
+        vec[idx] += 1.0
+    for i in range(len(tokens) - 1):
+        idx = hash(f"{tokens[i]}_{tokens[i+1]}") % dim
+        vec[idx] += 1.0
+    norm = float(np.linalg.norm(vec))
+    if norm > 0.0:
+        vec /= norm
+    return vec
+
+
 class SemanticCache:
     """Bounded, TTL-expiring, cosine-similarity cache for general health-info replies."""
 
@@ -78,8 +94,10 @@ class SemanticCache:
                 best_key = key
         if best_key is not None:
             self._entries.move_to_end(best_key)
+            print(f"[SEMANTIC CACHE] HIT sim={best_sim:.3f}", flush=True)
             logger.info("[SEMANTIC CACHE] HIT sim=%.3f", best_sim)
             return self._entries[best_key].answer
+        print("[SEMANTIC CACHE] MISS", flush=True)
         logger.info("[SEMANTIC CACHE] MISS")
         return None
 

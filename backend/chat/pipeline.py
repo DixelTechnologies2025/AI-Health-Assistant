@@ -1136,17 +1136,16 @@ def run_pipeline(
         }
         record_asked_question(state)
     else:
-        from backend.chat.semantic_cache import get_semantic_cache, is_cacheable_query
+        from backend.chat.semantic_cache import compute_text_embedding, get_semantic_cache, is_cacheable_query
         cache_hit_text = None
         cache_vec = None
         cache_topic = state.active_topic or ""
         if is_cacheable_query(question, stage=str(consultation_state_prompt or ""), state=state, history_len=len(history)):
             try:
-                from backend.rag.embeddings import embed_query
-                import numpy as np
-                cache_vec = np.asarray(embed_query(question), dtype=np.float32)
+                cache_vec = compute_text_embedding(question)
                 cache_hit_text = get_semantic_cache().get(cache_vec, topic=cache_topic)
-            except Exception:
+            except Exception as exc:
+                print(f"[SEMANTIC CACHE] ERROR: {type(exc).__name__}", flush=True)
                 cache_vec = None
                 cache_hit_text = None
 

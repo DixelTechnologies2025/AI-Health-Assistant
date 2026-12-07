@@ -72,3 +72,13 @@ def test_emergency_and_personalized_queries_bypass_cache():
 
     # General single-turn health-info query -> cacheable
     assert is_cacheable_query("What is a normal fever?", stage="COMPLETE_GUIDANCE", history_len=0) is True
+
+
+def test_compute_text_embedding_hit_and_miss():
+    from backend.chat.semantic_cache import compute_text_embedding
+
+    cache = SemanticCache(threshold=0.95, ttl_seconds=3600, max_size=10)
+    v1 = compute_text_embedding("What is a normal fever?")
+    assert cache.get(v1, topic="fever", now=100.0) is None
+    cache.put("What is a normal fever?", v1, "Normal body temp is 98.6°F.", topic="fever", now=100.0)
+    assert cache.get(v1, topic="fever", now=105.0) == "Normal body temp is 98.6°F."
