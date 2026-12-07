@@ -1295,7 +1295,7 @@ def format_state_for_prompt(state: PatientConsultationState, stage: str, next_ac
             f"Dietary/fluid restriction status: {state.renal_restrictions_status}. "
             "Explain clearly that their doctor should guide safe daily fluid and food limits."
         )
-    if (state.active_topic == "fever" or "fever" in state.complaints) and not stage.startswith("INTAKE_"):
+    if (state.active_topic == "fever" or "fever" in state.complaints) and stage == "COMPLETE_GUIDANCE":
         lines.append(
             "SAFETY: Do NOT diagnose or assume the fever is viral. Mention briefly that fever can have different causes "
             "and cannot be confirmed from temperature alone."
@@ -1312,13 +1312,13 @@ _EMOTION_LEADS = {
         "That sounds worrying. Let's take this one step at a time together.",
         "I understand - it can feel scary when you're unwell. I'm here with you.",
         "It's okay to feel worried. Let's go through this carefully, one question at a time.",
-        "I hear you're concerned. We'll figure this out together, slowly and carefully.",
+        "It's completely normal to feel worried. We'll figure this out together, slowly and carefully.",
     ],
     "pain": [
         "I'm sorry you're in so much pain. Let me understand how severe it feels and what might help most.",
         "That sounds really uncomfortable. Tell me more about the pain so I can understand it better.",
         "I'm sorry you're hurting. Let's see what we can figure out about your pain.",
-        "I hear that's painful. Let me understand the details so we can help you feel better.",
+        "That sounds really painful. Let me understand the details so we can help you feel better.",
     ],
     "alone": [
         "I'm sorry you're feeling alone. I'm here to listen and help you through this.",
@@ -1329,7 +1329,7 @@ _EMOTION_LEADS = {
     "sad": [
         "I'm sorry you're feeling this way. I'm here to listen.",
         "That sounds heavy. I'm sorry you're carrying that weight.",
-        "I hear you're having a tough time. I'm here to help however I can.",
+        "Sounds like you're having a tough time. I'm here to help however I can.",
         "Thank you for sharing that. Let's take things gently from here.",
     ],
 }
@@ -1355,7 +1355,7 @@ _HEALTH_INFO_ACKS = {
 _UNWELL_RESPONSES = [
     "I'm sorry you're not feeling well. Let's understand what's happening together.",
     "I'm sorry to hear you're unwell. I'm here, and we'll figure this out together.",
-    "I hear you're not feeling your best. Let's take this slowly and understand what's going on.",
+    "Sorry you're not feeling your best. Let's take this slowly and understand what's going on.",
     "I'm sorry you're feeling off. Let's start by understanding what's bothering you most.",
 ]
 
@@ -1380,7 +1380,7 @@ def _lead_in(state: PatientConsultationState) -> str:
         if is_family:
             options = [
                 f"It's very natural to feel worried when {subj} isn't feeling well. Let's check {svars['poss']} symptoms gently step by step.",
-                f"I hear your worry about {subj}. Let's take a calm look at what's happening so we know what to do next.",
+                f"It's natural to feel worried about {subj}. Let's take a calm look at what's happening so we know what to do next.",
             ]
         else:
             options = _EMOTION_LEADS["fear"]
