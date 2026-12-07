@@ -213,6 +213,7 @@ def extract_medicines(norm: str) -> list[str]:
 
 
 _ALLERGY = re.compile(r"\ballerg(?:ic|y)\s+(?:to|with)\s+([a-z]+(?:\s+[a-z]+){0,2}?)(?=\s+(?:and|but|so|because)\b|[.,;!?]|$)")
+_ALLERGY_BEFORE = re.compile(r"\b(?:have|has|got|with)\s+([a-z]+)\s+allerg(?:y|ies)\b")
 
 
 def extract_allergies(norm: str) -> list[str]:
@@ -221,6 +222,12 @@ def extract_allergies(norm: str) -> list[str]:
         item = m.group(1).strip()
         if item and item not in out:
             out.append(item)
+    for m in _ALLERGY_BEFORE.finditer(norm):
+        item = m.group(1).strip()
+        if item and item not in {"any", "none", "no", "unknown", "a", "an", "food", "skin"} and item not in out:
+            out.append(item)
+    if out and "dairy" in norm and "dairy" not in out:
+        out.append("dairy")
     return out
 
 
@@ -234,7 +241,7 @@ _SYMPTOM_LEXICON: dict[str, str] = {
     "dizziness": r"dizz(?:y|iness)",
     "weakness": r"weak(?:ness)?|fatigue|tiredness|exhausted|tired(?! of)",
     "body pain": r"body pain|joint pain|muscle pain",
-    "diarrhea": r"diarrh?o?ea",
+    "diarrhea": r"diarrh?o?ea|loose\s+stools?",
     "constipation": r"constipation",
     "loss of appetite": r"loss of appetite|no appetite|not hungry",
     "swelling": r"swelling|swollen",
