@@ -394,6 +394,22 @@ def validate_and_enforce_reply(
     return t
 
 
+def _hydration_or_fluid_guard(question: str, conv_context: str) -> str | None:
+    """Return deterministic fluid-safety or hydration guidance for genuine hydration questions."""
+    q_low = (question or "").lower()
+    if not re.search(
+        r"\b(how much water|daily water|water intake|stay hydrated|hydration|drink more water|should i drink|can i drink|how much fluid|fluid intake|more fluids|extra water|extra fluids)\b",
+        q_low,
+    ):
+        return None
+    ctx = f"{q_low}\n{conv_context}".lower()
+    if "kidney" in ctx:
+        return "Fluid needs depend on your kidney function. Follow your doctor's prescribed limit."
+    if any(w in ctx for w in ("heart", "fluid limit", "fluid restrict", "dialysis")):
+        return "Follow your doctor's fluid limit for your condition."
+    return "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
+
+
 def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str = "") -> str:
     ctx = conv_context.lower()
     is_telugu = "telugu" in language_instruction.lower()
@@ -492,6 +508,17 @@ def stream_answer(
     logger.info(f"Streaming answer for stage: {stage}")
 
     try:
+        if not stage.startswith("URGENT"):
+            guard_reply = _hydration_or_fluid_guard(question, conv_context)
+            if guard_reply:
+                yield {"type": "token", "text": guard_reply}
+                yield {
+                    "type": "usage",
+                    "input_tokens": max(1, (len(context) + len(conv_context) + len(question)) // 4),
+                    "output_tokens": max(1, len(guard_reply) // 4),
+                }
+                return
+
         if stage.startswith("URGENT"):
             chain = urgent_chain
         elif stage.startswith("NUTRITION"):
@@ -544,6 +571,6 @@ def stream_answer(
         logger.error(f"Stream answer error: {exc}", exc_info=True)
         yield {
             "type": "token",
-            "text": _safe_api_fallback(stage, conv_context, language_instruction),
+            "text": _safe_api_fallback(stage, conv_context, lang_hint),
         }
         return

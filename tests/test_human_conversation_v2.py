@@ -374,6 +374,35 @@ def test_multi_turn_eight_turn_hydration_and_conditions():
     assert "completely gone away" in reply_rec.lower()
 
 
+def test_stream_answer_hydration_heart_kidney_and_no_name_error(monkeypatch):
+    """Verify stream_answer handles hydration/heart/kidney deterministically and never raises NameError on fallback."""
+    from langchain_core.messages import SystemMessage
+    from backend.chat import generator
+
+    hist = [SystemMessage(content="CONSULTATION STAGE: COMPLETE_GUIDANCE\nactive_topic: fever")]
+
+    # 1. General hydration during fever
+    events_hyd = list(generator.stream_answer("How much water should an adult drink daily?", [], hist))
+    text_hyd = "".join(e["text"] for e in events_hyd if e.get("type") == "token")
+    assert text_hyd == "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
+
+    # 2. Kidney hydration during fever
+    events_kid = list(generator.stream_answer("I have kidney disease. How much water should I drink?", [], hist))
+    text_kid = "".join(e["text"] for e in events_kid if e.get("type") == "token")
+    assert text_kid == "Fluid needs depend on your kidney function. Follow your doctor's prescribed limit."
+
+    # 3. Heart-related hydration during fever
+    events_hrt = list(generator.stream_answer("I also have a heart condition. Should I drink more water?", [], hist))
+    text_hrt = "".join(e["text"] for e in events_hrt if e.get("type") == "token")
+    assert text_hrt == "Follow your doctor's fluid limit for your condition."
+
+    # 4. Cold-water question during fever when LLM raises -> must use lang_hint, not NameError
+    monkeypatch.setattr(generator, "get_chat_model", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("simulated LLM failure")))
+    events_cold = list(generator.stream_answer("I drank cold water while having a fever.", [], hist))
+    text_cold = "".join(e["text"] for e in events_cold if e.get("type") == "token")
+    assert "monitor your temperature" in text_cold.lower()
+
+
 def test_temperature_clarification_all_variants():
     """Cover 101->101°F, 101f->101°F, 38->38°F, 38°C->38°C, and 40C->40°C."""
     for msg, expected in [("101", "101°F"), ("101f", "101°F"), ("38", "38°F"), ("38°C", "38°C"), ("40C", "40°C")]:
