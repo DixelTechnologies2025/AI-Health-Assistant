@@ -371,6 +371,8 @@ def validate_and_enforce_reply(
         "as an ai",
         "i'm sorry to hear that",
         "thanks for sharing that",
+        "thank you for sharing",
+        "let's look at what that means",
         "just to make sure i didn't miss that",
         "viral infection",
         "bacterial infection",

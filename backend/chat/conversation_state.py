@@ -1346,7 +1346,7 @@ _HEALTH_INFO_ACKS = {
     "condition": "Thank you for telling me about your health condition. I'll keep it in mind as we talk.",
     "medicine": "Thanks for letting me know about your medication. I've noted that.",
     "allergy": "I've noted your allergy. Thank you for sharing that important information.",
-    "temperature": "Thank you for sharing your temperature reading. Let's look at what that means for you.",
+    "temperature": "Okay.",
     "glucose": "I've noted your blood sugar reading. Let's understand how that relates to what you're feeling.",
 }
 
