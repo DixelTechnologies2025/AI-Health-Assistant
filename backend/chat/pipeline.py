@@ -1136,8 +1136,33 @@ def run_pipeline(
         }
         record_asked_question(state)
     else:
-        for event in stream_answer(question, documents, answer_history, state_prompt=consultation_state_prompt):
-            yield event
+        from backend.chat.semantic_cache import get_semantic_cache, is_cacheable_query
+        cache_hit_text = None
+        cache_vec = None
+        cache_topic = state.active_topic or ""
+        if is_cacheable_query(question, stage=str(consultation_state_prompt or ""), state=state, history_len=len(history)):
+            try:
+                from backend.rag.embeddings import embed_query
+                import numpy as np
+                cache_vec = np.asarray(embed_query(question), dtype=np.float32)
+                cache_hit_text = get_semantic_cache().get(cache_vec, topic=cache_topic)
+            except Exception:
+                cache_vec = None
+                cache_hit_text = None
+
+        if cache_hit_text is not None:
+            yield {"type": "token", "text": cache_hit_text}
+        else:
+            collected_tokens: list[str] = []
+            for event in stream_answer(question, documents, answer_history, state_prompt=consultation_state_prompt):
+                if event.get("type") == "token":
+                    collected_tokens.append(str(event.get("text") or ""))
+                yield event
+            if cache_vec is not None and collected_tokens:
+                try:
+                    get_semantic_cache().put(question, cache_vec, "".join(collected_tokens), topic=cache_topic)
+                except Exception:
+                    pass
 
     yield step("Answer generation", "done", "Answer completed.")
 
