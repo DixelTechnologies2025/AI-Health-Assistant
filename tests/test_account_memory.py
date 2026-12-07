@@ -110,3 +110,34 @@ def test_family_isolation_user_isolation_and_view_delete_api(tmp_path, monkeypat
     # Delete remaining history
     assert delete_user_history(u1["user_id"], db_path=db) == 1
     assert get_user_history(u1["user_id"], db_path=db) == []
+
+
+def test_cross_chat_websocket_mother_history_recall(tmp_path, monkeypatch):
+    """Verify new chat loads authenticated user's mother's saved fever, duration, and temperature."""
+    from backend.chat.account_memory import build_account_memory_context
+
+    db = str(tmp_path / "acct_ws.db")
+    monkeypatch.setenv("CAREPULSE_ACCOUNT_DB_PATH", db)
+
+    u = register_user("meera", "pass1234", db_path=db)
+    save_health_record(
+        u["user_id"],
+        "mother",
+        member_label="mother",
+        age="58 years",
+        conditions=["fever"],
+        notes=["duration: 2 days", "temperature: 101.5 F"],
+        consent_granted=True,
+        db_path=db,
+    )
+
+    # New chat (different conversationId) with valid authToken loads mother's saved history
+    acct_ctx = build_account_memory_context(u["auth_token"], db_path=db)
+    assert acct_ctx is not None
+    assert "member=mother" in acct_ctx
+    assert "conditions=fever" in acct_ctx
+    assert "duration: 2 days" in acct_ctx
+    assert "temperature: 101.5 F" in acct_ctx
+
+    # Conversation ID alone never resolves to an account
+    assert build_account_memory_context("brand_new_chat_999", db_path=db) is None

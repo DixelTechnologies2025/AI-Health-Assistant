@@ -800,8 +800,12 @@ async def websocket_chat(websocket: WebSocket) -> None:
             mode = str(payload.get("mode") or "pipeline").strip().lower()
             profile = payload.get("profile")
 
-            # Build session history with profile
+            # Build session history with profile and authenticated account memory
             session_history = await _build_session_history(history, profile)
+            from backend.chat.account_memory import build_account_memory_context
+            acct_ctx = build_account_memory_context(payload.get("authToken"))
+            if acct_ctx:
+                session_history.insert(0, {"role": "system", "content": acct_ctx})
 
             # Process the question and measure latency (without logging PHI)
             t0 = _time.perf_counter()

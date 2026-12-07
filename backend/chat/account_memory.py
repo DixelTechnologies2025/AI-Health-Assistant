@@ -233,3 +233,26 @@ def delete_user_history(
             cur = conn.execute("DELETE FROM health_records WHERE user_id = ?", (user_id,))
         conn.commit()
         return cur.rowcount
+
+
+def build_account_memory_context(auth_token: str | None, db_path: str | None = None) -> str | None:
+    """Resolve auth_token to user_id and format saved family-member history for the AI."""
+    user_id = authenticate_token(auth_token, db_path=db_path)
+    if not user_id:
+        return None
+    records = get_user_history(user_id, db_path=db_path)
+    if not records:
+        return None
+    lines = ["SAVED ACCOUNT HISTORY (for authenticated user only):"]
+    for r in records:
+        parts = [f"member={r['member_relation']}"]
+        if r.get("age"):
+            parts.append(f"age={r['age']}")
+        if r.get("conditions"):
+            parts.append(f"conditions={', '.join(r['conditions'])}")
+        if r.get("allergies"):
+            parts.append(f"allergies={', '.join(r['allergies'])}")
+        if r.get("notes"):
+            parts.append(f"notes={'; '.join(r['notes'])}")
+        lines.append("- " + " | ".join(parts))
+    return "\n".join(lines)
