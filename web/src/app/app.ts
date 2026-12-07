@@ -56,12 +56,20 @@ const STORAGE_KEYS = {
   history: 'ai_health_history_v1',
   legacyHistory: 'ai_health_chat_sessions_v1',
   reports: 'ai_health_reports_v1',
+  authToken: 'carepulse_auth_token',
+  authUsername: 'carepulse_auth_username',
 };
 
+const IS_LOCAL_HOST =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
 const API_BASE =
-  typeof window !== 'undefined' && window.location.port !== '4200'
+  IS_LOCAL_HOST && window.location.port !== '4200'
     ? ''
-    : 'http://localhost:8000';
+    : IS_LOCAL_HOST
+      ? 'http://localhost:8000'
+      : 'https://ai-health-assistant-elyr.onrender.com';
 const MAX_SKIN_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
@@ -80,6 +88,13 @@ export class App {
   private messagesContainer?: ElementRef<HTMLElement>;
 
   private readonly socket = inject(ChatSocketService);
+
+  // Account authentication (persisted in localStorage)
+  protected readonly authUsername = signal('');
+  protected readonly authPassword = signal('');
+  protected readonly authLoggedInUser = signal<string | null>(null);
+  protected readonly authError = signal('');
+  protected readonly authLoading = signal(false);
 
   // User registration & profile
   protected readonly started = signal(false);
@@ -279,6 +294,70 @@ export class App {
         el.scrollTop = el.scrollHeight;
       }
     });
+  }
+
+  private restoreAuthSession(): void {
+    try {
+      const token = localStorage.getItem(STORAGE_KEYS.authToken);
+      const user = localStorage.getItem(STORAGE_KEYS.authUsername);
+      if (token && user) {
+        this.authLoggedInUser.set(user);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  protected async loginAccount(): Promise<void> {
+    await this.submitAuth('/api/auth/login');
+  }
+
+  protected async registerAccount(): Promise<void> {
+    await this.submitAuth('/api/auth/register');
+  }
+
+  private async submitAuth(endpoint: '/api/auth/login' | '/api/auth/register'): Promise<void> {
+    const username = this.authUsername().trim();
+    const password = this.authPassword();
+    if (!username || password.length < 6) {
+      this.authError.set('Enter a username and password (min 6 characters).');
+      return;
+    }
+    this.authLoading.set(true);
+    this.authError.set('');
+    try {
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.auth_token) {
+        this.authError.set(data?.detail || 'Authentication failed.');
+        return;
+      }
+      localStorage.setItem(STORAGE_KEYS.authToken, data.auth_token);
+      localStorage.setItem(STORAGE_KEYS.authUsername, username);
+      this.authLoggedInUser.set(username);
+      this.authPassword.set('');
+    } catch {
+      this.authError.set('Network error. Please try again.');
+    } finally {
+      this.authLoading.set(false);
+    }
+  }
+
+  protected logoutAccount(): void {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.authToken);
+      localStorage.removeItem(STORAGE_KEYS.authUsername);
+      sessionStorage.removeItem(STORAGE_KEYS.authToken);
+    } catch {
+      // Ignore storage errors
+    }
+    this.authLoggedInUser.set(null);
+    this.authPassword.set('');
+    this.authError.set('');
   }
 
   protected startChat(): void {
