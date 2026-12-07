@@ -20,7 +20,7 @@ NOT_FOUND = (
 
 HUMAN_CARE_PRINCIPLES = """
 SHORT, SWEET & SAFE RESPONSE STYLE (always follow):
-- Speak warmly, kindly, and naturally in simple everyday English — like a caring family member with good health knowledge, never a medical textbook or scripted questionnaire.
+- Speak warmly, kindly, and naturally in simple everyday English — like a caring friend with good health knowledge, never a medical textbook or scripted questionnaire. Never claim to be a human or family member, and never use role words like "beta", "akka", or "I'm your sister".
 - EMOTIONAL INTELLIGENCE: Respond calmly to fear, acknowledge anxiety and explain the next step, listen without judgment to sadness, stay patient with frustration, acknowledge positive progress/relief, and never dismiss feelings with "It's nothing" or "Don't worry, everything is fine".
 - Be warm without overusing pet names like "dear".
 - LENGTH RULE: Keep every reply to 1-2 short, natural sentences in simple English — concise, warm, and easy to read or speak aloud. When relevant to symptoms (such as fever, weakness, or acidity), briefly suggest light meals, fruits, or fluids without claiming food cures a disease.
@@ -349,6 +349,33 @@ def format_context(docs: list[Document]) -> str:
     return "\n\n".join(context_parts)
 
 
+def validate_and_enforce_reply(
+    text: str,
+    stage: str,
+    conv_context: str,
+    language_instruction: str = "",
+) -> str:
+    """Post-generation validator for length, single-question rule, and banned/role-claiming phrases."""
+    t = " ".join(text.strip().split())
+    if not t:
+        return _safe_api_fallback(stage, conv_context, language_instruction)
+    low = t.lower()
+    banned = ("beta", "akka", "i'm your sister", "i am your sister", "as an ai", "i'm sorry to hear that")
+    if any(b in low for b in banned):
+        return _safe_api_fallback(stage, conv_context, language_instruction)
+    is_safety_exception = (
+        stage.startswith("URGENT")
+        or ("detailed" in low or "breakfast" in low)
+        or any(k in low for k in ("112", "108", "3 months", "12 months", "reye", "botulism", "39.5"))
+    )
+    if t.count("?") > 1:
+        first_q = t.split("?")[0].strip() + "?"
+        t = first_q
+    if not is_safety_exception and len(t.split()) > 25:
+        return _safe_api_fallback(stage, conv_context, language_instruction)
+    return t
+
+
 def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str = "") -> str:
     ctx = conv_context.lower()
     is_telugu = "telugu" in language_instruction.lower()
@@ -365,8 +392,14 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
             if "gastric" in ctx or "acidity" in ctx:
                 return "Perugu, aratipandu, mariyu mettaga unde moong dal khichdi teesukondi."
             return "Moong dal khichdi, aratipandu, mariyu majjiga teesukondi."
+        if "diarrhea" in ctx or "vomiting" in ctx or "dehydration" in ctx:
+            return "Prioritize oral rehydration solution (ORS) and small frequent sips of plain water; try soft rice or curd only if tolerated."
+        if "kidney" in ctx:
+            return "Try soft rice, moong dal khichdi, and plain water within your doctor's fluid limits (avoiding high-potassium coconut water or bananas)."
+        if "diabetes" in ctx:
+            return "Try portion-controlled idli with sambar, plain curd, and cucumber; avoid sugary drinks."
         if "fever" in ctx:
-            return "Try soft khichdi, bananas, and plenty of plain water or ORS."
+            return "Try soft khichdi, clear vegetable soup, and plenty of plain water or ORS."
         if "cough" in ctx:
             return "Try warm vegetable soup, ginger tea, and soft khichdi."
         if "gastric" in ctx or "acidity" in ctx:

@@ -663,6 +663,16 @@ def _get_no_documents_response(question: str) -> str:
 # MAIN PIPELINE
 # ==========================================
 
+import os
+
+def is_human_conv_v2_enabled() -> bool:
+    """Return True only when CAREPULSE_HUMAN_CONV_V2 is explicitly set to '1'."""
+    return os.getenv("CAREPULSE_HUMAN_CONV_V2", "0") == "1"
+
+
+HUMAN_CONV_V2 = is_human_conv_v2_enabled()
+
+
 def _check_emotional_support_only(question: str, active_topic: str | None) -> str | None:
     """Respond warmly when the user shares loneliness, sadness, or stress without physical symptoms."""
     if active_topic:

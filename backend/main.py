@@ -112,6 +112,61 @@ ALLOWED_MEDICAL_EXTENSIONS = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
 # Per-conversation skin photo store (isolated by conversation_id)
 SESSION_SKIN_PHOTOS: dict[str, dict[str, str]] = {}
 
+# Privacy retention, WebSocket rate limiting, and latency tracking (no PHI stored)
+CHAT_RETENTION_SECONDS = int(os.getenv("CAREPULSE_CHAT_RETENTION_SECONDS", "86400"))
+WS_RATE_LIMIT_MAX = int(os.getenv("CAREPULSE_WS_RATE_LIMIT_MAX", "20"))
+WS_RATE_LIMIT_WINDOW = float(os.getenv("CAREPULSE_WS_RATE_LIMIT_WINDOW", "60"))
+LATENCY_WARN_MS = float(os.getenv("CAREPULSE_LATENCY_WARN_MS", "3000"))
+
+SESSION_TIMESTAMPS: dict[str, float] = {}
+WS_RATE_BUCKETS: dict[str, list[float]] = {}
+
+
+def expire_stale_sessions(now: float | None = None) -> int:
+    """Expire stored in-memory session state older than CHAT_RETENTION_SECONDS."""
+    import time as _time
+    ts = now if now is not None else _time.time()
+    expired = [cid for cid, last in list(SESSION_TIMESTAMPS.items()) if (ts - last) > CHAT_RETENTION_SECONDS]
+    for cid in expired:
+        delete_chat_session(cid)
+    return len(expired)
+
+
+def delete_chat_session(conversation_id: str) -> bool:
+    """Delete a single conversation's in-memory state, skin photo, and rate-limit bucket."""
+    if not conversation_id or not conversation_id.strip():
+        return False
+    cid = conversation_id.strip()
+    reset_state(cid)
+    SESSION_SKIN_PHOTOS.pop(cid, None)
+    SESSION_TIMESTAMPS.pop(cid, None)
+    WS_RATE_BUCKETS.pop(cid, None)
+    return True
+
+
+def check_ws_rate_limit(session_key: str, is_emergency: bool = False, now: float | None = None) -> bool:
+    """Return True if allowed, False if rate-limited. Emergency messages always bypass."""
+    if is_emergency:
+        return True
+    import time as _time
+    ts = now if now is not None else _time.time()
+    bucket = [t for t in WS_RATE_BUCKETS.get(session_key, []) if (ts - t) < WS_RATE_LIMIT_WINDOW]
+    if len(bucket) >= WS_RATE_LIMIT_MAX:
+        WS_RATE_BUCKETS[session_key] = bucket
+        return False
+    bucket.append(ts)
+    WS_RATE_BUCKETS[session_key] = bucket
+    return True
+
+
+@app.delete("/api/chat/{conversation_id}")
+async def api_delete_chat(conversation_id: str):
+    """Delete stored in-memory state for a specific conversation."""
+    ok = delete_chat_session(conversation_id)
+    if not ok:
+        raise HTTPException(status_code=400, detail="Invalid conversation_id")
+    return {"deleted": True}
+
 
 def inspect_skin_image_visuals(raw_bytes: bytes, filename_hint: str) -> str:
     """Fallback visual feature extraction from image pixels when vision model is unavailable."""
@@ -604,13 +659,26 @@ async def websocket_chat(websocket: WebSocket) -> None:
             if not question:
                 continue
 
+            import time as _time
+            from backend.chat.guardrails import detect_emergency_symptoms
+            SESSION_TIMESTAMPS[active_conversation_id] = _time.time()
+            expire_stale_sessions()
+            if not check_ws_rate_limit(active_conversation_id, is_emergency=detect_emergency_symptoms(question)):
+                await websocket.send_text(json.dumps({
+                    "type": "token",
+                    "text": "You're sending messages very quickly. Please wait a moment before sending another message.",
+                }))
+                await websocket.send_text(json.dumps({"type": "done"}))
+                continue
+
             mode = str(payload.get("mode") or "pipeline").strip().lower()
             profile = payload.get("profile")
 
             # Build session history with profile
             session_history = await _build_session_history(history, profile)
 
-            # Process the question
+            # Process the question and measure latency (without logging PHI)
+            t0 = _time.perf_counter()
             await _process_chat_message(
                 websocket=websocket,
                 question=question,
@@ -619,6 +687,9 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 active_conversation_id=active_conversation_id,
                 mode=mode,
             )
+            elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+            if elapsed_ms > LATENCY_WARN_MS:
+                print(f"[LATENCY WARN] pipeline_ms={elapsed_ms:.1f}")
 
     except WebSocketDisconnect:
         print(f"[WS DISCONNECT] Client: {client_host}, Conversation: {active_conversation_id}")
