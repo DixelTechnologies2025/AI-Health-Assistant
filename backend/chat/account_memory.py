@@ -1,0 +1,235 @@
+"""Account-based health memory with per-family-member isolation and explicit consent."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+
+def _default_db_path() -> str:
+    return os.getenv("CAREPULSE_ACCOUNT_DB_PATH", "data/account_memory.db")
+
+
+def _connect(db_path: str | None = None) -> sqlite3.Connection:
+    path = db_path or _default_db_path()
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            user_id TEXT PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            password_salt TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at REAL NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_tokens (
+            token TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS health_records (
+            user_id TEXT NOT NULL,
+            member_relation TEXT NOT NULL,
+            member_label TEXT NOT NULL,
+            age TEXT,
+            conditions_json TEXT NOT NULL DEFAULT '[]',
+            allergies_json TEXT NOT NULL DEFAULT '[]',
+            notes_json TEXT NOT NULL DEFAULT '[]',
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (user_id, member_relation),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.commit()
+    return conn
+
+
+def _hash_password(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+
+
+def register_user(username: str, password: str, db_path: str | None = None) -> dict[str, str]:
+    """Register a new user and return {user_id, auth_token}."""
+    uname = (username or "").strip().lower()
+    if not uname or not password or len(password) < 6:
+        raise ValueError("Username and password (min 6 chars) are required")
+    user_id = f"usr_{secrets.token_hex(12)}"
+    salt = secrets.token_hex(16)
+    pw_hash = _hash_password(password, salt)
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with _connect(db_path) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO users (user_id, username, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, uname, salt, pw_hash, now),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Username already exists") from exc
+        conn.execute(
+            "INSERT INTO auth_tokens (token, user_id, created_at) VALUES (?, ?, ?)",
+            (token, user_id, now),
+        )
+        conn.commit()
+    return {"user_id": user_id, "auth_token": token}
+
+
+def login_user(username: str, password: str, db_path: str | None = None) -> dict[str, str] | None:
+    """Authenticate username/password and return {user_id, auth_token}, or None."""
+    uname = (username or "").strip().lower()
+    if not uname or not password:
+        return None
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT user_id, password_salt, password_hash FROM users WHERE username = ?",
+            (uname,),
+        ).fetchone()
+        if not row:
+            return None
+        candidate = _hash_password(password, row["password_salt"])
+        if not hmac.compare_digest(candidate, row["password_hash"]):
+            return None
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            "INSERT INTO auth_tokens (token, user_id, created_at) VALUES (?, ?, ?)",
+            (token, row["user_id"], time.time()),
+        )
+        conn.commit()
+        return {"user_id": row["user_id"], "auth_token": token}
+
+
+def authenticate_token(token: str | None, db_path: str | None = None) -> str | None:
+    """Resolve an auth_token to an authenticated user_id (never a conversation_id)."""
+    if not token or not token.strip():
+        return None
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT user_id FROM auth_tokens WHERE token = ?",
+            (token.strip(),),
+        ).fetchone()
+        return str(row["user_id"]) if row else None
+
+
+def save_health_record(
+    user_id: str,
+    member_relation: str,
+    *,
+    consent_granted: bool,
+    member_label: str = "",
+    age: str | None = None,
+    conditions: list[str] | None = None,
+    allergies: list[str] | None = None,
+    notes: list[str] | None = None,
+    db_path: str | None = None,
+) -> dict[str, Any]:
+    """Save a family member's health record only when explicit consent_granted=True."""
+    if not consent_granted:
+        return {
+            "saved": False,
+            "needs_permission": True,
+            "prompt": "May I save these health details to your account for future chats?",
+        }
+    rel = (member_relation or "self").strip().lower()
+    label = (member_label or rel).strip()
+    now = time.time()
+    with _connect(db_path) as conn:
+        existing = conn.execute(
+            "SELECT age, conditions_json, allergies_json, notes_json FROM health_records WHERE user_id = ? AND member_relation = ?",
+            (user_id, rel),
+        ).fetchone()
+        merged_age = age if age is not None else (existing["age"] if existing else None)
+        merged_conds = sorted(set((json.loads(existing["conditions_json"]) if existing else []) + (conditions or [])))
+        merged_allergies = sorted(set((json.loads(existing["allergies_json"]) if existing else []) + (allergies or [])))
+        merged_notes = list(dict.fromkeys((json.loads(existing["notes_json"]) if existing else []) + (notes or [])))
+        conn.execute(
+            """
+            INSERT INTO health_records (user_id, member_relation, member_label, age, conditions_json, allergies_json, notes_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, member_relation) DO UPDATE SET
+                member_label = excluded.member_label,
+                age = excluded.age,
+                conditions_json = excluded.conditions_json,
+                allergies_json = excluded.allergies_json,
+                notes_json = excluded.notes_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                user_id,
+                rel,
+                label,
+                merged_age,
+                json.dumps(merged_conds),
+                json.dumps(merged_allergies),
+                json.dumps(merged_notes),
+                now,
+            ),
+        )
+        conn.commit()
+    return {"saved": True, "member_relation": rel}
+
+
+def get_user_history(
+    user_id: str,
+    member_relation: str | None = None,
+    db_path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return saved health records for an authenticated user (optionally filtered by family member)."""
+    with _connect(db_path) as conn:
+        if member_relation:
+            rows = conn.execute(
+                "SELECT * FROM health_records WHERE user_id = ? AND member_relation = ? ORDER BY updated_at DESC",
+                (user_id, member_relation.strip().lower()),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM health_records WHERE user_id = ? ORDER BY updated_at DESC",
+                (user_id,),
+            ).fetchall()
+    return [
+        {
+            "member_relation": r["member_relation"],
+            "member_label": r["member_label"],
+            "age": r["age"],
+            "conditions": json.loads(r["conditions_json"]),
+            "allergies": json.loads(r["allergies_json"]),
+            "notes": json.loads(r["notes_json"]),
+            "updated_at": r["updated_at"],
+        }
+        for r in rows
+    ]
+
+
+def delete_user_history(
+    user_id: str,
+    member_relation: str | None = None,
+    db_path: str | None = None,
+) -> int:
+    """Delete saved health records for an authenticated user (all or one family member)."""
+    with _connect(db_path) as conn:
+        if member_relation:
+            cur = conn.execute(
+                "DELETE FROM health_records WHERE user_id = ? AND member_relation = ?",
+                (user_id, member_relation.strip().lower()),
+            )
+        else:
+            cur = conn.execute("DELETE FROM health_records WHERE user_id = ?", (user_id,))
+        conn.commit()
+        return cur.rowcount

@@ -216,6 +216,77 @@ async def api_delete_chat(
     return {"deleted": True}
 
 
+def _extract_auth_user(request: Request) -> str:
+    """Resolve authenticated user_id from Bearer or X-Auth-Token header (never conversation_id)."""
+    from backend.chat.account_memory import authenticate_token
+
+    auth_header = request.headers.get("Authorization", "")
+    token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else request.headers.get("X-Auth-Token")
+    user_id = authenticate_token(token)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Unauthorized: valid auth token required")
+    return user_id
+
+
+@app.post("/api/auth/register")
+async def api_register(payload: dict[str, Any]):
+    """Register a new user account."""
+    from backend.chat.account_memory import register_user
+
+    try:
+        return register_user(str(payload.get("username") or ""), str(payload.get("password") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/auth/login")
+async def api_login(payload: dict[str, Any]):
+    """Authenticate an existing user account."""
+    from backend.chat.account_memory import login_user
+
+    res = login_user(str(payload.get("username") or ""), str(payload.get("password") or ""))
+    if not res:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    return res
+
+
+@app.get("/api/account/memory")
+async def api_get_account_memory(request: Request, member_relation: str | None = None):
+    """View saved health history for the authenticated user."""
+    from backend.chat.account_memory import get_user_history
+
+    user_id = _extract_auth_user(request)
+    return {"user_id": user_id, "records": get_user_history(user_id, member_relation=member_relation)}
+
+
+@app.post("/api/account/memory")
+async def api_save_account_memory(request: Request, payload: dict[str, Any]):
+    """Save health details for the authenticated user only when consent_granted=True."""
+    from backend.chat.account_memory import save_health_record
+
+    user_id = _extract_auth_user(request)
+    return save_health_record(
+        user_id,
+        str(payload.get("member_relation") or "self"),
+        consent_granted=bool(payload.get("consent_granted", False)),
+        member_label=str(payload.get("member_label") or ""),
+        age=payload.get("age"),
+        conditions=payload.get("conditions") or [],
+        allergies=payload.get("allergies") or [],
+        notes=payload.get("notes") or [],
+    )
+
+
+@app.delete("/api/account/memory")
+async def api_delete_account_memory(request: Request, member_relation: str | None = None):
+    """Delete saved health history for the authenticated user."""
+    from backend.chat.account_memory import delete_user_history
+
+    user_id = _extract_auth_user(request)
+    deleted_count = delete_user_history(user_id, member_relation=member_relation)
+    return {"deleted": True, "count": deleted_count}
+
+
 def inspect_skin_image_visuals(raw_bytes: bytes, filename_hint: str) -> str:
     """Fallback visual feature extraction from image pixels when vision model is unavailable."""
     visual_notes: list[str] = []
