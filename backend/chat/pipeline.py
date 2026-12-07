@@ -911,9 +911,7 @@ def run_pipeline(
             state.pending_slot = "kidney_restrictions"
             specialist = "doctor or renal dietitian" if "kidney" in cond_phrase or "renal" in cond_phrase else "doctor"
             reply = (
-                f"Noting your {cond_phrase} is very important for keeping things safe. "
-                f"Because {cond_phrase} requires personalized limits, I won't suggest general foods, juices, ORS, or extra fluids yet. "
-                f"Has a {specialist} prescribed specific fluid or dietary restrictions?"
+                f"Because of your {cond_phrase}, has your {specialist} given you a daily water or food limit?"
             )
             yield {"type": "token", "text": reply}
             yield {"type": "sources", "sources": []}
@@ -924,9 +922,7 @@ def run_pipeline(
     if "cold water" in q_low and fluid_conds:
         cond_phrase = " and ".join(c.lower() for c in fluid_conds)
         reply = (
-            f"Room-temperature water is gentler during a fever, and with your {cond_phrase}, "
-            "even plain or cold water counts toward your doctor's daily fluid limit. "
-            "Please stick to your prescribed fluid allowance and check with your doctor if you notice swelling, shortness of breath, or rising fever."
+            f"Warm or room-temperature water is gentler in fever, and with your {cond_phrase}, count that glass in your doctor's daily water limit."
         )
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}
@@ -936,8 +932,7 @@ def run_pipeline(
 
     if not fluid_conds and re.search(r"\bhow much water\b", q_low):
         reply = (
-            "Most healthy adults need around 2 to 3 liters (8 to 10 glasses) of water a day, "
-            "or slightly more in warm weather or mild fever. If you have a kidney, heart, or liver condition, follow your doctor's fluid limit."
+            "Most healthy adults need about 8 to 10 glasses of water a day, unless a doctor has given a fluid limit for a heart, kidney, or liver problem."
         )
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}

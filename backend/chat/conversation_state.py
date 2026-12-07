@@ -1233,7 +1233,7 @@ def determine_consultation_directive(
         )
     return (
         "FOLLOW_UP",
-        f"Answer the user's latest question directly for {subj_desc} in 1-3 short, caring sentences (no bullet lists) using ONLY the retrieved notes. "
+        f"Answer the user's latest question directly for {subj_desc} in ONE simple, warm everyday sentence using ONLY the retrieved notes. "
         "Do not repeat earlier advice or food ideas." + cue + " " + safety,
     )
 

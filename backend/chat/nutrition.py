@@ -400,8 +400,8 @@ def get_ist_meal_context(question: str = "") -> str:
             "Keep it brief and practical across Morning, Lunch, Evening snack, and Dinner using familiar Indian foods, plus 1-2 items to avoid."
         )
     return (
-        f"Current IST Time: {time_str} ({current_slot}). MODE: SHORT & SWEET (1-3 SENTENCES). "
-        "Answer directly in 2-3 short, plain sentences naming 3-4 familiar Indian foods/drinks suited to the condition and 1 brief precaution. No bullet lists or tables."
+        f"Current IST Time: {time_str} ({current_slot}). MODE: ONE SIMPLE LINE. "
+        "Reply in ONE short, everyday sentence naming 3-4 simple Indian home foods/drinks for the condition and 1 easy precaution."
     )
 
 
