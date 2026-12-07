@@ -305,9 +305,24 @@ export class App {
       const user = localStorage.getItem(STORAGE_KEYS.authUsername);
       if (token && user) {
         this.authLoggedInUser.set(user);
+        this.started.set(true);
+        void this.verifySavedToken(token);
       }
     } catch {
       // Ignore storage errors
+    }
+  }
+
+  private async verifySavedToken(token: string): Promise<void> {
+    try {
+      const res = await fetch(`${API_BASE}/api/account/memory`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        this.logoutAccount();
+      }
+    } catch {
+      // Keep session on transient network errors
     }
   }
 
@@ -368,6 +383,7 @@ export class App {
     this.authPassword.set('');
     this.authError.set('');
     this.authSuccess.set('');
+    this.started.set(false);
   }
 
   protected startChat(): void {
