@@ -5,10 +5,16 @@ import { Observable, map, retry } from 'rxjs'; // RxJS operators.
 import { webSocket, WebSocketSubject } from 'rxjs/webSocket'; // RxJS's WebSocket wrapper.
 import { ClientMessage, ServerEvent } from './chat.models'; // Message types.
 
+const IS_LOCAL_HOST =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
 const WS_URL =
-  typeof window !== 'undefined' && window.location.port !== '4200'
+  IS_LOCAL_HOST && window.location.port !== '4200'
     ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/chat`
-    : 'ws://localhost:8000/ws/chat';
+    : IS_LOCAL_HOST
+      ? 'ws://localhost:8000/ws/chat'
+      : 'wss://ai-health-assistant-elyr.onrender.com/ws/chat';
 
 @Injectable({ providedIn: 'root' }) // One shared instance = one shared connection for the whole app.
 export class ChatSocketService {
@@ -25,7 +31,26 @@ export class ChatSocketService {
     retry({ delay: 3000 }), // Connection dropped? Reconnect after 3 s (the server starts a fresh, empty history).
   );
 
+  private getAuthToken(): string | null {
+    try {
+      return (
+        localStorage.getItem('carepulse_auth_token') ||
+        sessionStorage.getItem('carepulse_auth_token') ||
+        null
+      );
+    } catch {
+      return null;
+    }
+  }
+
   send(message: ClientMessage): void { // Send one message to the server.
+    if (message.type === 'ask') {
+      const authToken = (message as { authToken?: string }).authToken || this.getAuthToken();
+      if (authToken) {
+        this.socket.next({ ...message, authToken } as ClientMessage);
+        return;
+      }
+    }
     this.socket.next(message); // Serialised to JSON automatically. Queued if the socket is still connecting.
   }
 }
