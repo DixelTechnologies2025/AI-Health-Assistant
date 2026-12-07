@@ -372,6 +372,10 @@ def validate_and_enforce_reply(
         "i'm sorry to hear that",
         "thanks for sharing that",
         "just to make sure i didn't miss that",
+        "viral infection",
+        "bacterial infection",
+        "common viral",
+        "viral fever",
     )
     if any(b in low for b in banned):
         return _safe_api_fallback(stage, conv_context, language_instruction)
@@ -431,7 +435,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
-            return "Fever can happen for many reasons. Take rest and drink water. Would you like home care tips?"
+            return "Okay. Rest, drink plenty of water, and monitor your temperature."
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:

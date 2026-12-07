@@ -311,6 +311,15 @@ def test_ambiguous_temperature_unit_and_recovery_confirmation():
     st.pending_slot = "temperature"
     update_state_from_turn(st, "101", [])
     assert st.temperature == "101°F"
+
+    out_no_diag = validate_and_enforce_reply(
+        "Your fever could be due to a common viral infection.",
+        "COMPLETE_GUIDANCE",
+        "active_topic: fever",
+    )
+    assert "viral" not in out_no_diag.lower()
+    assert "bacterial" not in out_no_diag.lower()
+    assert len(out_no_diag.split()) <= 15
     assert st.temperature_unit_ambiguous is False
 
     reply_rec = "".join(e["text"] for e in run_pipeline("I am feeling better", [], conversation_id=cid) if e.get("type") == "token")
@@ -344,6 +353,15 @@ def test_fever_yes_temp_and_no_repeat_flow():
 
     update_state_from_turn(st, "101", [])
     assert st.temperature == "101°F"
+
+    out_no_diag = validate_and_enforce_reply(
+        "Your fever could be due to a common viral infection.",
+        "COMPLETE_GUIDANCE",
+        "active_topic: fever",
+    )
+    assert "viral" not in out_no_diag.lower()
+    assert "bacterial" not in out_no_diag.lower()
+    assert len(out_no_diag.split()) <= 15
 
 
 def test_cannot_keep_any_fluids_down_safety():
