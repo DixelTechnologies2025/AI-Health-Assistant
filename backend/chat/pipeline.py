@@ -909,10 +909,11 @@ def run_pipeline(
         if state.renal_restrictions_status == "not_asked":
             state.renal_restrictions_status = "asked"
             state.pending_slot = "kidney_restrictions"
+            specialist = "doctor or renal dietitian" if "kidney" in cond_phrase or "renal" in cond_phrase else "doctor"
             reply = (
                 f"Noting your {cond_phrase} is very important for keeping things safe. "
-                "Because kidney problems require personalized limits, I won't suggest general foods, bananas, juices, ORS, or extra fluids yet. "
-                "Has a doctor or renal dietitian prescribed specific fluid or dietary restrictions?"
+                f"Because {cond_phrase} requires personalized limits, I won't suggest general foods, juices, ORS, or extra fluids yet. "
+                f"Has a {specialist} prescribed specific fluid or dietary restrictions?"
             )
             yield {"type": "token", "text": reply}
             yield {"type": "sources", "sources": []}
@@ -923,7 +924,7 @@ def run_pipeline(
     if "cold water" in q_low and fluid_conds:
         cond_phrase = " and ".join(c.lower() for c in fluid_conds)
         reply = (
-            f"Room-temperature water is gentler during a fever, and because you have {cond_phrase}, "
+            f"Room-temperature water is gentler during a fever, and with your {cond_phrase}, "
             "even plain or cold water counts toward your doctor's daily fluid limit. "
             "Please stick to your prescribed fluid allowance and check with your doctor if you notice swelling, shortness of breath, or rising fever."
         )
