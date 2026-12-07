@@ -329,10 +329,45 @@ def test_hydration_fallback_and_kidney_safety():
     assert len(hyd.split()) <= 15
 
     kidney_hyd = _safe_api_fallback("NUTRITION_PLAN", "kidney disease, how much water should I drink?")
-    assert "doctor's limit" in kidney_hyd.lower()
+    assert "kidney function" in kidney_hyd.lower()
+    assert "prescribed limit" in kidney_hyd.lower()
+    assert "khichdi" not in kidney_hyd.lower()
+    assert len(kidney_hyd.split()) <= 15
 
     unrelated = _safe_api_fallback("NUTRITION_PLAN", "active_topic: fever, drank cold water")
     assert "khichdi" in unrelated.lower()
+
+
+def test_multi_turn_eight_turn_hydration_and_conditions():
+    """Reproduce 8-turn fever -> 101 -> daily water -> kidney -> heart -> cold water sequence."""
+    cid = f"mt8_{uuid.uuid4()}"
+    st = get_or_create_state(cid)
+    update_state_from_turn(st, "I have a fever.", [])
+    update_state_from_turn(st, "Since yesterday.", [])
+    update_state_from_turn(st, "My temperature is 101.", [])
+    assert st.temperature == "101°F"
+    update_state_from_turn(st, "No other symptoms.", [])
+
+    # Turn 5: general hydration question during fever conversation
+    r5 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: How much water should an adult drink daily?\nactive_topic: fever")
+    assert "drink regularly throughout the day" in r5.lower()
+
+    # Turn 6: kidney disease
+    update_state_from_turn(st, "I have kidney disease. How much water should I drink?", [])
+    r6 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: How much water should I drink?\nconditions: kidney disease\nactive_topic: fever")
+    assert "kidney function" in r6.lower()
+    assert "prescribed limit" in r6.lower()
+    assert "khichdi" not in r6.lower()
+    assert len(r6.split()) <= 15
+
+    # Turn 7: heart condition
+    update_state_from_turn(st, "I also have a heart condition. Should I drink more water?", [])
+    r7 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: Should I drink more water?\nconditions: heart condition\nactive_topic: fever")
+    assert "doctor's fluid limit" in r7.lower()
+
+    # Turn 8: unrelated cold water during fever
+    r8 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: I drank cold water while having a fever.\nactive_topic: fever")
+    assert "monitor your temperature" in r8.lower()
     assert st.temperature_unit_ambiguous is False
 
     reply_rec = "".join(e["text"] for e in run_pipeline("I am feeling better", [], conversation_id=cid) if e.get("type") == "token")
@@ -384,10 +419,45 @@ def test_hydration_fallback_and_kidney_safety():
     assert len(hyd.split()) <= 15
 
     kidney_hyd = _safe_api_fallback("NUTRITION_PLAN", "kidney disease, how much water should I drink?")
-    assert "doctor's limit" in kidney_hyd.lower()
+    assert "kidney function" in kidney_hyd.lower()
+    assert "prescribed limit" in kidney_hyd.lower()
+    assert "khichdi" not in kidney_hyd.lower()
+    assert len(kidney_hyd.split()) <= 15
 
     unrelated = _safe_api_fallback("NUTRITION_PLAN", "active_topic: fever, drank cold water")
     assert "khichdi" in unrelated.lower()
+
+
+def test_multi_turn_eight_turn_hydration_and_conditions():
+    """Reproduce 8-turn fever -> 101 -> daily water -> kidney -> heart -> cold water sequence."""
+    cid = f"mt8_{uuid.uuid4()}"
+    st = get_or_create_state(cid)
+    update_state_from_turn(st, "I have a fever.", [])
+    update_state_from_turn(st, "Since yesterday.", [])
+    update_state_from_turn(st, "My temperature is 101.", [])
+    assert st.temperature == "101°F"
+    update_state_from_turn(st, "No other symptoms.", [])
+
+    # Turn 5: general hydration question during fever conversation
+    r5 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: How much water should an adult drink daily?\nactive_topic: fever")
+    assert "drink regularly throughout the day" in r5.lower()
+
+    # Turn 6: kidney disease
+    update_state_from_turn(st, "I have kidney disease. How much water should I drink?", [])
+    r6 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: How much water should I drink?\nconditions: kidney disease\nactive_topic: fever")
+    assert "kidney function" in r6.lower()
+    assert "prescribed limit" in r6.lower()
+    assert "khichdi" not in r6.lower()
+    assert len(r6.split()) <= 15
+
+    # Turn 7: heart condition
+    update_state_from_turn(st, "I also have a heart condition. Should I drink more water?", [])
+    r7 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: Should I drink more water?\nconditions: heart condition\nactive_topic: fever")
+    assert "doctor's fluid limit" in r7.lower()
+
+    # Turn 8: unrelated cold water during fever
+    r8 = _safe_api_fallback("COMPLETE_GUIDANCE", "question: I drank cold water while having a fever.\nactive_topic: fever")
+    assert "monitor your temperature" in r8.lower()
 
 
 def test_cannot_keep_any_fluids_down_safety():

@@ -401,13 +401,16 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Dayachesi ventane emergency medical care (112 / 108) leda daggari hospital ki vellandi."
         return "Please seek emergency medical care (112 / 108) or visit the nearest hospital right away."
-    if stage.startswith("NUTRITION"):
+    if stage.startswith("NUTRITION") or stage in ("COMPLETE_GUIDANCE", "FOLLOW_UP", "SIMPLE_QA"):
         if "kidney" in ctx:
+            if re.search(r"\b(how much water|water|fluid|drink|hydration)\b", ctx):
+                return "Fluid needs depend on your kidney function. Follow your doctor's prescribed limit."
             return "- Eat soft rice and moong dal khichdi.\n- Drink plain water within your doctor's limit.\n- Avoid bananas and coconut water."
-        if re.search(r"\b(how much water|daily water|water intake|stay hydrated|hydration)\b", ctx) and not any(
-            w in ctx for w in ("heart", "fluid limit", "fluid restrict", "dialysis")
-        ):
+        if any(w in ctx for w in ("heart", "fluid limit", "fluid restrict", "dialysis")):
+            return "Follow your doctor's fluid limit for your condition."
+        if re.search(r"\b(how much water|daily water|water intake|stay hydrated|hydration|drink more water)\b", ctx):
             return "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
+    if stage.startswith("NUTRITION"):
         if is_telugu:
             if "fever" in ctx:
                 return "Mettaga unde khichdi, aratipandu, mariyu manchi neeru leda ORS taagandi."
@@ -460,7 +463,8 @@ def stream_answer(
 ) -> Iterator[dict]:
     """Stream tokens from the stage-selected LangChain runnable."""
     context = format_context(docs)
-    conv_context = state_prompt or summarize_conversation_context(list(history))
+    base_ctx = state_prompt or summarize_conversation_context(list(history))
+    conv_context = f"question: {question}\n{base_ctx}" if question else base_ctx
     messages = [
         m for m in history
         if not (m.type == "system" and "CONSULTATION STAGE:" in str(m.content))
