@@ -132,6 +132,35 @@ class SemanticCache:
         return len(self._entries)
 
 
+def cacheable_reason(
+    question: str,
+    stage: str = "",
+    state: Any = None,
+    history_len: int = 0,
+) -> str:
+    """Return 'ok' if cacheable, or a privacy-safe bypass reason."""
+    if not question or not question.strip():
+        return "not_cacheable"
+    if history_len > 0:
+        return "multi_turn"
+    if stage.startswith("URGENT"):
+        return "urgent"
+    if _PERSONAL_OR_MED_RE.search(question):
+        return "personalized"
+    if state is not None:
+        if getattr(state, "subject_relation", "self") != "self":
+            return "personalized"
+        if getattr(state, "patient_age", None) or getattr(state, "age", None):
+            return "personalized"
+        if getattr(state, "conditions", None) or getattr(state, "allergies", None) or getattr(state, "medicines", None):
+            return "personalized"
+        if getattr(state, "temperature", None) or getattr(state, "glucose", None):
+            return "personalized"
+        if len(getattr(state, "complaints", {}) or {}) > 1:
+            return "personalized"
+    return "ok"
+
+
 def is_cacheable_query(
     question: str,
     stage: str = "",
@@ -139,26 +168,7 @@ def is_cacheable_query(
     history_len: int = 0,
 ) -> bool:
     """Return True only for safe, general, non-personalized health-info questions."""
-    if not question or not question.strip():
-        return False
-    if history_len > 0:
-        return False
-    if stage.startswith("URGENT"):
-        return False
-    if _PERSONAL_OR_MED_RE.search(question):
-        return False
-    if state is not None:
-        if getattr(state, "subject_relation", "self") != "self":
-            return False
-        if getattr(state, "patient_age", None) or getattr(state, "age", None):
-            return False
-        if getattr(state, "conditions", None) or getattr(state, "allergies", None) or getattr(state, "medicines", None):
-            return False
-        if getattr(state, "temperature", None) or getattr(state, "glucose", None):
-            return False
-        if len(getattr(state, "complaints", {}) or {}) > 1:
-            return False
-    return True
+    return cacheable_reason(question, stage=stage, state=state, history_len=history_len) == "ok"
 
 
 _GLOBAL_CACHE = SemanticCache()

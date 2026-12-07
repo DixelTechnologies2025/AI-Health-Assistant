@@ -1121,6 +1121,7 @@ def run_pipeline(
     yield step("Answer generation", "running", "Preparing consultation response.")
 
     if is_intake_turn:
+        print("[SEMANTIC CACHE] SKIP reason=intake_turn", flush=True)
         fallback_text = build_deterministic_intake_reply(state, stage)
         intake_text, usage = generate_intake_reply(
             question=question,
@@ -1136,11 +1137,13 @@ def run_pipeline(
         }
         record_asked_question(state)
     else:
-        from backend.chat.semantic_cache import compute_text_embedding, get_semantic_cache, is_cacheable_query
+        from backend.chat.semantic_cache import cacheable_reason, compute_text_embedding, get_semantic_cache
         cache_hit_text = None
         cache_vec = None
         cache_topic = state.active_topic or ""
-        if is_cacheable_query(question, stage=str(consultation_state_prompt or ""), state=state, history_len=len(history)):
+        user_turn_count = sum(1 for m in history if (m.get("role") if isinstance(m, dict) else getattr(m, "type", "")) in ("user", "human", "assistant", "ai"))
+        reason = cacheable_reason(question, stage=str(consultation_state_prompt or ""), state=state, history_len=user_turn_count)
+        if reason == "ok":
             try:
                 cache_vec = compute_text_embedding(question)
                 cache_hit_text = get_semantic_cache().get(cache_vec, topic=cache_topic)
@@ -1148,6 +1151,8 @@ def run_pipeline(
                 print(f"[SEMANTIC CACHE] ERROR: {type(exc).__name__}", flush=True)
                 cache_vec = None
                 cache_hit_text = None
+        else:
+            print(f"[SEMANTIC CACHE] SKIP reason={reason}", flush=True)
 
         if cache_hit_text is not None:
             yield {"type": "token", "text": cache_hit_text}

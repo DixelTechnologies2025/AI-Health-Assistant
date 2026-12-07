@@ -82,3 +82,38 @@ def test_compute_text_embedding_hit_and_miss():
     assert cache.get(v1, topic="fever", now=100.0) is None
     cache.put("What is a normal fever?", v1, "Normal body temp is 98.6°F.", topic="fever", now=100.0)
     assert cache.get(v1, topic="fever", now=105.0) == "Normal body temp is 98.6°F."
+
+
+def test_pipeline_integration_hit_miss_and_bypass_logging(monkeypatch, capsys):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    import backend.chat.pipeline as pipeline_mod
+    from backend.chat.semantic_cache import get_semantic_cache
+
+    get_semantic_cache().clear()
+    calls = {"llm": 0}
+
+    def _mock_stream(q, docs, hist, state_prompt=None):
+        calls["llm"] += 1
+        yield {"type": "token", "text": "Adults generally need about 2 to 3 liters of water daily."}
+
+    monkeypatch.setattr(pipeline_mod, "stream_answer", _mock_stream)
+    monkeypatch.setattr(pipeline_mod, "retrieve_context", lambda *a, **kw: [], raising=False)
+
+    # 1. First general-info request -> MISS (calls LLM)
+    r1 = "".join(e["text"] for e in pipeline_mod.run_pipeline("How much water should an adult drink daily?", [], conversation_id="sc_int_1") if e.get("type") == "token")
+    assert "liters" in r1
+    assert calls["llm"] == 1
+    out1 = capsys.readouterr().out
+    assert "[SEMANTIC CACHE] MISS" in out1
+
+    # 2. Repeated general-info request -> HIT (does NOT call LLM)
+    r2 = "".join(e["text"] for e in pipeline_mod.run_pipeline("How much water should an adult drink daily?", [], conversation_id="sc_int_2") if e.get("type") == "token")
+    assert r2 == r1
+    assert calls["llm"] == 1
+    out2 = capsys.readouterr().out
+    assert "[SEMANTIC CACHE] HIT" in out2
+
+    # 3. Intake request -> SKIP reason=intake_turn
+    list(pipeline_mod.run_pipeline("I have fever", [], conversation_id="sc_int_3"))
+    out3 = capsys.readouterr().out
+    assert "[SEMANTIC CACHE] SKIP reason=intake_turn" in out3
