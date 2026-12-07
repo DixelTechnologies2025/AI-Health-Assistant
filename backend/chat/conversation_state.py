@@ -517,6 +517,8 @@ class PatientConsultationState:
     allergies: list[str] = field(default_factory=list)
     other_notes: list[str] = field(default_factory=list)
     temperature: str | None = None
+    temperature_unit_ambiguous: bool = False
+    raw_temperature_value: str | None = None
     glucose: str | None = None
     uploaded_skin_photo: str | None = None
     uploaded_medical_records: list[dict] = field(default_factory=list)
@@ -748,15 +750,24 @@ def _fill_pending(state: PatientConsultationState, norm: str) -> bool:
             c.data["location"] = v
         return bool(v)
     if slot == "temperature":
-        v = _parse_temperature(norm, allow_bare=True)
+        v = _parse_temperature(norm, allow_bare=False)
         if v:
             state.temperature = v
+            state.temperature_unit_ambiguous = False
+            state.raw_temperature_value = None
             state.new_facts.append(("temperature", v))
             fever_c = state.complaints.get("fever")
             inferred = _infer_fever_severity_from_temp(v)
             if fever_c and inferred and not fever_c.data.get("severity"):
                 fever_c.data["severity"] = inferred
             return True
+        m_bare = re.search(r"\b(\d{2,3}(?:\.\d)?)\b", norm) if not _GLUCOSE_CTX.search(norm) else None
+        if m_bare:
+            bv = float(m_bare.group(1))
+            if (94 <= bv <= 109) or (34 <= bv <= 43):
+                state.raw_temperature_value = m_bare.group(1)
+                state.temperature_unit_ambiguous = True
+                return True
         if _parse_yes_no(norm) is False or re.search(r"not checked|dont have|don't have|no thermometer|didnt check|didn't check|not yet", norm):
             state.temperature = "not checked"
             return True
@@ -951,11 +962,32 @@ def update_state_from_turn(
         state.active_topic = "general_unwell"
 
     # 4. Explicit values volunteered outside the pending question
-    temp = _parse_temperature(norm, allow_bare=bool(re.search(r"\b(?:temp|temperature|fever|thermometer)\b", norm)))
+    if state.temperature_unit_ambiguous and state.raw_temperature_value:
+        if re.search(r"\b(f|fahrenheit)\b", norm):
+            state.temperature = f"{state.raw_temperature_value}°F"
+            state.temperature_unit_ambiguous = False
+            state.raw_temperature_value = None
+            state.new_facts.append(("temperature", state.temperature))
+        elif re.search(r"\b(c|celsius|centigrade)\b", norm):
+            state.temperature = f"{state.raw_temperature_value}°C"
+            state.temperature_unit_ambiguous = False
+            state.raw_temperature_value = None
+            state.new_facts.append(("temperature", state.temperature))
+
+    temp = _parse_temperature(norm, allow_bare=False)
     if temp and (not state.temperature or state.temperature == "not checked" or correction):
         state.temperature = temp
+        state.temperature_unit_ambiguous = False
+        state.raw_temperature_value = None
         if not answered or state.pending_slot != "temperature":
             state.new_facts.append(("temperature", temp))
+    elif not temp and (re.search(r"\b(?:temp|temperature|fever|thermometer)\b", norm) or re.fullmatch(r"\d{2,3}(?:\.\d)?", norm.strip())):
+        m_bare = re.search(r"\b(\d{2,3}(?:\.\d)?)\b", norm) if not _GLUCOSE_CTX.search(norm) else None
+        if m_bare:
+            bv = float(m_bare.group(1))
+            if (94 <= bv <= 109) or (34 <= bv <= 43):
+                state.raw_temperature_value = m_bare.group(1)
+                state.temperature_unit_ambiguous = True
         if "fever" in DISEASE_CATEGORIES and "fever" not in state.complaints:
             _add_complaint(state, "fever", "topic")
         fever_c = state.complaints.get("fever")

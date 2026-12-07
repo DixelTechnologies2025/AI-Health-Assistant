@@ -297,6 +297,30 @@ def test_peanut_allergy_extraction():
     assert "peanut" in st.allergies
 
 
+def test_ambiguous_temperature_unit_and_recovery_confirmation():
+    """Verify bare '101' sets ambiguous flag, '101°F' resolves it, and 'I am feeling better' confirms recovery."""
+    from backend.chat.pipeline import run_pipeline
+
+    cid = f"temp_rec_{uuid.uuid4()}"
+    st = get_or_create_state(cid)
+    update_state_from_turn(st, "I have fever", [])
+    st.pending_slot = "temperature"
+    update_state_from_turn(st, "101", [])
+    assert st.temperature_unit_ambiguous is True
+    assert st.raw_temperature_value == "101"
+    assert st.temperature is None
+
+    reply = "".join(e["text"] for e in run_pipeline("101", [], conversation_id=cid) if e.get("type") == "token")
+    assert "101°F or 101°C" in reply
+
+    update_state_from_turn(st, "101°F", [])
+    assert st.temperature == "101°F"
+    assert st.temperature_unit_ambiguous is False
+
+    reply_rec = "".join(e["text"] for e in run_pipeline("I am feeling better", [], conversation_id=cid) if e.get("type") == "token")
+    assert "completely gone away" in reply_rec.lower()
+
+
 def test_cannot_keep_any_fluids_down_safety():
     """Verify 'I cannot keep any fluids down at all' triggers dehydration safety guidance."""
     reply = _check_direct_safety_question("I cannot keep any fluids down at all")

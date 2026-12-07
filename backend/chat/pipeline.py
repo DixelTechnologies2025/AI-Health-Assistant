@@ -801,6 +801,24 @@ def run_pipeline(
         yield {"type": "done"}
         return
 
+    if state.temperature_unit_ambiguous and state.raw_temperature_value:
+        clarify = f"Is that {state.raw_temperature_value}°F or {state.raw_temperature_value}°C?"
+        yield {"type": "token", "text": clarify}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    ql_imp = question.lower()
+    if any(p in ql_imp for p in ("feeling better", "feel better", "fever is reducing", "pain is less", "symptoms are improving", "getting better")):
+        topic_name = state.active_topic or (next(iter(state.complaints.keys()), "symptom"))
+        rec_msg = f"I'm glad to hear that. Has your {topic_name.replace('_', ' ')} completely gone away, or is it still there?"
+        yield {"type": "token", "text": rec_msg}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     # 3c. Emotional listening support when no physical symptom is active
     emotional_reply = _check_emotional_support_only(question, state.active_topic)
     if emotional_reply:
