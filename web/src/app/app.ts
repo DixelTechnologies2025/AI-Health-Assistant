@@ -162,6 +162,7 @@ export class App {
 
   constructor() {
     this.restoreFromStorage();
+    this.restoreAuthSession();
     void this.loadActiveCategories();
 
     this.socket.events$
