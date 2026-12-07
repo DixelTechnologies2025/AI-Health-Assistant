@@ -189,10 +189,11 @@ class ChromaStore:
             )
             
             items = []
-            if results["ids"]:
-                for i in range(len(results["ids"])):
+            ids = results.get("ids") if isinstance(results, dict) else None
+            if isinstance(ids, (list, tuple)):
+                for i in range(len(ids)):
                     item = {
-                        "id": results["ids"][i],
+                        "id": ids[i],
                         "text": results["documents"][i],
                         "metadata": results["metadatas"][i],
                         "score": 1.0,
@@ -200,6 +201,8 @@ class ChromaStore:
                     if keyword and keyword.lower() not in item["text"].lower():
                         continue
                     items.append(item)
+            elif ids is not None:
+                logger.warning(f"Unexpected ChromaDB ids type in filter_search: {type(ids).__name__}")
             
             return items
         except Exception as e:

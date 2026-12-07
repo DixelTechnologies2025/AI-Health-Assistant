@@ -711,7 +711,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 continue
 
             import time as _time
-            from backend.chat.guardrails import detect_emergency_symptoms
+            from backend.chat.pipeline import detect_emergency_symptoms
             SESSION_TIMESTAMPS[active_conversation_id] = _time.time()
             expire_stale_sessions()
             if not check_ws_rate_limit(

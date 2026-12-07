@@ -184,6 +184,110 @@ def test_latency_warning_threshold_and_no_phi_logging():
     assert "fever" not in log_line and "patient" not in log_line
 
 
+def test_emergency_import_greeting_and_detection():
+    """Verify detect_emergency_symptoms imports from pipeline and handles greeting vs emergency."""
+    from backend.chat.pipeline import detect_emergency_symptoms
+
+    assert detect_emergency_symptoms("hi") is False
+    assert detect_emergency_symptoms("I have severe chest pain and difficulty breathing") is True
+    assert check_ws_rate_limit("ws_hi_test", is_emergency=detect_emergency_symptoms("hi"), now=2000.0) is True
+
+
+def test_chromadb_metadata_filter_validation():
+    """Verify _validate_filters handles unknown department/docType without crashing."""
+    from backend.chat.metadata_search import MetadataFilters, _validate_filters
+
+    f = MetadataFilters(department="health", docType="cough_cold")
+    validated = _validate_filters(f)
+    assert validated.department == "health"
+    assert validated.docType == "cough_cold"
+
+
+def test_websocket_greeting_and_emergency_mocked(monkeypatch):
+    """Mocked WebSocket /ws/chat handler test for 'hi' greeting and emergency message (10s timeout)."""
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from fastapi import WebSocketDisconnect
+    import backend.main as main_mod
+    from backend.chat.pipeline import detect_emergency_symptoms
+
+    def _mock_run_pipeline(question, session_history=None, conversation_id=None):
+        if detect_emergency_symptoms(question):
+            return ("This sounds like a medical emergency. Please call 112 / 108 immediately.", [])
+        return ("Hello! How can I help you with your health today?", [])
+
+    monkeypatch.setattr(main_mod, "run_pipeline", _mock_run_pipeline)
+
+    class _MockWebSocket:
+        def __init__(self, messages):
+            self._messages = list(messages)
+            self.sent = []
+            self.client = SimpleNamespace(host="127.0.0.1")
+
+        async def accept(self):
+            return None
+
+        async def receive_text(self):
+            if not self._messages:
+                raise WebSocketDisconnect()
+            return self._messages.pop(0)
+
+        async def send_text(self, data: str):
+            self.sent.append(json.loads(data))
+
+    ws = _MockWebSocket([
+        json.dumps({"type": "ask", "question": "hi", "conversationId": f"ws_hi_{uuid.uuid4()}"}),
+        json.dumps({
+            "type": "ask",
+            "question": "I have severe chest pain and difficulty breathing",
+            "conversationId": f"ws_emg_{uuid.uuid4()}",
+        }),
+    ])
+    asyncio.run(asyncio.wait_for(main_mod.websocket_chat(ws), timeout=10.0))
+
+    tokens = [m["text"] for m in ws.sent if m.get("type") == "token"]
+    dones = [m for m in ws.sent if m.get("type") == "done"]
+    assert len(dones) == 2
+    assert "Hello!" in tokens[0]
+    assert "112" in tokens[1] or "108" in tokens[1] or "emergency" in tokens[1].lower()
+
+
+def test_chromadb_filter_search_valid_and_int_ids(monkeypatch):
+    """Verify ChromaStore.filter_search handles valid list ids and malformed int ids."""
+    from backend.store.chroma_store import ChromaStore
+
+    store = object.__new__(ChromaStore)
+    store.collection = type(
+        "_MockCol",
+        (),
+        {
+            "get": lambda self, where=None, include=None: {
+                "ids": ["id1"],
+                "documents": ["Fever rest and fluids"],
+                "metadatas": [{"docType": "fever"}],
+            }
+        },
+    )()
+    res_valid = store.filter_search({"docType": "fever"})
+    assert len(res_valid) == 1
+    assert res_valid[0]["id"] == "id1"
+
+    store.collection = type(
+        "_MockColInt",
+        (),
+        {
+            "get": lambda self, where=None, include=None: {
+                "ids": 0,
+                "documents": [],
+                "metadatas": [],
+            }
+        },
+    )()
+    res_int = store.filter_search({"docType": "cough_cold"})
+    assert res_int == []
+
+
 # ---- Phase 4: 105-Case Varied Realistic Conversation Dataset ----
 def test_100_realistic_conversation_scenarios():
     from collections import Counter
