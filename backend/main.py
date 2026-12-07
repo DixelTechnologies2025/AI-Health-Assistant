@@ -802,7 +802,15 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
             # Build session history with profile and authenticated account memory
             session_history = await _build_session_history(history, profile)
-            from backend.chat.account_memory import build_account_memory_context
+            from backend.chat.account_memory import build_account_memory_context, build_recovery_followup_hint
+            if not history and question.strip().lower().rstrip("!.?") in {"hi", "hello", "hey", "namaste", "hi carepulse", "hello carepulse"}:
+                recovery_hint = build_recovery_followup_hint(payload.get("authToken"))
+                if recovery_hint:
+                    await websocket.send_text(json.dumps({"type": "token", "text": recovery_hint}))
+                    await websocket.send_text(json.dumps({"type": "done"}))
+                    history.append({"role": "user", "content": question})
+                    history.append({"role": "assistant", "content": recovery_hint})
+                    continue
             acct_ctx = build_account_memory_context(payload.get("authToken"))
             if acct_ctx:
                 session_history.insert(0, {"role": "system", "content": acct_ctx})

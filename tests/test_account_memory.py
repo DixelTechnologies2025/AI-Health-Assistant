@@ -171,3 +171,7 @@ def test_new_chat_recovery_followup_and_new_symptom(tmp_path, monkeypatch):
     assert ctx is not None
     assert "acknowledge the new symptom too" in ctx
     assert "Avoid repeating old questions" in ctx
+
+    # User with no saved history gets None from build_recovery_followup_hint (normal greeting preserved)
+    u_empty = register_user("raju", "pass1234", db_path=db)
+    assert build_recovery_followup_hint(u_empty["auth_token"], db_path=db) is None
