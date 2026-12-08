@@ -1320,6 +1320,10 @@ def run_pipeline(*args, **kwargs):
         return
     buf = []
     other_events = []
+    if args:
+        args = (q_norm, *args[1:])
+    elif "question" in kwargs:
+        kwargs["question"] = q_norm
     for ev in _raw_run_pipeline(*args, **kwargs):
         if ev.get("type") == "token":
             buf.append(ev.get("text", ""))
