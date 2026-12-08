@@ -1,3 +1,30 @@
+import difflib
+
+_MEDICAL_VOCAB = {
+    "fever", "temperature", "chills", "shivering", "sweating", "headache", "migraine",
+    "diabetes", "sugar", "insulin", "gastric", "acidity", "bloating", "stomach",
+    "nausea", "vomiting", "diarrhea", "cough", "cold", "throat", "sneezing",
+    "breathing", "asthma", "allergy", "allergies", "rash", "itching", "skin",
+    "eye", "redness", "vision", "blurred", "paracetamol", "dolo", "crocin",
+    "medicine", "tablet", "antibiotic", "doctor", "hospital", "yesterday", "today",
+    "dizziness", "dizzy", "fatigue", "weakness", "pain", "swelling", "infection",
+}
+
+def _normalize_medical_typos(text: str) -> str:
+    """Correct common spelling and voice-transcription typos in symptom queries."""
+    tokens = re.findall(r"[A-Za-z]+|[^A-Za-z]+", text)
+    fixed = []
+    for tok in tokens:
+        low = tok.lower()
+        if len(low) >= 4 and low.isalpha() and low not in _MEDICAL_VOCAB:
+            match = difflib.get_close_matches(low, _MEDICAL_VOCAB, n=1, cutoff=0.80)
+            if match:
+                repl = match[0].capitalize() if tok[0].isupper() else match[0]
+                fixed.append(repl)
+                continue
+        fixed.append(tok)
+    return "".join(fixed)
+
 from collections.abc import Iterator
 import re
 import random
