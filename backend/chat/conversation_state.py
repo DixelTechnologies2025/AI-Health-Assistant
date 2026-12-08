@@ -1353,7 +1353,7 @@ def format_state_for_prompt(state: PatientConsultationState, stage: str, next_ac
             f"Dietary/fluid restriction status: {state.renal_restrictions_status}. "
             "Explain clearly that their doctor should guide safe daily fluid and food limits."
         )
-    if (state.active_topic == "fever" or "fever" in state.complaints) and stage == "COMPLETE_GUIDANCE":
+    if (state.active_topic == "fever" or "fever" in state.complaints) and stage == "COMPLETE_GUIDANCE" and not state.guidance_given:
         lines.append(
             "SAFETY: Do NOT diagnose or assume the fever is viral. Mention briefly that fever can have different causes "
             "and cannot be confirmed from temperature alone."
