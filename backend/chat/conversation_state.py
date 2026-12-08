@@ -41,7 +41,7 @@ _PHRASE_FIXES: dict[str, str] = {
     "temprature": "temperature", "tempature": "temperature", "temparature": "temperature",
     "fevr": "fever", "fiver": "fever", "faver": "fever", "feaver": "fever",
     "fyvar": "fever", "fývar": "fever", "fevar": "fever", "feever": "fever",
-    "hedache": "headache", "headche": "headache", "headach": "headache", "heddek": "headache",
+    "hedache": "headache", "headche": "headache", "headach": "headache", "headachee": "headache", "heddek": "headache",
     "kaff": "cough", "kaf": "cough",
     "weekness": "weakness", "weaknes": "weakness",
     "bdy pain": "body pain", "bodypain": "body pain", "body ache": "body pain",

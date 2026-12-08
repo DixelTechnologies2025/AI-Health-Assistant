@@ -8,6 +8,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ChatSocketService } from './chat-socket.service';
+import { VoiceModeService } from './voice-mode.service';
 import {
   ChatMessage,
   ChatMode,
@@ -88,6 +89,7 @@ export class App {
   private messagesContainer?: ElementRef<HTMLElement>;
 
   private readonly socket = inject(ChatSocketService);
+  protected readonly voiceMode = inject(VoiceModeService);
 
   // Account authentication (persisted in localStorage)
   protected readonly authUsername = signal('');
@@ -661,6 +663,15 @@ export class App {
   }
 
 
+  protected startVoiceConversation(): void {
+    this.stopSpeaking();
+    void this.voiceMode.start((text) => {
+      if (!text.trim() || this.busy()) return;
+      this.question.set(text);
+      this.send();
+    });
+  }
+
   protected async toggleVoiceRecording(): Promise<void> {
     if (this.busy()) return;
 
@@ -1170,7 +1181,10 @@ export class App {
         this.busy.set(false);
         this.autoSaveCurrentChat();
         this.scrollToBottom();
-        if (this.lastInputWasVoice) {
+        if (this.voiceMode.active()) {
+          const lastMsg = this.messages().at(-1);
+          void this.voiceMode.speak(lastMsg?.role === 'assistant' ? lastMsg.text : '');
+        } else if (this.lastInputWasVoice) {
           this.lastInputWasVoice = false;
           const idx = this.messages().length - 1;
           const lastMsg = this.messages().at(idx);

@@ -1273,3 +1273,127 @@
 .auth-msg-success {
   color: #15803d;
 }
+
+/* ChatGPT-style Voice Conversation Mode Overlay */
+.voice-mode-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 24px;
+}
+
+.voice-mode-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.voice-mode-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.voice-close-btn {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  border: none;
+  border-radius: 999px;
+  width: 38px;
+  height: 38px;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.voice-mode-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 20px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.voice-orb {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #38bdf8, #0284c7 65%, #0369a1);
+  box-shadow: 0 0 40px rgba(56, 189, 248, 0.45);
+  transition: transform 0.12s ease, background 0.25s ease, box-shadow 0.25s ease;
+  cursor: pointer;
+}
+
+.voice-orb.is-listening {
+  background: radial-gradient(circle at 35% 35%, #34d399, #059669 65%, #047857);
+  box-shadow: 0 0 50px rgba(52, 211, 153, 0.55);
+}
+
+.voice-orb.is-processing {
+  background: radial-gradient(circle at 35% 35%, #fbbf24, #d97706 65%, #b45309);
+  box-shadow: 0 0 45px rgba(251, 191, 36, 0.5);
+}
+
+.voice-orb.is-speaking {
+  background: radial-gradient(circle at 35% 35%, #818cf8, #4f46e5 65%, #3730a3);
+  box-shadow: 0 0 55px rgba(129, 140, 248, 0.6);
+}
+
+.voice-orb.is-muted {
+  background: #475569;
+  box-shadow: none;
+}
+
+.voice-state-label {
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: #cbd5e1;
+  margin: 0;
+}
+
+.voice-transcript {
+  font-size: 0.95rem;
+  color: #94a3b8;
+  margin: 0;
+}
+
+.voice-reply {
+  font-size: 1rem;
+  color: #e2e8f0;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.voice-mode-controls {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.voice-ctrl-btn {
+  padding: 12px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.voice-ctrl-btn.interrupt {
+  background: #4f46e5;
+  border-color: #6366f1;
+}
+
+.voice-ctrl-btn.end {
+  background: #dc2626;
+  border-color: #ef4444;
+}
