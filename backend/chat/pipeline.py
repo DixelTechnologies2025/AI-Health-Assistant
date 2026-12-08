@@ -32,7 +32,11 @@ _SAFE_COMMON_WORDS = {
 }
 
 _PHONETIC_PHRASES = [
-    (r"\bhall[oó]\b", "hello"),
+    (r"\bhall[o\u00f3]\b", "hello"),
+    (r"\bwester\s*day\b", "yesterday"),
+    (r"\bone\s+(?:at|or|and)\s+one\b", "101"),
+    (r"\u091c\u093f\u0935\u0941\s*\u0938\u091c\u0947\u0938\u094d\u091f\s*\u092b\u0941\u095c", "give suggest food"),
+]\b", "hello"),
     (r"\bwester\s*day\b", "yesterday"),
     (r"\bone\s+(?:at|or|and)\s+one\b", "101"),
     (r"जिवु\s*सजेस्ट\s*फुड़", "give suggest food"),
@@ -832,7 +836,7 @@ def _check_direct_safety_question(question: str) -> str | None:
     return None
 
 
-def run_pipeline(
+def _raw_run_pipeline(
     question: str,
     history: list[dict] | None = None,
     conversation_id: str = "default",
@@ -1303,3 +1307,18 @@ def run_pipeline(
     }
     yield {"type": "suggestions", "suggestions": []}
     yield {"type": "done"}
+
+def run_pipeline(*args, **kwargs):
+    """Stream ultra-concise (<=18 words, max 2 short sentences) replies for voice & chat."""
+    buf = []
+    other_events = []
+    for ev in _raw_run_pipeline(*args, **kwargs):
+        if ev.get("type") == "token":
+            buf.append(ev.get("text", ""))
+        else:
+            other_events.append(ev)
+    full_text = "".join(buf)
+    if full_text:
+        yield {"type": "token", "text": _keep_concise_reply(full_text, max_words=18)}
+    for ev in other_events:
+        yield ev
