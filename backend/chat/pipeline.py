@@ -36,10 +36,6 @@ _PHONETIC_PHRASES = [
     (r"\bwester\s*day\b", "yesterday"),
     (r"\bone\s+(?:at|or|and)\s+one\b", "101"),
     (r"\u091c\u093f\u0935\u0941\s*\u0938\u091c\u0947\u0938\u094d\u091f\s*\u092b\u0941\u095c", "give suggest food"),
-]\b", "hello"),
-    (r"\bwester\s*day\b", "yesterday"),
-    (r"\bone\s+(?:at|or|and)\s+one\b", "101"),
-    (r"जिवु\s*सजेस्ट\s*फुड़", "give suggest food"),
 ]
 
 def _fix_stt_phonetics(text: str) -> str:
