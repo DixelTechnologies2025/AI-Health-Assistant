@@ -437,7 +437,8 @@ export class VoiceModeService {
           loudFrames++;
           if (loudFrames >= 4) {
             this.stopBargeInMonitor();
-            this.interruptAndListen();
+            this.stopPlaybackOnly();
+            this.startListening();
             return;
           }
         } else {
