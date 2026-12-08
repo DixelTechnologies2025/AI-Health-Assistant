@@ -803,11 +803,34 @@ def _fill_pending(state: PatientConsultationState, norm: str) -> bool:
     return False
 
 
+def _split_glued_tokens(text: str) -> str:
+    t = re.sub(r"([a-zA-Z])(\d)", r"\1 \2", text)
+    t = re.sub(r"(\d)([a-zA-Z])", r"\1 \2", t)
+    typos = (
+        ("yestraday", "yesterday "),
+        ("yestrday", "yesterday "),
+        ("allgeries", "allergies"),
+        ("alergies", "allergies"),
+        ("fevr", "fever"),
+        ("fiver", "fever"),
+        ("hedache", "headache"),
+        ("headche", "headache"),
+        ("headach", "headache"),
+        ("diabets", "diabetes"),
+        ("gastrik", "gastric"),
+        ("itchng", "itching"),
+    )
+    for bad, good in typos:
+        t = re.sub(bad, good, t, flags=re.IGNORECASE)
+    return " ".join(t.split())
+
+
 def update_state_from_turn(
     state: PatientConsultationState,
     question: str,
     history: list[dict],
 ) -> None:
+    question = _split_glued_tokens(question)
     _raw_norm = normalize_patient_text(question)
     _clean_words = re.findall(r"[a-z]+", _raw_norm)
 
@@ -1201,7 +1224,25 @@ def determine_consultation_directive(
         return ("NUTRITION_PLAN",
                 f"Answer directly about food and drink for {subj_desc}, grounded in the retrieved notes and condition safety." + again + cue + " " + safety)
 
-    if state.asked_what_to_do and state.complaints and state.complaint_questions >= 1 and not state.guidance_given:
+    filled_slots_count = (
+        int(bool(state.temperature))
+        + int(bool(state.glucose))
+        + sum(
+            sum(1 for k, v in c.data.items() if not k.startswith("_") and v)
+            for c in state.complaints.values()
+        )
+        + max(0, len([c for c in state.complaints.values() if not c.resolved]) - 1)
+    )
+    last_user_msg = (state.previous_answers[-1] if state.previous_answers else "").lower()
+    asks_direct_answer = state.asked_what_to_do or bool(
+        re.search(
+            r"\b(?:what\s+is\s+(?:the\s+)?problem|whats\s+(?:the\s+)?problem|what\s+happened|why\s+(?:do\s+i|is\s+it|am\s+i)|is\s+it\s+serious|tell\s+me\s+about\s+it|what\s+could\s+it\s+be)\b",
+            last_user_msg,
+        )
+    )
+    if asks_direct_answer and state.complaints and not state.guidance_given and (
+        state.complaint_questions >= 1 or filled_slots_count >= 2
+    ):
         state.pending_slot = state.pending_target = None
         state.guidance_given = True
         offer = ("" if get_patient_restrictions(state)["fluid_restricted"]
