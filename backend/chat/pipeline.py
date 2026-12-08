@@ -10,14 +10,19 @@ _MEDICAL_VOCAB = {
     "dizziness", "dizzy", "fatigue", "weakness", "pain", "swelling", "infection",
 }
 
+_SAFE_COMMON_WORDS = {
+    "eating", "after", "before", "during", "water", "sleep", "sleeping",
+    "night", "morning", "today", "drink", "drinking", "food", "bath", "bathing",
+}
+
 def _normalize_medical_typos(text: str) -> str:
-    """Correct common spelling and voice-transcription typos in symptom queries."""
+    """Correct common spelling and voice-transcription typos without altering valid words."""
     tokens = re.findall(r"[A-Za-z]+|[^A-Za-z]+", text)
     fixed = []
     for tok in tokens:
         low = tok.lower()
-        if len(low) >= 4 and low.isalpha() and low not in _MEDICAL_VOCAB:
-            match = difflib.get_close_matches(low, _MEDICAL_VOCAB, n=1, cutoff=0.80)
+        if len(low) >= 5 and low.isalpha() and low not in _MEDICAL_VOCAB and low not in _SAFE_COMMON_WORDS:
+            match = difflib.get_close_matches(low, _MEDICAL_VOCAB, n=1, cutoff=0.84)
             if match:
                 repl = match[0].capitalize() if tok[0].isupper() else match[0]
                 fixed.append(repl)
