@@ -10,6 +10,22 @@ _MEDICAL_VOCAB = {
     "dizziness", "dizzy", "fatigue", "weakness", "pain", "swelling", "infection",
 }
 
+_EXPLICIT_TYPOS = {
+    "faver": "fever",
+    "fevr": "fever",
+    "feaver": "fever",
+    "yestrday": "yesterday",
+    "medicin": "medicine",
+    "medicn": "medicine",
+    "headach": "headache",
+    "hedache": "headache",
+    "gastrik": "gastric",
+    "acidty": "acidity",
+    "diabetis": "diabetes",
+    "paracetmol": "paracetamol",
+    "coff": "cough",
+}
+
 _SAFE_COMMON_WORDS = {
     "eating", "after", "before", "during", "water", "sleep", "sleeping",
     "night", "morning", "today", "drink", "drinking", "food", "bath", "bathing",
@@ -21,6 +37,10 @@ def _normalize_medical_typos(text: str) -> str:
     fixed = []
     for tok in tokens:
         low = tok.lower()
+        if low in _EXPLICIT_TYPOS:
+            repl = _EXPLICIT_TYPOS[low]
+            fixed.append(repl.capitalize() if tok[0].isupper() else repl)
+            continue
         if len(low) >= 5 and low.isalpha() and low not in _MEDICAL_VOCAB and low not in _SAFE_COMMON_WORDS:
             match = difflib.get_close_matches(low, _MEDICAL_VOCAB, n=1, cutoff=0.84)
             if match:
