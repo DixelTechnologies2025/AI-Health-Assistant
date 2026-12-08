@@ -808,11 +808,18 @@
   </div>
 }
 
-@if (voiceMode.active()) {
-  <div class="voice-mode-overlay" role="dialog" aria-modal="true" aria-label="Voice Conversation Mode">
+@if (voicePageOpen() || voiceMode.active()) {
+  <div class="voice-mode-overlay" role="dialog" aria-modal="true" aria-label="Voice Assistant">
     <div class="voice-mode-header">
-      <span class="voice-mode-title">CarePulse Voice</span>
-      <button type="button" class="voice-close-btn" (click)="voiceMode.exit()" aria-label="Exit voice mode">✕</button>
+      <div class="voice-nav-tabs">
+        <button type="button" class="voice-tab-btn" (click)="exitVoiceSection()">Chat</button>
+        <button type="button" class="voice-tab-btn active">Voice Assistant</button>
+      </div>
+      <div class="voice-status-badges">
+        <span class="voice-badge" [class.online]="connected()">{{ connected() ? 'Connected' : 'Offline' }}</span>
+        <span class="voice-badge">{{ voiceMode.state() === 'muted' ? 'Mic Muted' : 'Mic Ready' }}</span>
+      </div>
+      <button type="button" class="voice-close-btn" (click)="exitVoiceSection()" aria-label="Exit voice mode">✕</button>
     </div>
 
     <div class="voice-mode-center">
@@ -821,7 +828,7 @@
         [class.is-listening]="voiceMode.state() === 'listening'"
         [class.is-processing]="voiceMode.state() === 'processing'"
         [class.is-speaking]="voiceMode.state() === 'speaking'"
-        [class.is-muted]="voiceMode.state() === 'muted'"
+        [class.is-muted]="voiceMode.state() === 'muted' || voiceMode.state() === 'paused'"
         [style.transform]="'scale(' + (1 + voiceMode.audioLevel() / 300) + ')'"
         (click)="voiceMode.state() === 'speaking' ? voiceMode.interrupt() : null"
       ></div>
@@ -832,8 +839,9 @@
           @case ('processing') { Thinking... }
           @case ('speaking') { Speaking... (tap orb or Interrupt to speak) }
           @case ('muted') { Microphone muted }
+          @case ('paused') { Conversation paused }
           @case ('error') { {{ voiceMode.errorMessage() }} }
-          @default { Ready }
+          @default { Ready — tap Start or speak }
         }
       </p>
 
@@ -843,18 +851,34 @@
       @if (voiceMode.lastReply()) {
         <p class="voice-reply">{{ voiceMode.lastReply() }}</p>
       }
+
+      <div class="voice-picker">
+        @for (v of voiceMode.voiceOptions(); track v.id) {
+          <div class="voice-card" [class.selected]="voiceMode.selectedVoiceId() === v.id">
+            <button type="button" class="voice-select-btn" (click)="voiceMode.selectVoice(v.id)">
+              {{ v.label }}
+            </button>
+            <button type="button" class="voice-preview-btn" (click)="voiceMode.previewVoice(v.id)" title="Preview voice">
+              ▶
+            </button>
+          </div>
+        }
+      </div>
     </div>
 
     <div class="voice-mode-controls">
       <button type="button" class="voice-ctrl-btn" (click)="voiceMode.toggleMute()">
         {{ voiceMode.state() === 'muted' ? 'Unmute Mic' : 'Mute Mic' }}
       </button>
+      <button type="button" class="voice-ctrl-btn" (click)="voiceMode.togglePause()">
+        {{ voiceMode.state() === 'paused' ? 'Resume' : 'Pause' }}
+      </button>
       @if (voiceMode.state() === 'speaking') {
         <button type="button" class="voice-ctrl-btn interrupt" (click)="voiceMode.interrupt()">
           Interrupt
         </button>
       }
-      <button type="button" class="voice-ctrl-btn end" (click)="voiceMode.exit()">
+      <button type="button" class="voice-ctrl-btn end" (click)="exitVoiceSection()">
         End Conversation
       </button>
     </div>

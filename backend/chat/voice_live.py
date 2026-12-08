@@ -2,11 +2,71 @@
 
 from __future__ import annotations
 
-import json
 import os
 from typing import Any
 
 DEFAULT_GEMINI_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
+
+VOICE_PROFILES: dict[str, dict[str, str]] = {
+    "in_en_male": {
+        "id": "in_en_male",
+        "label": "Indian English — Male (Prabhat)",
+        "language": "en-IN",
+        "edge_voice": "en-IN-PrabhatNeural",
+        "gemini_voice": "Charon",
+        "rate": "+0%",
+        "description": "Natural Indian English male voice",
+    },
+    "in_en_female": {
+        "id": "in_en_female",
+        "label": "Indian English — Female (Neerja)",
+        "language": "en-IN",
+        "edge_voice": "en-IN-NeerjaNeural",
+        "gemini_voice": "Aoede",
+        "rate": "+0%",
+        "description": "Natural Indian English female voice",
+    },
+    "te_male": {
+        "id": "te_male",
+        "label": "Telugu — Male (Mohan)",
+        "language": "te-IN",
+        "edge_voice": "te-IN-MohanNeural",
+        "gemini_voice": "Orus",
+        "rate": "+0%",
+        "description": "Natural Telugu male voice",
+    },
+    "te_female": {
+        "id": "te_female",
+        "label": "Telugu — Female (Shruti)",
+        "language": "te-IN",
+        "edge_voice": "te-IN-ShrutiNeural",
+        "gemini_voice": "Kore",
+        "rate": "+0%",
+        "description": "Natural Telugu female voice",
+    },
+    "calm_gentle": {
+        "id": "calm_gentle",
+        "label": "Calm & Gentle (Jenny)",
+        "language": "en-US",
+        "edge_voice": "en-US-JennyNeural",
+        "gemini_voice": "Leda",
+        "rate": "-6%",
+        "description": "Soft, unhurried, reassuring voice",
+    },
+    "warm_friendly": {
+        "id": "warm_friendly",
+        "label": "Warm & Friendly (Guy)",
+        "language": "en-US",
+        "edge_voice": "en-US-GuyNeural",
+        "gemini_voice": "Puck",
+        "rate": "+2%",
+        "description": "Warm, approachable conversational voice",
+    },
+}
+
+
+def get_voice_profile(voice_id: str | None) -> dict[str, str]:
+    return VOICE_PROFILES.get(voice_id or "in_en_female", VOICE_PROFILES["in_en_female"])
 
 
 def get_gemini_live_ws_url(api_key: str) -> str:
@@ -16,9 +76,13 @@ def get_gemini_live_ws_url(api_key: str) -> str:
     )
 
 
-def build_live_setup_message(model: str | None = None) -> dict[str, Any]:
+def build_live_setup_message(
+    model: str | None = None,
+    voice_id: str | None = None,
+) -> dict[str, Any]:
     """Build the BidiGenerateContent setup payload with CarePulse medical safety tool."""
     chosen_model = model or os.getenv("GEMINI_LIVE_MODEL", DEFAULT_GEMINI_LIVE_MODEL)
+    profile = get_voice_profile(voice_id)
     return {
         "setup": {
             "model": chosen_model,
@@ -26,7 +90,7 @@ def build_live_setup_message(model: str | None = None) -> dict[str, Any]:
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {
                     "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": "Aoede"}
+                        "prebuiltVoiceConfig": {"voiceName": profile["gemini_voice"]}
                     }
                 },
             },
@@ -34,8 +98,12 @@ def build_live_setup_message(model: str | None = None) -> dict[str, Any]:
                 "parts": [
                     {
                         "text": (
-                            "You are CarePulse AI, a warm, concise, human-like health assistant. "
+                            "You are CarePulse AI, a caring, natural, concise health assistant. "
                             "Support English, Telugu, and Telugu-Roman speech naturally. "
+                            "Adapt your vocal tone appropriately: empathetic when the user describes pain or illness, "
+                            "reassuring when worried, calm for medical explanations, friendly for greetings, "
+                            "and serious and clear for emergency warnings. "
+                            "Never claim to be a human or pretend to have personal human feelings. "
                             "For ANY health, symptom, medicine, food, hydration, or medical question, "
                             "you MUST call the `carepulse_medical_answer` tool and speak its exact "
                             "safety-verified guidance without adding diagnoses or dosages."

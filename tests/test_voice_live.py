@@ -17,3 +17,19 @@ def test_execute_carepulse_tool_preserves_safety_and_history():
     )
     assert "kidney" in reply.lower() or "limit" in reply.lower()
     assert len(history) == 2
+
+
+def test_all_six_voice_profiles_mapped_to_distinct_voices():
+    from backend.chat.voice_live import VOICE_PROFILES, build_live_setup_message
+
+    assert len(VOICE_PROFILES) == 6
+    edge_voices = {v["edge_voice"] for v in VOICE_PROFILES.values()}
+    gemini_voices = {v["gemini_voice"] for v in VOICE_PROFILES.values()}
+    assert len(edge_voices) == 6
+    assert len(gemini_voices) == 6
+    for vid, profile in VOICE_PROFILES.items():
+        setup = build_live_setup_message(voice_id=vid)
+        assert (
+            setup["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"]
+            == profile["gemini_voice"]
+        )

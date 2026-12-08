@@ -1161,11 +1161,17 @@ async def transcribe_voice_groq(file: UploadFile = File(...)):
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
 
+@app.get("/api/voice/options")
+async def list_voice_options():
+    from backend.chat.voice_live import VOICE_PROFILES
+    return {"voices": list(VOICE_PROFILES.values())}
+
+
 @app.post("/api/voice/speak")
 async def speak_voice_mp3(payload: dict):
     import io, re
     from fastapi.responses import StreamingResponse
-    from gtts import gTTS
+    from backend.chat.voice_live import get_voice_profile
 
     raw_text = str(payload.get("text") or "")
     clean_text = re.sub(r"```[\s\S]*?```", " ", raw_text)
@@ -1174,9 +1180,39 @@ async def speak_voice_mp3(payload: dict):
     if not clean_text:
         raise HTTPException(status_code=400, detail="No text provided")
 
+    voice_id = payload.get("voice_id")
+    profile = get_voice_profile(str(voice_id) if voice_id else None)
     lang_raw = str(payload.get("language") or "").lower()
-    lang = "te" if "telugu" in lang_raw else "en"
+    has_telugu = "telugu" in lang_raw or bool(re.search(r"[\u0C00-\u0C7F]", clean_text))
 
+    edge_voice = profile["edge_voice"]
+    if has_telugu and not edge_voice.startswith("te-IN"):
+        edge_voice = "te-IN-ShrutiNeural"
+
+    tone = str(payload.get("tone") or "").lower()
+    rate = profile.get("rate", "+0%")
+    if tone in ("empathetic", "calm", "reassuring") and rate == "+0%":
+        rate = "-6%"
+    elif tone == "serious":
+        rate = "-4%"
+
+    try:
+        import edge_tts
+
+        buf = io.BytesIO()
+        communicate = edge_tts.Communicate(clean_text[:1500], voice=edge_voice, rate=rate)
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                buf.write(chunk["data"])
+        if buf.tell() > 0:
+            buf.seek(0)
+            return StreamingResponse(buf, media_type="audio/mpeg")
+    except Exception:
+        pass
+
+    from gtts import gTTS
+
+    lang = "te" if has_telugu else "en"
     buf = io.BytesIO()
     tts = gTTS(text=clean_text[:1500], lang=lang, slow=False)
     tts.write_to_fp(buf)
@@ -1206,12 +1242,15 @@ async def websocket_voice_live(websocket: WebSocket) -> None:
     history: list[dict[str, Any]] = []
     conversation_id = str(uuid.uuid4())
     user_id: str | None = None
+    voice_id: str | None = None
 
     try:
         init_raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
         init_msg = json.loads(init_raw)
         if init_msg.get("conversationId"):
             conversation_id = str(init_msg["conversationId"])
+        if init_msg.get("voiceId"):
+            voice_id = str(init_msg["voiceId"])
         auth_token = init_msg.get("authToken")
         if auth_token:
             user = get_authenticated_user(auth_token)
@@ -1222,7 +1261,7 @@ async def websocket_voice_live(websocket: WebSocket) -> None:
 
     try:
         async with websockets.connect(get_gemini_live_ws_url(api_key), max_size=None) as gemini_ws:
-            await gemini_ws.send(json.dumps(build_live_setup_message()))
+            await gemini_ws.send(json.dumps(build_live_setup_message(voice_id=voice_id)))
             await websocket.send_text(json.dumps({"type": "ready"}))
 
             async def client_to_gemini() -> None:
@@ -1276,3 +1315,32 @@ async def websocket_voice_live(websocket: WebSocket) -> None:
             await websocket.send_text(json.dumps({"type": "fallback", "reason": str(exc)}))
         except Exception:
             pass
+
+
+@app.get("/api/account/voice-preference")
+async def get_account_voice_preference(request: Request):
+    from backend.chat.account_memory import get_user_voice_preference
+
+    token = request.headers.get("authorization", "").replace("Bearer ", "").strip()
+    user = get_authenticated_user(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    uid = str(user.get("id") or user.get("user_id") or "")
+    return {"voice_id": get_user_voice_preference(uid)}
+
+
+@app.post("/api/account/voice-preference")
+async def set_account_voice_preference(payload: dict, request: Request):
+    from backend.chat.account_memory import set_user_voice_preference
+    from backend.chat.voice_live import VOICE_PROFILES
+
+    token = request.headers.get("authorization", "").replace("Bearer ", "").strip()
+    user = get_authenticated_user(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    voice_id = str(payload.get("voice_id") or "").strip()
+    if voice_id not in VOICE_PROFILES:
+        raise HTTPException(status_code=400, detail="Invalid voice_id")
+    uid = str(user.get("id") or user.get("user_id") or "")
+    set_user_voice_preference(uid, voice_id)
+    return {"voice_id": voice_id, "saved": True}

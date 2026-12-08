@@ -1,6 +1,22 @@
 import { Injectable, signal } from '@angular/core';
 
-export type VoiceState = 'idle' | 'listening' | 'processing' | 'speaking' | 'muted' | 'error';
+export type VoiceState = 'idle' | 'listening' | 'processing' | 'speaking' | 'muted' | 'paused' | 'error';
+
+export interface VoiceOption {
+  id: string;
+  label: string;
+  language: string;
+  description: string;
+}
+
+const DEFAULT_VOICES: VoiceOption[] = [
+  { id: 'in_en_female', label: 'Indian English — Female (Neerja)', language: 'en-IN', description: 'Natural Indian English female voice' },
+  { id: 'in_en_male', label: 'Indian English — Male (Prabhat)', language: 'en-IN', description: 'Natural Indian English male voice' },
+  { id: 'te_female', label: 'Telugu — Female (Shruti)', language: 'te-IN', description: 'Natural Telugu female voice' },
+  { id: 'te_male', label: 'Telugu — Male (Mohan)', language: 'te-IN', description: 'Natural Telugu male voice' },
+  { id: 'calm_gentle', label: 'Calm & Gentle (Jenny)', language: 'en-US', description: 'Soft, unhurried, reassuring voice' },
+  { id: 'warm_friendly', label: 'Warm & Friendly (Guy)', language: 'en-US', description: 'Warm, approachable conversational voice' },
+];
 
 const IS_LOCAL_HOST =
   typeof window !== 'undefined' &&
@@ -21,6 +37,9 @@ export class VoiceModeService {
   readonly lastTranscript = signal('');
   readonly lastReply = signal('');
   readonly errorMessage = signal('');
+  readonly voiceOptions = signal<VoiceOption[]>(DEFAULT_VOICES);
+  readonly selectedVoiceId = signal<string>(this.loadSavedVoice());
+  readonly transcriptHistory = signal<Array<{ role: 'user' | 'assistant'; text: string; time: string }>>([]);
 
   private stream?: MediaStream;
   private audioCtx?: AudioContext;
@@ -173,7 +192,12 @@ export class VoiceModeService {
       const res = await fetch(`${API_BASE}/api/voice/speak`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: clean, language: hasTelugu ? 'telugu' : 'english' }),
+        body: JSON.stringify({
+          text: clean,
+          language: hasTelugu ? 'telugu' : 'english',
+          voice_id: this.selectedVoiceId(),
+          tone: this.inferTone(clean),
+        }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
@@ -230,6 +254,119 @@ export class VoiceModeService {
       this.state.set('muted');
       this.audioLevel.set(0);
     }
+  }
+
+  togglePause(): void {
+    if (!this.active()) return;
+    if (this.state() === 'paused') {
+      this.startListening();
+    } else {
+      this.stopRecordingOnly();
+      this.stopPlaybackOnly();
+      this.state.set('paused');
+      this.audioLevel.set(0);
+    }
+  }
+
+  selectVoice(voiceId: string): void {
+    this.selectedVoiceId.set(voiceId);
+    try {
+      localStorage.setItem('carepulse_voice_id', voiceId);
+    } catch {
+      // ignore storage errors
+    }
+    const token = this.getAuthToken();
+    if (token) {
+      void fetch(`${API_BASE}/api/account/voice-preference`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ voice_id: voiceId }),
+      }).catch(() => {});
+    }
+  }
+
+  async syncFromAccount(authToken?: string | null): Promise<void> {
+    const token = authToken ?? this.getAuthToken();
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/account/voice-preference`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { voice_id?: string };
+      if (data.voice_id) {
+        this.selectedVoiceId.set(data.voice_id);
+        try {
+          localStorage.setItem('carepulse_voice_id', data.voice_id);
+        } catch {
+          // ignore
+        }
+      }
+    } catch {
+      // ignore network errors
+    }
+  }
+
+  private getAuthToken(): string | null {
+    try {
+      return (
+        localStorage.getItem('carepulse_auth_token') ||
+        sessionStorage.getItem('carepulse_auth_token') ||
+        null
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  async previewVoice(voiceId: string): Promise<void> {
+    this.stopPlaybackOnly();
+    const isTelugu = voiceId.startsWith('te_');
+    const sample = isTelugu
+      ? 'నమస్కారం, నేను కేర్ పల్స్ AI. మీ ఆరోగ్య సందేహాలకు సహాయం చేయడానికి సిద్ధంగా ఉన్నాను.'
+      : 'Hello, I am CarePulse AI. How can I help you feel better today?';
+    try {
+      const res = await fetch(`${API_BASE}/api/voice/speak`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: sample,
+          language: isTelugu ? 'telugu' : 'english',
+          voice_id: voiceId,
+          tone: 'friendly',
+        }),
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      this.activeAudio = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        this.activeAudio = undefined;
+      };
+      await audio.play();
+    } catch {
+      // ignore preview errors
+    }
+  }
+
+  private loadSavedVoice(): string {
+    try {
+      return localStorage.getItem('carepulse_voice_id') || 'in_en_female';
+    } catch {
+      return 'in_en_female';
+    }
+  }
+
+  private inferTone(text: string): string {
+    const low = text.toLowerCase();
+    if (/\b(112|108|emergency|nearest hospital|right away|immediately)\b/.test(low)) return 'serious';
+    if (/\b(pain|fever|hurt|uncomfortable|rest|hydrate)\b/.test(low)) return 'empathetic';
+    return 'calm';
   }
 
   exit(): void {

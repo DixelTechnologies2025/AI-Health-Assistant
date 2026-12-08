@@ -58,6 +58,16 @@ def _connect(db_path: str | None = None) -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS voice_preferences (
+            user_id TEXT PRIMARY KEY,
+            voice_id TEXT NOT NULL,
+            updated_at REAL NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        )
+        """
+    )
     conn.commit()
     return conn
 
@@ -281,3 +291,29 @@ def build_recovery_followup_hint(auth_token: str | None, db_path: str | None = N
         temp_val = temp_note.split(":", 1)[1].strip()
         return f"Last time, you mentioned {subj} had a {cond} of {temp_val}. {pron} feeling better now?"
     return f"Last time, you mentioned {subj} had {cond}. {pron} feeling better now?"
+
+
+def get_user_voice_preference(user_id: str, default: str = "in_en_female") -> str:
+    """Return the user's saved voice_id from the account database."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT voice_id FROM voice_preferences WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        return str(row["voice_id"]) if row else default
+
+
+def set_user_voice_preference(user_id: str, voice_id: str) -> None:
+    """Persist the user's voice_id in the account database."""
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO voice_preferences (user_id, voice_id, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                voice_id = excluded.voice_id,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, voice_id, time.time()),
+        )
+        conn.commit()

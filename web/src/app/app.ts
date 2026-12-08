@@ -90,6 +90,7 @@ export class App {
 
   private readonly socket = inject(ChatSocketService);
   protected readonly voiceMode = inject(VoiceModeService);
+  protected readonly voicePageOpen = signal(false);
 
   // Account authentication (persisted in localStorage)
   protected readonly authUsername = signal('');
@@ -665,11 +666,17 @@ export class App {
 
   protected startVoiceConversation(): void {
     this.stopSpeaking();
+    this.voicePageOpen.set(true);
     void this.voiceMode.start((text) => {
       if (!text.trim() || this.busy()) return;
       this.question.set(text);
       this.send();
     });
+  }
+
+  protected exitVoiceSection(): void {
+    this.voiceMode.exit();
+    this.voicePageOpen.set(false);
   }
 
   protected async toggleVoiceRecording(): Promise<void> {
