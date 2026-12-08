@@ -830,6 +830,10 @@ def update_state_from_turn(
     question: str,
     history: list[dict],
 ) -> None:
+    # Bypass intake questions when user asks a direct medical question
+    if re.search(r"\b(?:what|why|how|when|can i|should i|is it ok|is it safe|which medicine|what medicine)\b|\?", (question or "").lower()):
+        state.guidance_given = True
+
     question = _split_glued_tokens(question)
     _raw_norm = normalize_patient_text(question)
     _clean_words = re.findall(r"[a-z]+", _raw_norm)
