@@ -4,6 +4,25 @@ import io
 import os
 import re
 import edge_tts
+
+import html as _html
+
+def _to_expressive_ssml(text: str, voice_name: str) -> str:
+    """Wrap spoken reply in Edge-TTS SSML with natural pauses and warm rhythm."""
+    clean = " ".join(text.strip().split())
+    escaped = _html.escape(clean)
+    # Add subtle breath pauses after sentence endings and commas
+    escaped = re.sub(r"([.!?])\s+", r'\1<break time="240ms"/> ', escaped)
+    escaped = re.sub(r",\s+", r',<break time="120ms"/> ', escaped)
+    lang = "te-IN" if "te-IN" in voice_name else "en-US"
+    # Slightly warmer, unhurried conversational pace
+    return (
+        f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="{lang}">'
+        f'<voice name="{voice_name}">'
+        f'<prosody rate="-3%" pitch="+1Hz">{escaped}</prosody>'
+        f'</voice></speak>'
+    )
+
 from groq import Groq
 
 

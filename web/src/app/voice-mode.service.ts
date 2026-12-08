@@ -170,7 +170,7 @@ export class VoiceModeService {
           this.errorMessage.set('');
           this.startListening();
         }
-      }, 1500);
+      }, 750);
     }
   }
 
@@ -218,6 +218,7 @@ export class VoiceModeService {
         this.speakWithBrowserFallback(clean, hasTelugu);
       };
       await audio.play();
+      void this.startBargeInMonitor(reqId);
     } catch {
       if (reqId === this.speakRequestId && this.active()) {
         this.speakWithBrowserFallback(clean, hasTelugu);
@@ -394,7 +395,79 @@ export class VoiceModeService {
     this.mediaRecorder = undefined;
   }
 
+
+  private bargeInStream?: MediaStream;
+  private bargeInCtx?: AudioContext;
+  private bargeInRaf?: number;
+
+  private async startBargeInMonitor(reqId: number): Promise<void> {
+    this.stopBargeInMonitor();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (reqId !== this.speakRequestId || this.state() !== 'speaking') {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.bargeInStream = stream;
+      const ctx = new AudioContext();
+      this.bargeInCtx = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let loudFrames = 0;
+
+      const check = () => {
+        if (reqId !== this.speakRequestId || this.state() !== 'speaking') {
+          this.stopBargeInMonitor();
+          return;
+        }
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / data.length);
+        // Sustained user speech above echo-cancelled noise floor interrupts bot immediately
+        if (rms > 0.065) {
+          loudFrames++;
+          if (loudFrames >= 4) {
+            this.stopBargeInMonitor();
+            this.interruptAndListen();
+            return;
+          }
+        } else {
+          loudFrames = Math.max(0, loudFrames - 1);
+        }
+        this.bargeInRaf = requestAnimationFrame(check);
+      };
+      this.bargeInRaf = requestAnimationFrame(check);
+    } catch {
+      // Mic permission or hardware unavailable for parallel monitor; orb tap barge-in still works
+    }
+  }
+
+  private stopBargeInMonitor(): void {
+    if (this.bargeInRaf) {
+      cancelAnimationFrame(this.bargeInRaf);
+      this.bargeInRaf = undefined;
+    }
+    if (this.bargeInStream) {
+      this.bargeInStream.getTracks().forEach((t) => t.stop());
+      this.bargeInStream = undefined;
+    }
+    if (this.bargeInCtx) {
+      void this.bargeInCtx.close().catch(() => {});
+      this.bargeInCtx = undefined;
+    }
+  }
+
   private stopPlaybackOnly(): void {
+    this.stopBargeInMonitor();
     this.speakRequestId++;
     if (this.activeAudio) {
       this.activeAudio.pause();
