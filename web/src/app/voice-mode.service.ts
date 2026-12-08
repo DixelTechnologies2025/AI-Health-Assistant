@@ -96,7 +96,8 @@ export class VoiceModeService {
     };
     recorder.onstop = () => {
       if (!this.active() || this.state() === 'muted') return;
-      const blob = new Blob(this.chunks, { type: 'audio/webm' });
+      const mime = recorder.mimeType || 'audio/webm';
+      const blob = new Blob(this.chunks, { type: mime });
       if (!this.hasSpoken || blob.size < 1000) {
         this.startListening();
         return;

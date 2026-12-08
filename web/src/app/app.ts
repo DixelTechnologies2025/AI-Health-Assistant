@@ -668,7 +668,14 @@ export class App {
     this.stopSpeaking();
     this.voicePageOpen.set(true);
     void this.voiceMode.start((text) => {
-      if (!text.trim() || this.busy()) return;
+      if (!text.trim()) {
+        this.voiceMode.startListening();
+        return;
+      }
+      if (this.busy()) {
+        this.voiceMode.startListening();
+        return;
+      }
       this.question.set(text);
       this.send();
     });
