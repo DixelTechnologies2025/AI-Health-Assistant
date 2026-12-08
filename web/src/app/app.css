@@ -1501,3 +1501,22 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+
+/* Dark theme styling for Voice Overlay & Voice Selector dropdown */
+.voice-mode-overlay {
+  padding-top: max(18px, env(safe-area-inset-top));
+}
+
+select.voice-ctrl-btn {
+  color-scheme: dark;
+  background-color: #131c2e;
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  padding-right: 28px;
+}
+
+select.voice-ctrl-btn option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}

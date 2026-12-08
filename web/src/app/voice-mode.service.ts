@@ -160,7 +160,8 @@ export class VoiceModeService {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { text?: string };
       const text = (data.text || '').trim();
-      if (!text) {
+      const meaningful = text.replace(/[.,!??\-_'"\s]/g, '');
+      if (meaningful.length < 2) {
         this.startListening();
         return;
       }
