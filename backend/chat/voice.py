@@ -73,7 +73,8 @@ def transcribe_audio_bytes(audio_bytes: bytes, filename: str = "speech.webm", la
     if language == "Simple English":
         kwargs["language"] = "en"
 
-    result = client.audio.transcriptions.create(**kwargs)
+    result = client.audio.transcriptions.create(
+            prompt="Hello, I have a fever, 101 degrees, yesterday, headache, cough, cold, medicine, suggest food.",**kwargs)
     return str(result).strip()
 
 

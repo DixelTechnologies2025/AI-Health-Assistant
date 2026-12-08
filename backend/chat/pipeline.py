@@ -31,7 +31,44 @@ _SAFE_COMMON_WORDS = {
     "night", "morning", "today", "drink", "drinking", "food", "bath", "bathing",
 }
 
+_PHONETIC_PHRASES = [
+    (r"\bhall[oó]\b", "hello"),
+    (r"\bwester\s*day\b", "yesterday"),
+    (r"\bone\s+(?:at|or|and)\s+one\b", "101"),
+    (r"जिवु\s*सजेस्ट\s*फुड़", "give suggest food"),
+]
+
+def _fix_stt_phonetics(text: str) -> str:
+    out = text
+    for pat, repl in _PHONETIC_PHRASES:
+        out = re.sub(pat, repl, out, flags=re.IGNORECASE)
+    return out
+
+def _keep_concise_reply(text: str, max_words: int = 18) -> str:
+    """Keep spoken/chat replies ultra-short (max 2 short sentences, <= 18 words)."""
+    clean = " ".join(text.strip().split())
+    if not clean:
+        return clean
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
+    picked = []
+    words = 0
+    for s in sentences[:2]:
+        s_words = len(s.split())
+        if picked and words + s_words > max_words:
+            break
+        picked.append(s)
+        words += s_words
+    res = " ".join(picked) if picked else clean
+    if len(res.split()) > max_words:
+        # Trim cleanly at last comma or word boundary within max_words
+        trimmed = " ".join(res.split()[:max_words]).rstrip(",;:-")
+        if not trimmed.endswith((".", "!", "?")):
+            trimmed += "."
+        return trimmed
+    return res
+
 def _normalize_medical_typos(text: str) -> str:
+    text = _fix_stt_phonetics(text)
     """Correct common spelling and voice-transcription typos without altering valid words."""
     tokens = re.findall(r"[A-Za-z]+|[^A-Za-z]+", text)
     fixed = []
