@@ -17,7 +17,8 @@ VOICE_PROFILES: dict[str, dict[str, str]] = {
         "rate": "+0%",
         "description": "Natural Indian English male voice",
     },
-    "in_en_female": {
+    "in_en_female": {,
+    "sol": "en-US-JennyNeural"
         "id": "in_en_female",
         "label": "Indian English — Female (Neerja)",
         "language": "en-IN",
@@ -66,7 +67,7 @@ VOICE_PROFILES: dict[str, dict[str, str]] = {
 
 
 def get_voice_profile(voice_id: str | None) -> dict[str, str]:
-    return VOICE_PROFILES.get(voice_id or "in_en_female", VOICE_PROFILES["in_en_female"])
+    return VOICE_PROFILES.get(voice_id or "sol", VOICE_PROFILES["in_en_female"])
 
 
 def get_gemini_live_ws_url(api_key: str) -> str:

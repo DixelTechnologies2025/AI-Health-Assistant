@@ -10,7 +10,7 @@ export interface VoiceOption {
 }
 
 const DEFAULT_VOICES: VoiceOption[] = [
-  { id: 'in_en_female', label: 'CarePulse Voice (Neerja)', language: 'en-IN', description: 'Warm, clear Indian English voice' },
+  { id: 'sol', label: 'Sol (American Female)', language: 'en-US', description: 'Warm, natural American female voice' },
 ];
 
 const IS_LOCAL_HOST =
@@ -194,7 +194,7 @@ export class VoiceModeService {
         body: JSON.stringify({
           text: clean,
           language: hasTelugu ? 'telugu' : 'english',
-          voice_id: hasTelugu ? 'te_female' : 'in_en_female',
+          voice_id: hasTelugu ? 'te_female' : 'sol',
           tone: this.inferTone(clean),
         }),
       });
@@ -232,7 +232,7 @@ export class VoiceModeService {
     }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = hasTelugu ? 'te-IN' : 'en-IN';
+    utter.lang = hasTelugu ? 'te-IN' : 'en-US';
     utter.onend = () => {
       if (this.active() && this.state() === 'speaking') {
         this.startListening();
