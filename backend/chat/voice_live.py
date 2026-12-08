@@ -17,8 +17,7 @@ VOICE_PROFILES: dict[str, dict[str, str]] = {
         "rate": "+0%",
         "description": "Natural Indian English male voice",
     },
-    "in_en_female": {,
-    "sol": "en-US-JennyNeural"
+    "in_en_female": {
         "id": "in_en_female",
         "label": "Indian English — Female (Neerja)",
         "language": "en-IN",
@@ -26,6 +25,10 @@ VOICE_PROFILES: dict[str, dict[str, str]] = {
         "gemini_voice": "Aoede",
         "rate": "+0%",
         "description": "Natural Indian English female voice",
+    },
+    "sol": {
+        "voice": "en-US-JennyNeural",
+        "label": "Sol (American Female)",
     },
     "te_male": {
         "id": "te_male",
