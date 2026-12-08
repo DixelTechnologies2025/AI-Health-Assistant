@@ -995,6 +995,23 @@ def update_state_from_turn(
     if head and not head.data.get("location") and _STRONG_HEAD_LOCATION.search(norm):
         head.data["location"] = _STRONG_HEAD_LOCATION.search(norm).group(1)
 
+    # Capture universal single-turn details across gastric, cough_cold, eye_problems, skin, diabetes
+    if "gastric" in state.complaints and not state.complaints["gastric"].data.get("meal_relation"):
+        if re.search(r"\b(?:after eating|after meal|after food|empty stomach|before eating)\b", norm):
+            state.complaints["gastric"].data["meal_relation"] = "reported"
+    if "cough_cold" in state.complaints and not state.complaints["cough_cold"].data.get("detail"):
+        if re.search(r"\b(?:dry cough|wet cough|phlegm|mucus|sore throat|runny nose|blocked nose)\b", norm):
+            state.complaints["cough_cold"].data["detail"] = "reported"
+    if "eye_problems" in state.complaints and not state.complaints["eye_problems"].data.get("detail"):
+        if re.search(r"\b(?:red|itchy|watery|blurry|blurred|discharge|burning)\b", norm):
+            state.complaints["eye_problems"].data["detail"] = "reported"
+    if "skin" in state.complaints and not state.complaints["skin"].data.get("detail"):
+        if re.search(r"\b(?:red|itchy|itching|dry|scaly|bumps|blisters|hives)\b", norm):
+            state.complaints["skin"].data["detail"] = "reported"
+    if "diabetes" in state.complaints and not state.complaints["diabetes"].data.get("diagnosis"):
+        if re.search(r"\b(?:type 1|type 2|diabetic|diabetes|fasting|postprandial|hba1c)\b", norm):
+            state.complaints["diabetes"].data["diagnosis"] = "confirmed"
+
     loc = _parse_location(norm, pending=False)
     if loc:
         loc_targets = [c for c in (newly_added or list(state.complaints.values())) if not c.data.get("location") and not c.resolved]

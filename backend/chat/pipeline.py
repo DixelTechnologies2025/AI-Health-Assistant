@@ -1089,7 +1089,7 @@ def run_pipeline(
             yield step("Metadata search", "running", "Retrieving skin health guide.")
             metadata_docs = _as_chunks(metadata_search(MetadataFilters(department="health", docType="skin")))
             yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
-        elif active_topic in ("fever", "diabetes", "headache", "gastric", "cough_cold", "eye_problems"):
+        elif active_topic in ("fever", "diabetes", "headache", "skin", "gastric", "cough_cold", "eye_problems"):
             yield step("Metadata search", "running", f"Retrieving {active_topic} health guide.")
             metadata_docs = _as_chunks(metadata_search(MetadataFilters(department="health", docType=active_topic)))
             yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
