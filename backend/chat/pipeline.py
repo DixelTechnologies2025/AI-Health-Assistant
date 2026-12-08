@@ -60,8 +60,12 @@ def _keep_concise_reply(text: str, max_words: int = 18) -> str:
         words += s_words
     res = " ".join(picked) if picked else clean
     if len(res.split()) > max_words:
-        # Trim cleanly at last comma or word boundary within max_words
-        trimmed = " ".join(res.split()[:max_words]).rstrip(",;:-")
+        words_list = res.split()[:max_words]
+        # Prefer ending at the last comma after at least 8 words so TTS sounds natural
+        comma_idx = max((i for i, w in enumerate(words_list) if w.endswith(",") and i >= 7), default=-1)
+        if comma_idx != -1:
+            words_list = words_list[: comma_idx + 1]
+        trimmed = " ".join(words_list).rstrip(",;:-")
         if not trimmed.endswith((".", "!", "?")):
             trimmed += "."
         return trimmed
