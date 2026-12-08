@@ -878,16 +878,6 @@
     </div>
 
     <div class="voice-mode-controls">
-      <select
-        class="voice-ctrl-btn"
-        aria-label="Select voice"
-        [value]="voiceMode.selectedVoiceId()"
-        (change)="voiceMode.selectVoice($any($event.target).value)"
-      >
-        @for (v of voiceMode.voiceOptions(); track v.id) {
-          <option [value]="v.id">{{ v.label }}</option>
-        }
-      </select>
       <button type="button" class="voice-ctrl-btn" (click)="voiceMode.toggleMute()">
         {{ voiceMode.state() === 'muted' ? 'Unmute' : 'Mute' }}
       </button>

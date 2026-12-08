@@ -10,12 +10,7 @@ export interface VoiceOption {
 }
 
 const DEFAULT_VOICES: VoiceOption[] = [
-  { id: 'in_en_female', label: 'Indian English — Female (Neerja)', language: 'en-IN', description: 'Natural Indian English female voice' },
-  { id: 'in_en_male', label: 'Indian English — Male (Prabhat)', language: 'en-IN', description: 'Natural Indian English male voice' },
-  { id: 'te_female', label: 'Telugu — Female (Shruti)', language: 'te-IN', description: 'Natural Telugu female voice' },
-  { id: 'te_male', label: 'Telugu — Male (Mohan)', language: 'te-IN', description: 'Natural Telugu male voice' },
-  { id: 'calm_gentle', label: 'Calm & Gentle (Jenny)', language: 'en-US', description: 'Soft, unhurried, reassuring voice' },
-  { id: 'warm_friendly', label: 'Warm & Friendly (Guy)', language: 'en-US', description: 'Warm, approachable conversational voice' },
+  { id: 'in_en_female', label: 'CarePulse Voice (Neerja)', language: 'en-IN', description: 'Warm, clear Indian English voice' },
 ];
 
 const IS_LOCAL_HOST =
@@ -197,7 +192,7 @@ export class VoiceModeService {
         body: JSON.stringify({
           text: clean,
           language: hasTelugu ? 'telugu' : 'english',
-          voice_id: this.selectedVoiceId(),
+          voice_id: hasTelugu ? 'te_female' : 'in_en_female',
           tone: this.inferTone(clean),
         }),
       });
