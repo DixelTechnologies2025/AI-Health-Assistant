@@ -281,6 +281,7 @@ _DURATION_PATTERNS = [
 
 
 def _parse_duration(norm: str) -> str | None:
+    norm = re.sub(r"\b(?:9[89]|10[0-6])(?:\.\d)?\s*(?:°\s*[fc]|deg(?:rees?)?)?\b", " ", norm)
     for pat in _DURATION_PATTERNS:
         m = pat.search(norm)
         if m:
