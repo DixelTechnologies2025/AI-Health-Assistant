@@ -35,7 +35,9 @@ _PHONETIC_PHRASES = [
     (r"\bhall[o\u00f3]\b", "hello"),
     (r"\bwester\s*day\b", "yesterday"),
     (r"\bone\s+(?:at|or|and)\s+one\b", "101"),
-    (r"\u091c\u093f\u0935\u0941\s*\u0938\u091c\u0947\u0938\u094d\u091f\s*\u092b\u0941\u095c", "give suggest food"),
+    (r"\b(9[89]|10[0-6])\s*fever\b", r"\1°F fever"),
+    (r"\u091c\u093f\u0935\u0941\s*\u0938\u091c\u0947\u0938\u094d\u091f\s*\u092b\u0941\u095c", "suggest nutrition diet food"),
+    (r"\bgive\s+suggest\s+food\b", "suggest nutrition diet food"),
 ]
 
 def _fix_stt_phonetics(text: str) -> str:
@@ -1310,6 +1312,12 @@ def _raw_run_pipeline(
 
 def run_pipeline(*args, **kwargs):
     """Stream ultra-concise (<=18 words, max 2 short sentences) replies for voice & chat."""
+    q_raw = args[0] if args else kwargs.get("question", "")
+    q_norm = _normalize_medical_typos(q_raw or "")
+    if re.match(r"^(?:hi|hello|hey|good morning|good afternoon|good evening)[!.?,\s]*$", q_norm.strip(), re.I):
+        yield {"type": "token", "text": "Hi! How are you feeling today?"}
+        yield {"type": "done"}
+        return
     buf = []
     other_events = []
     for ev in _raw_run_pipeline(*args, **kwargs):
