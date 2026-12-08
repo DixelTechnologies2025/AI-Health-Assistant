@@ -36,8 +36,8 @@ _PHONETIC_PHRASES = [
     (r"\bwester\s*day\b", "yesterday"),
     (r"\bone\s+(?:at|or|and)\s+one\b", "101"),
     (r"\b(9[89]|10[0-6])\s*(?:°\s*f|degrees?)?\s*fever\b", r"temperature \1°F fever"),
-    (r"\u091c\u093f\u0935\u0941\s*\u0938\u091c\u0947\u0938\u094d\u091f\s*\u092b\u0941\u095c", "suggest healthy wellness diet food"),
-    (r"\bgive\s+suggest\s+food\b", "suggest healthy wellness diet food"),
+    (r"\u091c\u093f\u0935\u0941\s*\u0938\u091c\u0947\u0938\u094d\u091f\s*\u092b\u0941\u095c", "nutrition diet plan for healthy recovery"),
+    (r"\bgive\s+suggest\s+food\b", "nutrition diet plan for healthy recovery"),
 ]
 
 def _fix_stt_phonetics(text: str) -> str:
