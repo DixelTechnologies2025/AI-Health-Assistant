@@ -444,6 +444,31 @@
 
       <!-- Floating Bottom Composer -->
       <footer class="dock-wrap">
+        <div class="mode-toggle-wrap" role="tablist" aria-label="Chat or Voice Mode">
+          <div class="mode-toggle">
+            <button
+              type="button"
+              role="tab"
+              class="mode-toggle-btn"
+              [class.active]="!voicePageOpen() && !voiceMode.active()"
+              [attr.aria-selected]="!voicePageOpen() && !voiceMode.active()"
+              (click)="exitVoiceSection()"
+            >
+              💬 Chat
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="mode-toggle-btn"
+              [class.active]="voicePageOpen() || voiceMode.active()"
+              [attr.aria-selected]="voicePageOpen() || voiceMode.active()"
+              (click)="voicePageOpen() || voiceMode.active() ? null : startVoiceConversation()"
+              [disabled]="busy() || !connected()"
+            >
+              🎙 Voice
+            </button>
+          </div>
+        </div>
         @if (messages().length > 0 && !busy()) {
           <div class="reply-chips anim-fade-up" aria-label="One-tap replies">
             <button type="button" class="reply-chip" (click)="useSuggestion('Yes')">Yes</button>
