@@ -42,6 +42,7 @@ export class VoiceModeService {
   private mediaRecorder?: MediaRecorder;
   private chunks: Blob[] = [];
   private activeAudio?: HTMLAudioElement;
+  private speakRequestId = 0;
   private rafId?: number;
   private silenceTimer?: ReturnType<typeof setTimeout>;
   private hasSpoken = false;
@@ -181,6 +182,7 @@ export class VoiceModeService {
     }
     this.stopRecordingOnly();
     this.stopPlaybackOnly();
+    const reqId = this.speakRequestId;
     this.state.set('speaking');
     this.lastReply.set(clean);
 
@@ -198,6 +200,8 @@ export class VoiceModeService {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
+      if (reqId !== this.speakRequestId || !this.active()) return;
+      this.stopPlaybackOnly();
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       this.activeAudio = audio;
@@ -215,7 +219,9 @@ export class VoiceModeService {
       };
       await audio.play();
     } catch {
-      this.speakWithBrowserFallback(clean, hasTelugu);
+      if (reqId === this.speakRequestId && this.active()) {
+        this.speakWithBrowserFallback(clean, hasTelugu);
+      }
     }
   }
 
@@ -389,6 +395,7 @@ export class VoiceModeService {
   }
 
   private stopPlaybackOnly(): void {
+    this.speakRequestId++;
     if (this.activeAudio) {
       this.activeAudio.pause();
       this.activeAudio.src = '';

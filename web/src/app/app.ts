@@ -1196,6 +1196,7 @@ export class App {
         this.autoSaveCurrentChat();
         this.scrollToBottom();
         if (this.voiceMode.active()) {
+          this.stopSpeaking();
           const lastMsg = this.messages().at(-1);
           void this.voiceMode.speak(lastMsg?.role === 'assistant' ? lastMsg.text : '');
         } else if (this.lastInputWasVoice) {
