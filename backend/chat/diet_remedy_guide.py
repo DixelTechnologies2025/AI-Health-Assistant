@@ -1,9 +1,7 @@
-from __future__ import annotations
-import re
-"""Curated Indian food, meal-timing, and conservative home-remedy guidance for CarePulse voice."""
-
+﻿from __future__ import annotations
 
 from datetime import datetime
+import re
 from zoneinfo import ZoneInfo
 
 GENERAL_RULES = (
@@ -12,10 +10,10 @@ GENERAL_RULES = (
     "Check pregnancy, allergies, diabetes, BP, kidney disease, and children/elderly before advising."
 )
 
-FOOD_REMEDY_GUIDE: dict[str, dict[str, object]] = {
+FOOD_REMEDY_GUIDE = {
     "fever": {
         "keys": ["fever", "temperature", "jwaram"],
-        "foods": "rice kanji, soft idli, moong dal soup, coconut water, ORS, buttermilk, papaya or pomegranate",
+        "foods": "rice kanji, soft idli, moong dal soup, coconut water, ORS, buttermilk, fruits like papaya or pomegranate",
         "remedies": "rest, plenty of warm fluids, lukewarm sponging of the forehead; paracetamol only as the label or doctor says",
         "avoid": "oily, spicy and heavy food, cold drinks",
         "doctor": "fever above 103F (39.4C), lasting more than 3 days, a baby, pregnancy, rash, stiff neck, or confusion",
@@ -76,6 +74,13 @@ FOOD_REMEDY_GUIDE: dict[str, dict[str, object]] = {
         "avoid": "very salty or processed food",
         "doctor": "very heavy bleeding, pain that stops daily life, or irregular cycles",
     },
+    "skin": {
+        "keys": ["skin", "rash", "itch", "eczema", "acne", "pimple", "fungal", "ringworm", "hives", "allergy"],
+        "foods": "plenty of water, fruits and vegetables, curd or buttermilk, dal, nuts and seeds, coconut water",
+        "remedies": "keep the area clean and dry, loose cotton clothes, do not scratch, cool compress for itching",
+        "avoid": "very oily, spicy and sugary food, harsh soaps and creams, sharing towels",
+        "doctor": "it spreads fast, has pus, comes with fever, lasts over a week, or the lips or face swell or breathing is hard",
+    },
     "diabetes": {
         "keys": ["diabetes", "diabetic", "sugar level", "blood sugar", "high sugar"],
         "foods": "millets (ragi, jowar), vegetables, dal, sprouts, roasted chana, curd, small portions of rice, whole fruits in small amounts",
@@ -92,23 +97,38 @@ FOOD_REMEDY_GUIDE: dict[str, dict[str, object]] = {
     },
 }
 
+EXTRA_REMEDIES = {
+    "fever": "keep the room cool and airy, wear light cotton clothes, put a damp cloth on the forehead, sip coriander (dhaniya) water or ginger-tulsi tea if the stomach agrees",
+    "cold_cough": "a pepper-ginger-tulsi kadha, a pinch of turmeric and pepper in warm milk, an extra pillow at night to keep the head raised, saline nasal drops for a blocked nose",
+    "sore_throat": "warm ginger tea with a little honey (adults and children over 1 year), sip warm water often, rest the voice",
+    "acidity": "jeera water, chewing a few fennel seeds, a cup of cold milk, raising the head end of the bed, loose clothes after meals",
+    "diarrhea": "homemade ORS: 6 level teaspoons sugar and half a teaspoon salt in 1 litre of clean water, or a pharmacy ORS packet; curd with a pinch of salt",
+    "constipation": "warm water with a little lemon in the morning, a fixed toilet time every day, light walking or gentle yoga like pawanmuktasana",
+    "nausea": "smelling a cut lemon or ginger, small sips of cold ginger or jeera water, fresh air, a dry biscuit before getting out of bed",
+    "headache": "drink two glasses of water first, gentle head and neck massage, a cool compress, resting in a quiet dark room",
+    "period_cramps": "a warm bath, gentle yoga like child's pose, warm jeera or ginger water (avoid ajwain if pregnant), banana and nuts for magnesium",
+    "skin": "a cool wet cloth for itching, aloe vera gel after a small patch test, plain coconut oil on dry (unbroken) skin, bathing with lukewarm water, and washing clothes in mild soap",
+    "diabetes": "a daily walk, good sleep, methi seeds soaked overnight as a small extra, checking sugar regularly as the doctor advised",
+    "high_bp": "5 minutes of slow deep breathing, a daily walk, 7-8 hours of sleep, less salt in cooking, and taking medicines on time",
+}
+
 MEAL_SLOTS = ["breakfast", "mid_morning", "lunch", "snack", "dinner", "bedtime"]
 
-MEAL_GUIDE: dict[str, dict[str, str]] = {
+MEAL_GUIDE = {
     "general": {
-        "breakfast": "idli with sambar, ragi dosa, vegetable upma, poha with peanuts, moong dal chilla, or oats with fruit",
+        "breakfast": "idli with sambar, ragi dosa, vegetable upma, poha with peanuts, moong dal chilla, or oats with fruit, with a glass of milk or buttermilk",
         "mid_morning": "a seasonal fruit, coconut water, or a handful of soaked almonds or roasted chana",
         "lunch": "roti or a small portion of rice with dal, a green vegetable curry, salad and curd",
         "snack": "roasted makhana, sprouts chaat, boiled corn, a fruit, or buttermilk",
-        "dinner": "1-2 rotis with vegetable curry and dal, or khichdi with curd, 2-3 hours before sleep",
+        "dinner": "light and early: 1-2 rotis with vegetable curry and dal, or khichdi with curd, or a bowl of soup, 2-3 hours before sleep",
         "bedtime": "a cup of warm milk, with a pinch of turmeric if you like; avoid heavy food",
     },
     "diabetes": {
-        "breakfast": "ragi dosa or jowar roti with vegetables, moong dal chilla, or sprouts; skip sweet tea and white bread",
+        "breakfast": "ragi dosa or jowar roti with vegetables, moong dal chilla, vegetable upma with little oil, or sprouts or a boiled egg; skip sweet tea and white bread",
         "mid_morning": "a small guava or apple, roasted chana, or plain buttermilk",
         "lunch": "one roti or a small cup of rice, lots of vegetables, dal and salad; eat vegetables and dal first",
         "snack": "sprouts, roasted makhana or peanuts, cucumber with lemon, or unsweetened tea",
-        "dinner": "1-2 rotis with vegetables and dal or paneer, or vegetable soup",
+        "dinner": "early and light: 1-2 rotis with vegetables and dal or paneer, or vegetable soup",
         "bedtime": "a small glass of warm milk without sugar, only if hungry",
     },
     "high_bp": {
@@ -140,7 +160,7 @@ MEAL_GUIDE: dict[str, dict[str, str]] = {
         "mid_morning": "a banana, coconut water or buttermilk",
         "lunch": "roti or rice with mild dal, lightly cooked vegetables and curd",
         "snack": "a banana, soaked almonds or plain biscuits; no fried snacks",
-        "dinner": "khichdi, or soft roti with bottle gourd or ridge gourd curry at least 3 hours before lying down",
+        "dinner": "light and at least 3 hours before lying down: khichdi, or soft roti with bottle gourd or ridge gourd curry",
         "bedtime": "a little cold milk if it suits you; don't lie down right after eating",
     },
     "diarrhea": {
@@ -152,7 +172,7 @@ MEAL_GUIDE: dict[str, dict[str, str]] = {
         "bedtime": "small sips of ORS; avoid milk sweets",
     },
     "constipation": {
-        "breakfast": "warm water and soaked raisins first, then papaya, oats or ragi porridge, or whole-wheat roti",
+        "breakfast": "warm water and soaked raisins first, then papaya, oats or ragi porridge, or whole-wheat roti with vegetables",
         "mid_morning": "a guava, papaya or orange, with a glass of water",
         "lunch": "roti with dal and plenty of vegetables, salad and buttermilk",
         "snack": "a fruit, sprouts, roasted chana or a handful of nuts",
@@ -170,9 +190,9 @@ _SLOT_KEYS = {
     "bedtime": ["bedtime", "before sleep", "before bed", "sleeping"],
 }
 _FOOD_WORDS = [
-    "eat", "eating", "food", "foods", "diet", "meal", "meals", "hungry", "hunger",
-    "breakfast", "lunch", "dinner", "snack", "snacks", "tiffin", "supper",
-    "what to have", "what can i have", "suggest", "nutrition", "dish", "drink", "hydrate",
+    "eat", "eating", "food", "foods", "diet", "meal", "meals", "hungry",
+    "breakfast", "lunch", "dinner", "snack", "snacks", "tiffin",
+    "what to have", "suggest something", "recipe",
 ]
 _FULL_DAY = ["diet plan", "full day", "whole day", "all day", "daily plan", "meal plan"]
 
@@ -204,11 +224,10 @@ def _explicit_slot(text: str) -> str | None:
     return None
 
 
-def guidance_for(question: str, memory: str = "", context: str = "") -> str:
+def guidance_for(question: str, memory: str = "", context: str = "", force_meals: bool = False) -> str:
     q = f" {question.lower()} "
     ctx = f" {memory.lower()} {context.lower()} "
 
-    # Detect past-tense intake recall ("what food I taken today?", "what did I eat?")
     if re.search(r"\b(what|which)\s+(food|foods|meal|meals|did i|have i|i)\s+(have\s+)?(taken|ate|eaten|had)\b", q):
         return (
             "The user is asking what food they already ate today. "
@@ -217,22 +236,26 @@ def guidance_for(question: str, memory: str = "", context: str = "") -> str:
         )
 
     hits = [k for k, v in FOOD_REMEDY_GUIDE.items() if any(key in q for key in v["keys"])]
-    # Inherit active symptoms/conditions from recent conversation & memory if not repeated in short follow-ups ("Breakfast?")
     for k, v in FOOD_REMEDY_GUIDE.items():
         if k not in hits and any(key in ctx for key in v["keys"]):
             hits.append(k)
 
-    asks_food = any(w in q for w in _FOOD_WORDS)
+    asks_food = force_meals or any(w in q for w in _FOOD_WORDS)
     if not hits and not asks_food:
         return ""
 
     parts = [GENERAL_RULES]
     for k in hits[:3]:
         g = FOOD_REMEDY_GUIDE[k]
+        extra = EXTRA_REMEDIES.get(k)
         parts.append(
-            f"[{k}] Foods: {g['foods']}. Home remedies: {g['remedies']}. "
-            f"Avoid: {g['avoid']}. See a doctor if: {g['doctor']}."
+            f"[{k}] Foods: {g['foods']}. Home remedies: {g['remedies']}"
+            + (f"; more: {extra}" if extra else "")
+            + f". Avoid: {g['avoid']}. See a doctor if: {g['doctor']}."
         )
+
+    if not asks_food:
+        return "\n".join(parts)
 
     plan_key = next((k for k in hits if k in MEAL_GUIDE), "general")
     plan = MEAL_GUIDE[plan_key]

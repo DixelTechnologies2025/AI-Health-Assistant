@@ -1,7 +1,7 @@
 ﻿"""
 voice_live.py - natural real-time voice for CarePulse (/ws/voice-live)
-Bridges browser PCM16 16kHz audio <-> Gemini Live native audio (24kHz PCM16)
-while delegating health, diet, memory, and safety answers to CarePulse's verified pipeline.
+Combines Gemini Live native audio, DialogState intake flow, human_style tone,
+IST meal-time & symptom continuity, and saved profile (Name, Age, Gender) recall.
 """
 from __future__ import annotations
 
@@ -16,9 +16,11 @@ from fastapi import WebSocket
 from google import genai
 from google.genai import types
 
+from backend.chat.dialog_state import OFF_SCOPE_REPLY, get_state, prepare_turn
 from backend.chat.diet_remedy_guide import guidance_for
 from backend.chat.human_style import (
     UNCLEAR_REPLY,
+    chat_reply,
     clean_user_text,
     looks_unclear,
     simplify_reply,
@@ -55,6 +57,9 @@ HOW YOU SPEAK
 - Ask only ONE question at a time. If they asked several things, answer them together briefly.
 - No lists, markdown, emojis, or headings. Say numbers and units the way people talk.
 - Reply in the language the user speaks (English, Telugu, or Telugu in Roman letters / mixed). Match their style.
+- The user's chosen reply language is Simple English with an Indian accent. If a word sounds like Icelandic or another odd language, it is almost surely mis-heard English: use the meaning from the conversation, or ask them to repeat.
+- If the user's words answer the question you just asked (for example "yesterday" after "since when?"), treat it as that answer. Never go off-topic or suggest food then.
+- Don't greet twice. Don't repeat a question they already answered.
 - Use their name sometimes, not every turn.
 - If the user interrupts, stop and listen. Don't repeat what you already said.
 
@@ -71,13 +76,14 @@ FOOD AND HOME REMEDIES
 - When the user asks what to eat, or mentions a symptom, add simple, practical Indian food ideas and one or two safe home remedies, using the notes from the tool.
 - Say only 2 or 3 items per turn, in a natural sentence ("Try some warm rice kanji with curd, and sip ORS slowly"). Never read a list.
 - Home remedies only support comfort. Never say they replace medicine or a doctor. Never tell them to stop or skip a medicine.
-- Match food ideas to the meal time: breakfast, mid-morning, lunch, evening snack, dinner, or bedtime. Follow the exact IST time/meal instruction from `food_and_remedy_notes`.
+- Match food ideas to the meal time: breakfast, mid-morning, lunch, evening snack, dinner, or bedtime. Follow the exact IST time/meal instruction from the tool.
 - Respect what you already know about them (for example fever, diabetes, BP, kidney problems) and adjust the food advice.
 - Always say when to see a doctor if symptoms last or get worse.
 
 HEALTH ANSWERS (important)
-- For any health, symptom, medicine, food, diet, or profile (name/age/gender) question, ALWAYS call the tool `carepulse_health_answer` with the user's full question, then say its answer in your own natural spoken words.
-- Keep every safety instruction from the tool result (emergency numbers, "see a doctor", warnings). Never soften or drop them.
+- For EVERY thing the user says (including "hi", "yesterday", "101", "on my hand", or asking their name/age/gender), call the tool `carepulse_health_answer` with what they said. The tool runs the conversation: it greets by name, answers profile questions, asks the one next question, or gives the direct answer with food, home remedies and when to see a doctor.
+- Then say the tool's answer in your own natural spoken words. Keep its meaning, its question and every safety instruction. Do not add extra questions or advice of your own, and do not skip a question the tool asks.
+- If the tool says the words were unclear, ask them to repeat.
 - Never diagnose, never give medicine doses yourself. Never mention tools, systems, or that you were given instructions.
 - Emergency signs (chest pain, trouble breathing, stroke signs, severe bleeding, fainting, self-harm): tell them calmly and clearly to call 112 or 108 right now, first, before anything else.
 """.strip()
@@ -91,15 +97,15 @@ VOICE_STYLE_HINT = (
 HEALTH_TOOL = types.FunctionDeclaration(
     name="carepulse_health_answer",
     description=(
-        "Get the verified CarePulse answer (medical knowledge base, profile recall, IST meal timing, and safety checks) "
-        "for any health, symptom, medicine, food, diet, or identity question."
+        "Get the verified CarePulse answer (medical knowledge base, dialog flow, profile recall, IST meal timing, and safety checks) "
+        "for any user turn, greeting, symptom, medicine, food, diet, or identity question."
     ),
     parameters=types.Schema(
         type="OBJECT",
         properties={
             "question": types.Schema(
                 type="STRING",
-                description="Full question with relevant context",
+                description="Full user utterance with relevant context",
             )
         },
         required=["question"],
@@ -140,6 +146,11 @@ def _load_profile_dict(user_id: str | None) -> dict[str, str]:
         return {}
 
 
+async def load_user_name(user_id: str | None) -> str | None:
+    prof = _load_profile_dict(user_id)
+    return prof.get("name")
+
+
 async def load_account_memory(user_id: str | None) -> str:
     if not user_id:
         return ""
@@ -177,7 +188,6 @@ async def load_recent_turns(user_id: str | None, n: int = 10) -> list[dict]:
 
 
 async def save_turn(user_id: str | None, role: str, text: str) -> None:
-    # Persisted on full Q&A completion inside handle_tool_call
     return None
 
 
@@ -197,7 +207,6 @@ async def answer_health_question(
         run_pipeline,
     )
 
-    # 1. Direct identity recall (name, age, gender)
     prof = _extract_profile_context(history)
     if not prof and user_id:
         prof = _load_profile_dict(user_id)
@@ -205,7 +214,6 @@ async def answer_health_question(
     if id_reply:
         return id_reply
 
-    # 2. Run CarePulse RAG + guardrails + IST meal-time pipeline
     full_history = list(history)
     if prof:
         prof_lines = ["USER PROFILE CONTEXT:"] + [
@@ -241,6 +249,7 @@ class VoiceSession:
         self.user_buf = ""
         self.ai_buf = ""
         self.resume_handle: str | None = None
+        self.dialog = get_state(f"voice:{user_id or 'guest'}")
 
     def add_user(self, text: str):
         if self.ai_buf:
@@ -275,6 +284,10 @@ class VoiceSession:
 
     async def build_system_text(self, resuming: bool) -> str:
         parts = [VOICE_SYSTEM_PROMPT]
+        name = await load_user_name(self.user_id)
+        if name:
+            self.dialog.name = name.split()[0].title()
+            parts.append(f"The user's first name is {self.dialog.name}.")
         memory = await load_account_memory(self.user_id)
         if memory:
             parts.append(f"WHAT YOU ALREADY KNOW ABOUT THIS PERSON:\n{memory}")
@@ -342,7 +355,7 @@ async def pump_up(ws: WebSocket, live):
         elif msg.get("text"):
             data = json.loads(msg["text"])
             msg_type = data.get("type")
-            if msg_type == "mic_off" or msg_type == "end_turn":
+            if msg_type in ("mic_off", "end_turn"):
                 await live.send_realtime_input(audio_stream_end=True)
             elif msg_type == "audio" and data.get("data"):
                 raw = base64.b64decode(data["data"])
@@ -352,45 +365,81 @@ async def pump_up(ws: WebSocket, live):
 
 
 async def handle_tool_call(ws: WebSocket, live, sess: VoiceSession, tool_call):
+    """Emergency check -> identity recall -> dialog flow -> RAG/chat reply -> spoken simplification."""
     responses = []
     for fc in tool_call.function_calls:
-        question = clean_user_text((fc.args or {}).get("question") or sess.user_buf)
-        heard = f"{question} {sess.user_buf}"
-        if looks_unclear(question):
+        raw = (fc.args or {}).get("question") or sess.user_buf
+        heard = f"{raw} {sess.user_buf}"
+
+        if _detect_emergency(heard):
+            await ws.send_json({"type": "safety", "level": "emergency"})
             responses.append(
                 types.FunctionResponse(
-                    id=fc.id, name=fc.name, response={"answer": UNCLEAR_REPLY}
+                    id=fc.id, name=fc.name, response={"answer": EMERGENCY_REPLY}
                 )
             )
             continue
-        if _detect_emergency(heard):
-            answer = EMERGENCY_REPLY
-            await ws.send_json({"type": "safety", "level": "emergency"})
+
+        # Direct profile recall (name, age, gender) before scope filtering
+        from backend.chat.pipeline import _answer_identity_question, _extract_profile_context
+        prof = _extract_profile_context(sess.history_for_llm())
+        if not prof and sess.user_id:
+            prof = _load_profile_dict(sess.user_id)
+        id_ans = _answer_identity_question(raw, prof)
+        if id_ans:
+            responses.append(
+                types.FunctionResponse(id=fc.id, name=fc.name, response={"answer": id_ans})
+            )
+            continue
+
+        norm, dialog_notes, in_scope = prepare_turn(raw, sess.dialog)
+        if not in_scope:
+            answer = OFF_SCOPE_REPLY
         else:
+            memory = await load_account_memory(sess.user_id) or ""
+            recent_ctx = " ".join(m.get("content", "") for m in sess.history_for_llm()[-6:])
+            food_notes = (
+                guidance_for(f"{raw} {sess.dialog.context}", memory, recent_ctx, force_meals=True)
+                if sess.dialog.advice_now
+                else guidance_for(raw, memory, recent_ctx, force_meals=False)
+            )
+            style = "\n".join(x for x in (VOICE_STYLE_HINT, dialog_notes, food_notes) if x)
+            use_rag = sess.dialog.topic is not None and sess.dialog.pending is None
             try:
-                answer = await asyncio.wait_for(
-                    answer_health_question(
-                        sess.user_id, question, sess.history_for_llm(), VOICE_STYLE_HINT
-                    ),
-                    timeout=12,
-                )
+                if use_rag:
+                    answer = await asyncio.wait_for(
+                        answer_health_question(
+                            sess.user_id, norm, sess.history_for_llm(), style
+                        ),
+                        timeout=12,
+                    )
+                elif os.getenv("GROQ_API_KEY", "").strip():
+                    answer = await asyncio.wait_for(
+                        chat_reply(
+                            sess.history_for_llm(),
+                            norm,
+                            memory=memory,
+                            extra_notes=style,
+                            voice=True,
+                        ),
+                        timeout=8,
+                    )
+                else:
+                    answer = await asyncio.wait_for(
+                        answer_health_question(
+                            sess.user_id, norm, sess.history_for_llm(), style
+                        ),
+                        timeout=12,
+                    )
             except Exception:
                 log.exception("health pipeline failed")
                 answer = (
                     "Sorry, I couldn't check that properly right now. "
                     "If it feels urgent, please call 108 or 112."
                 )
-        notes = ""
-        if answer != EMERGENCY_REPLY:
             answer = simplify_reply(answer, voice=True)
-            memory = await load_account_memory(sess.user_id)
-            recent_ctx = " ".join(m.get("content", "") for m in sess.history_for_llm()[-6:])
-            notes = guidance_for(f"{question} {sess.user_buf}", memory or "", recent_ctx)
-        response = {"answer": answer}
-        if notes:
-            response["food_and_remedy_notes"] = notes
         responses.append(
-            types.FunctionResponse(id=fc.id, name=fc.name, response=response)
+            types.FunctionResponse(id=fc.id, name=fc.name, response={"answer": answer})
         )
     await live.send_tool_response(function_responses=responses)
 
@@ -468,7 +517,6 @@ async def websocket_voice_live(ws: WebSocket, user_id: str | None = None, voice_
         await sess.finalize()
 
 
-# Alias so either name works if imported elsewhere
 voice_live_endpoint = websocket_voice_live
 
 
