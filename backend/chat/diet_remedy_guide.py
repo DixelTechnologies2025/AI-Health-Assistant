@@ -169,8 +169,9 @@ _SLOT_KEYS = {
     "bedtime": ["bedtime", "before sleep", "before bed", "sleeping"],
 }
 _FOOD_WORDS = [
-    "eat", "food", "diet", "meal", "hungry", "breakfast", "lunch", "dinner",
-    "snack", "tiffin", "what to have", "suggest something", "recipe",
+    "eat", "eating", "food", "foods", "diet", "meal", "meals", "hungry", "hunger",
+    "breakfast", "lunch", "dinner", "snack", "snacks", "tiffin", "supper",
+    "what to have", "what can i have", "suggest", "nutrition", "dish", "drink", "hydrate",
 ]
 _FULL_DAY = ["diet plan", "full day", "whole day", "all day", "daily plan", "meal plan"]
 

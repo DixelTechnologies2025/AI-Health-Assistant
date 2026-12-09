@@ -1135,6 +1135,10 @@ def _raw_run_pipeline(
             is_nutrition=False,
         )
     consultation_state_prompt = format_state_for_prompt(state, stage, next_action)
+    from backend.chat.diet_remedy_guide import guidance_for as _diet_guidance
+    _meal_notes = _diet_guidance(question)
+    if _meal_notes:
+        consultation_state_prompt += f"\n[IST MEAL & REMEDY GUIDANCE - FOLLOW THIS]:\n{_meal_notes}\n"
 
     if nutrition_mode:
         consultation_state_prompt += (
