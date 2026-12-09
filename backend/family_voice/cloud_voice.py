@@ -163,8 +163,8 @@ def generate_cloud_reply(
 
     contents.append({"role": "user", "text": "\n\n".join(directives) + f"\n\nLATEST USER MESSAGE: {user_text}"})
 
-    configured = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    candidate_models = list(dict.fromkeys([configured, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+    configured = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash"
+    candidate_models = list(dict.fromkeys([configured, "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"]))
     rest_contents = [
         {"role": c["role"], "parts": [{"text": c["text"]}]}
         for c in contents
