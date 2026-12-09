@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-# Lazy-loaded google-genai with REST fallback
 
 from backend.family_voice.safety import EMERGENCY_SCRIPT
 from backend.family_voice.state_machine import REPEAT_REQUEST_TEXT, DialogState
@@ -155,41 +154,24 @@ def generate_cloud_reply(
             "2-3 Indian home foods woven into a natural sentence, and when to see a doctor."
         )
 
-    contents: list[types.Content] = []
+    contents: list[dict[str, str]] = []
     for turn in history[-8:]:
         role = "model" if turn.get("role") in ("assistant", "model") else "user"
         txt = (turn.get("text") or "").strip()
         if txt:
-            contents.append(types.Content(role=role, parts=[types.Part.from_text(text=txt)]))
+            contents.append({"role": role, "text": txt})
 
-    contents.append(
-        types.Content(
-            role="user",
-            parts=[types.Part.from_text(text="\n\n".join(directives) + f"\n\nLATEST USER MESSAGE: {user_text}")],
-        )
-    )
+    contents.append({"role": "user", "text": "\n\n".join(directives) + f"\n\nLATEST USER MESSAGE: {user_text}"})
 
-    model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(api_key=api_key)
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
-                temperature=0.55,
-                max_output_tokens=180,
-            ),
-        )
-        raw_out = (resp.text or "").strip()
-    except ImportError:
-        rest_contents = [
-            {"role": c.role, "parts": [{"text": p.text} for p in c.parts]}
-            for c in contents
-        ]
+    configured = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    candidate_models = list(dict.fromkeys([configured, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+    rest_contents = [
+        {"role": c["role"], "parts": [{"text": c["text"]}]}
+        for c in contents
+    ]
+    raw_out = ""
+    last_err = ""
+    for model_name in candidate_models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
         payload = {
             "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
@@ -197,10 +179,14 @@ def generate_cloud_reply(
             "generationConfig": {"temperature": 0.55, "maxOutputTokens": 180},
         }
         r = httpx.post(url, json=payload, timeout=25.0)
-        r.raise_for_status()
-        candidates = r.json().get("candidates") or []
-        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-        raw_out = "".join(pt.get("text", "") for pt in parts).strip()
+        if r.status_code == 200:
+            candidates = r.json().get("candidates") or []
+            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+            raw_out = "".join(pt.get("text", "") for pt in parts).strip()
+            break
+        last_err = f"{model_name} -> HTTP {r.status_code}: {r.text[:240]}"
+    else:
+        raise RuntimeError(f"Gemini API call failed ({last_err})")
 
     return sanitize_spoken_reply(raw_out, allow_question=(st.next_action == "ask"))
 

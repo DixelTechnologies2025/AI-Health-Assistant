@@ -57,12 +57,15 @@ async def _process_turn(
     if clean_text:
         hist.append({"role": "user", "text": clean_text})
 
-    reply = generate_cloud_reply(
-        user_text=clean_text or raw_text,
-        st=st,
-        history=hist,
-        emergency_text=safety.reply_text,
-    )
+    try:
+        reply = generate_cloud_reply(
+            user_text=clean_text or raw_text,
+            st=st,
+            history=hist,
+            emergency_text=safety.reply_text,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
     hist.append({"role": "assistant", "text": reply})
 
     if not _CONSENT.get(user_id, True):
