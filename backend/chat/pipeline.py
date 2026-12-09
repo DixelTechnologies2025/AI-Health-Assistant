@@ -838,6 +838,50 @@ def _check_direct_safety_question(question: str) -> str | None:
     return None
 
 
+def _extract_profile_context(history: list[dict]) -> dict[str, str]:
+    info: dict[str, str] = {}
+    for msg in history or []:
+        if not isinstance(msg, dict):
+            continue
+        content = str(msg.get("content") or "")
+        if "USER PROFILE CONTEXT:" in content:
+            for line in content.splitlines():
+                if ":" in line and not line.startswith("USER PROFILE CONTEXT"):
+                    k, v = line.split(":", 1)
+                    k_clean = k.strip().lower()
+                    v_clean = v.strip()
+                    if v_clean:
+                        info[k_clean] = v_clean
+    return info
+
+
+def _answer_identity_question(question: str, profile_info: dict[str, str]) -> str | None:
+    q = question.lower().strip()
+    if not re.search(r"\b(my|tell|what|who)\b", q):
+        return None
+    asks_name = bool(re.search(r"\b(name|who am i)\b", q))
+    asks_age = bool(re.search(r"\b(age|old am i|years old)\b", q))
+    asks_gender = bool(re.search(r"\b(gender|sex|male|female)\b", q))
+    if not (asks_name or asks_age or asks_gender):
+        return None
+
+    parts: list[str] = []
+    if asks_name:
+        parts.append(f"your name is {profile_info['name']}" if profile_info.get("name") else "your name isn't saved in your profile yet")
+    if asks_age:
+        parts.append(f"your age is {profile_info['age']}" if profile_info.get("age") else "your age isn't saved in your profile yet")
+    if asks_gender:
+        parts.append(f"your gender is {profile_info['gender']}" if profile_info.get("gender") else "your gender isn't saved in your profile yet")
+
+    if len(parts) == 1:
+        sentence = parts[0][0].upper() + parts[0][1:] + "."
+    elif len(parts) == 2:
+        sentence = f"{parts[0][0].upper() + parts[0][1:]} and {parts[1]}."
+    else:
+        sentence = f"{parts[0][0].upper() + parts[0][1:]}, {parts[1]}, and {parts[2]}."
+    return sentence
+
+
 def _raw_run_pipeline(
     question: str,
     history: list[dict] | None = None,
@@ -1095,6 +1139,16 @@ def _raw_run_pipeline(
         yield {"type": "done"}
         return
 
+    # Direct profile recall for name, age, and gender questions
+    _profile_info = _extract_profile_context(history)
+    _identity_reply = _answer_identity_question(question, _profile_info)
+    if _identity_reply:
+        yield {"type": "token", "text": _identity_reply}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     # Scope check (always allow food, meal-time, and hydration queries)
     _is_food_or_meal = bool(
         re.search(
@@ -1145,6 +1199,10 @@ def _raw_run_pipeline(
     from backend.chat.diet_remedy_guide import guidance_for as _diet_guidance
     _recent_ctx = f"{state.active_topic or ''} " + " ".join(m.get("content", "") for m in conversation[-6:])
     _meal_notes = _diet_guidance(question, context=_recent_ctx)
+    if _profile_info:
+        _prof_str = ", ".join(f"{k.title()}: {v}" for k, v in _profile_info.items() if k in ("name", "age", "gender"))
+        if _prof_str:
+            consultation_state_prompt += f"\n[USER PROFILE]: {_prof_str}\n"
     if _meal_notes:
         consultation_state_prompt += f"\n[IST MEAL & REMEDY GUIDANCE - FOLLOW THIS]:\n{_meal_notes}\n"
 
