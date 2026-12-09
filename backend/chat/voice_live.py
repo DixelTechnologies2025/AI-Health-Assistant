@@ -166,7 +166,8 @@ def execute_carepulse_tool(
 ) -> str:
     """Execute CarePulse's existing pipeline so Gemini Live never bypasses medical safety or memory."""
     from backend.chat.pipeline import run_pipeline
-    from backend.chat.account_memory import save_health_record
+    from backend.chat.account_memory import build_account_memory_context, save_health_record
+    from backend.chat.diet_remedy_guide import guidance_for
 
     tokens: list[str] = []
     for event in run_pipeline(
@@ -186,4 +187,7 @@ def execute_carepulse_tool(
                 save_health_record(user_id=user_id, question=question, answer=reply)
             except Exception:
                 pass
-    return reply or "I couldn't check that right now. Please try again."
+    mem = build_account_memory_context(auth_token) or "" if auth_token else ""
+    notes = guidance_for(question, mem)
+    base = reply or "I couldn't check that right now. Please try again."
+    return f"{base}\n\n[FOOD & HOME REMEDY NOTES]: {notes}" if notes else base
