@@ -176,7 +176,7 @@ def generate_cloud_reply(
         payload = {
             "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
             "contents": rest_contents,
-            "generationConfig": {"temperature": 0.55, "maxOutputTokens": 180},
+            "generationConfig": {"temperature": 0.55, "maxOutputTokens": 1024, "thinkingConfig": {"thinkingBudget": 0}},
         }
         r = httpx.post(url, json=payload, timeout=25.0)
         if r.status_code == 200:
