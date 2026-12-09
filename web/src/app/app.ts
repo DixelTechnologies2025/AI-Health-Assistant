@@ -176,12 +176,11 @@ export class App {
     this.voiceLive.events$.pipe(takeUntilDestroyed()).subscribe((ev) => {
       if (ev.type === 'user_text' && ev.text) {
         this.liveUserDraft += ev.text;
-        this.voiceMode.transcript?.set?.(this.liveUserDraft);
       } else if (ev.type === 'ai_text' && ev.text) {
         if (this.liveUserDraft.trim()) {
           this.messages.update((m) => [
             ...m,
-            { id: Date.now(), role: 'user', text: this.liveUserDraft.trim() },
+            { role: 'user', text: this.liveUserDraft.trim(), sources: [], steps: [], blocked: false, suggestions: [] },
           ]);
           this.liveUserDraft = '';
         }
@@ -192,7 +191,7 @@ export class App {
           this.liveAiDraft = '';
           this.messages.update((m) => [
             ...m,
-            { id: Date.now() + 1, role: 'assistant', text: finalAi },
+            { role: 'assistant', text: finalAi, sources: [], steps: [], blocked: false, suggestions: [] },
           ]);
         }
       } else if (ev.type === 'interrupted') {
