@@ -1095,8 +1095,15 @@ def _raw_run_pipeline(
         yield {"type": "done"}
         return
 
-    # Scope check
-    if not is_allowed_request(question, conversation, state.active_topic):
+    # Scope check (always allow food, meal-time, and hydration queries)
+    _is_food_or_meal = bool(
+        re.search(
+            r"\b(eat|eating|food|foods|diet|meal|meals|breakfast|lunch|dinner|snack|snacks|tiffin|supper|hungry|hunger|drink|hydrate|nutrition|remedy|remedies)\b",
+            question,
+            re.IGNORECASE,
+        )
+    )
+    if not _is_food_or_meal and not is_allowed_request(question, conversation, state.active_topic):
         chronic = extract_chronic_conditions(normalize_patient_text(question))
         msg = _get_out_of_scope_response(chronic if chronic else None)
         yield {"type": "token", "text": msg}
