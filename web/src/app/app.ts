@@ -703,18 +703,18 @@ export class App {
 
 
   private startFallbackVoiceMode(): void {
-    void this.voiceMode.start((text) => {
-      if (!text.trim()) {
-        this.voiceMode.startListening();
-        return;
-      }
-      if (this.busy()) {
-        this.voiceMode.startListening();
-        return;
-      }
-      this.question.set(text);
-      this.send();
-    });
+    void this.voiceMode.start(
+      () => {},
+      (turn) => {
+        this.messages.update((list) => [
+          ...list,
+          { role: 'user', text: turn.transcript, sources: [], steps: [], blocked: false, suggestions: [] },
+          { role: 'assistant', text: turn.reply_text, sources: [], steps: [], blocked: turn.is_emergency, suggestions: [] },
+        ]);
+        this.autoSaveCurrentChat();
+        this.scrollToBottom();
+      },
+    );
   }
 
   protected startVoiceConversation(): void {

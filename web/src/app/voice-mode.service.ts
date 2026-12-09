@@ -9,6 +9,18 @@ export interface VoiceOption {
   description: string;
 }
 
+export interface FamilyVoiceTurnResponse {
+  session_id: string;
+  transcript: string;
+  reply_text: string;
+  spoken_text: string;
+  next_action: string;
+  topic: string;
+  is_emergency: boolean;
+  audio_base64: string;
+  audio_mime: string;
+}
+
 const DEFAULT_VOICES: VoiceOption[] = [
   { id: 'sol', label: 'Sol (American Female)', language: 'en-US', description: 'Warm, natural American female voice' },
 ];
@@ -48,9 +60,16 @@ export class VoiceModeService {
   private hasSpoken = false;
   private speechStartAt = 0;
   private onTranscriptCb?: (text: string) => void;
+  private onTurnCompleteCb?: (turn: FamilyVoiceTurnResponse) => void;
+  private familySessionId = `fv_${Date.now()}`;
 
-  async start(onTranscript: (text: string) => void): Promise<void> {
+  async start(
+    onTranscript: (text: string) => void,
+    onTurnComplete?: (turn: FamilyVoiceTurnResponse) => void,
+  ): Promise<void> {
     this.onTranscriptCb = onTranscript;
+    this.onTurnCompleteCb = onTurnComplete;
+    this.familySessionId = `fv_${Date.now()}`;
     this.errorMessage.set('');
     this.lastTranscript.set('');
     this.lastReply.set('');
@@ -143,28 +162,91 @@ export class VoiceModeService {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  private getUserContext(): { userId: string; userName: string } {
+    try {
+      const raw =
+        localStorage.getItem('carepulse_auth_user') ||
+        sessionStorage.getItem('carepulse_auth_user') ||
+        '';
+      const clean = raw.trim();
+      return { userId: clean || 'web_guest', userName: clean };
+    } catch {
+      return { userId: 'web_guest', userName: '' };
+    }
+  }
+
+  private async playBase64Audio(base64: string, mime: string, fallbackText: string): Promise<void> {
+    const reqId = this.speakRequestId;
+    this.state.set('speaking');
+    this.lastReply.set(fallbackText);
+    const hasTelugu = /[\u0C00-\u0C7F]/.test(fallbackText);
+
+    if (!base64) {
+      this.speakWithBrowserFallback(fallbackText, hasTelugu);
+      return;
+    }
+
+    try {
+      const audio = new Audio(`data:${mime || 'audio/mpeg'};base64,${base64}`);
+      this.activeAudio = audio;
+      audio.onended = () => {
+        this.activeAudio = undefined;
+        if (this.active() && this.state() === 'speaking') {
+          this.startListening();
+        }
+      };
+      audio.onerror = () => {
+        this.activeAudio = undefined;
+        this.speakWithBrowserFallback(fallbackText, hasTelugu);
+      };
+      await audio.play();
+      void this.startBargeInMonitor(reqId);
+    } catch {
+      if (reqId === this.speakRequestId && this.active()) {
+        this.speakWithBrowserFallback(fallbackText, hasTelugu);
+      }
+    }
+  }
+
   private async transcribeAndSend(blob: Blob): Promise<void> {
     this.state.set('processing');
     this.audioLevel.set(0);
     try {
+      const { userId, userName } = this.getUserContext();
       const form = new FormData();
-      form.append('file', blob, 'voice.webm');
-      const res = await fetch(`${API_BASE}/api/voice/transcribe`, {
+      form.append('audio', blob, 'voice.webm');
+      form.append('user_id', userId);
+      form.append('session_id', this.familySessionId);
+      if (userName) form.append('user_name', userName);
+      form.append('language', this.selectedVoiceId().startsWith('te_') ? 'Telugu' : 'simple English');
+
+      const res = await fetch(`${API_BASE}/api/family-voice/voice-turn`, {
         method: 'POST',
         body: form,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { text?: string };
-      const text = (data.text || '').trim();
+      const turn = (await res.json()) as FamilyVoiceTurnResponse;
+      if (!this.active()) return;
+
+      const text = (turn.transcript || '').trim();
       const meaningful = text.replace(/[.,!??\-_'"\s]/g, '');
       if (meaningful.length < 2) {
         this.startListening();
         return;
       }
+
+      this.familySessionId = turn.session_id || this.familySessionId;
       this.lastTranscript.set(text);
-      this.onTranscriptCb?.(text);
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      this.transcriptHistory.update((h) => [
+        ...h,
+        { role: 'user', text, time },
+        { role: 'assistant', text: turn.reply_text, time },
+      ]);
+      this.onTurnCompleteCb?.(turn);
+      await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.spoken_text || turn.reply_text);
     } catch {
-      this.errorMessage.set('Could not transcribe audio. Listening again...');
+      this.errorMessage.set('Could not process voice turn. Listening again...');
       setTimeout(() => {
         if (this.active()) {
           this.errorMessage.set('');
