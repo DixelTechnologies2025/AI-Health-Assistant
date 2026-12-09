@@ -9,8 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from google import genai
-from google.genai import types
+# Lazy-loaded google-genai with REST fallback
 
 from backend.family_voice.safety import EMERGENCY_SCRIPT
 from backend.family_voice.state_machine import REPEAT_REQUEST_TEXT, DialogState
@@ -170,18 +169,40 @@ def generate_cloud_reply(
         )
     )
 
-    client = genai.Client(api_key=api_key)
     model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    resp = client.models.generate_content(
-        model=model_name,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            temperature=0.55,
-            max_output_tokens=180,
-        ),
-    )
-    return sanitize_spoken_reply((resp.text or "").strip(), allow_question=(st.next_action == "ask"))
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+        resp = client.models.generate_content(
+            model=model_name,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                temperature=0.55,
+                max_output_tokens=180,
+            ),
+        )
+        raw_out = (resp.text or "").strip()
+    except ImportError:
+        rest_contents = [
+            {"role": c.role, "parts": [{"text": p.text} for p in c.parts]}
+            for c in contents
+        ]
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        payload = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
+            "contents": rest_contents,
+            "generationConfig": {"temperature": 0.55, "maxOutputTokens": 180},
+        }
+        r = httpx.post(url, json=payload, timeout=25.0)
+        r.raise_for_status()
+        candidates = r.json().get("candidates") or []
+        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+        raw_out = "".join(pt.get("text", "") for pt in parts).strip()
+
+    return sanitize_spoken_reply(raw_out, allow_question=(st.next_action == "ask"))
 
 
 async def synthesize_cloud_mp3_base64(spoken_text: str, language: str = "simple English") -> str:
