@@ -188,6 +188,7 @@ def execute_carepulse_tool(
             except Exception:
                 pass
     mem = build_account_memory_context(auth_token) or "" if auth_token else ""
-    notes = guidance_for(question, mem)
+    recent_ctx = " ".join(m.get("content", "") for m in history[-6:])
+    notes = guidance_for(question, mem, recent_ctx)
     base = reply or "I couldn't check that right now. Please try again."
     return f"{base}\n\n[FOOD & HOME REMEDY NOTES]: {notes}" if notes else base

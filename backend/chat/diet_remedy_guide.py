@@ -1,6 +1,7 @@
+from __future__ import annotations
+import re
 """Curated Indian food, meal-timing, and conservative home-remedy guidance for CarePulse voice."""
 
-from __future__ import annotations
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -195,13 +196,32 @@ def detect_meal_slot(text: str, now: datetime | None = None) -> str:
     return "bedtime"
 
 
-def guidance_for(question: str, memory: str = "") -> str:
+def _explicit_slot(text: str) -> str | None:
+    t = text.lower()
+    for slot, keys in _SLOT_KEYS.items():
+        if any(k in t for k in keys):
+            return slot
+    return None
+
+
+def guidance_for(question: str, memory: str = "", context: str = "") -> str:
     q = f" {question.lower()} "
-    mem = memory.lower()
+    ctx = f" {memory.lower()} {context.lower()} "
+
+    # Detect past-tense intake recall ("what food I taken today?", "what did I eat?")
+    if re.search(r"\b(what|which)\s+(food|foods|meal|meals|did i|have i|i)\s+(have\s+)?(taken|ate|eaten|had)\b", q):
+        return (
+            "The user is asking what food they already ate today. "
+            "Check the conversation history above: if they mentioned eating something earlier, summarize it briefly; "
+            "otherwise tell them clearly they haven't logged any meals in this chat yet and ask if they'd like a light suggestion."
+        )
+
     hits = [k for k, v in FOOD_REMEDY_GUIDE.items() if any(key in q for key in v["keys"])]
-    for chronic in ("diabetes", "high_bp"):
-        if chronic not in hits and any(key.strip() in mem for key in FOOD_REMEDY_GUIDE[chronic]["keys"]):
-            hits.append(chronic)
+    # Inherit active symptoms/conditions from recent conversation & memory if not repeated in short follow-ups ("Breakfast?")
+    for k, v in FOOD_REMEDY_GUIDE.items():
+        if k not in hits and any(key in ctx for key in v["keys"]):
+            hits.append(k)
+
     asks_food = any(w in q for w in _FOOD_WORDS)
     if not hits and not asks_food:
         return ""
@@ -220,13 +240,21 @@ def guidance_for(question: str, memory: str = "") -> str:
         lines = "; ".join(f"{s.replace('_', ' ')}: {plan[s]}" for s in MEAL_SLOTS)
         parts.append(f"Full-day ideas ({plan_key}) - say only one meal at a time: {lines}.")
     else:
-        now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
-        slot = detect_meal_slot(question, now=now_ist)
-        time_str = now_ist.strftime("%I:%M %p").lstrip("0")
-        slot_label = slot.replace("_", " ")
-        parts.append(
-            f"Current IST time is {time_str} ({slot_label} time). "
-            f"Open your reply naturally by mentioning the time and meal (e.g., 'Since it's around {time_str}, for {slot_label} you can have...'), "
-            f"then suggest 2 items from ({plan_key}): {plan[slot]}."
-        )
+        explicit = _explicit_slot(question)
+        if explicit:
+            slot_label = explicit.replace("_", " ")
+            parts.append(
+                f"User specifically asked about {slot_label}. Do NOT mention the current clock time. "
+                f"Open with 'For {slot_label}, you can have...' and suggest 2 items from ({plan_key}): {plan[explicit]}."
+            )
+        else:
+            now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
+            slot = detect_meal_slot(question, now=now_ist)
+            time_str = now_ist.strftime("%I:%M %p").lstrip("0")
+            slot_label = slot.replace("_", " ")
+            parts.append(
+                f"Current IST time is {time_str} ({slot_label} time). "
+                f"Open your reply naturally by mentioning the time and meal (e.g., 'Since it's around {time_str}, for {slot_label} you can have...'), "
+                f"then suggest 2 items from ({plan_key}): {plan[slot]}."
+            )
     return "\n".join(parts)

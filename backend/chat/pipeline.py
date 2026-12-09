@@ -1143,7 +1143,8 @@ def _raw_run_pipeline(
         )
     consultation_state_prompt = format_state_for_prompt(state, stage, next_action)
     from backend.chat.diet_remedy_guide import guidance_for as _diet_guidance
-    _meal_notes = _diet_guidance(question)
+    _recent_ctx = f"{state.active_topic or ''} " + " ".join(m.get("content", "") for m in conversation[-6:])
+    _meal_notes = _diet_guidance(question, context=_recent_ctx)
     if _meal_notes:
         consultation_state_prompt += f"\n[IST MEAL & REMEDY GUIDANCE - FOLLOW THIS]:\n{_meal_notes}\n"
 
