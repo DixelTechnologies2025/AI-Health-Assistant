@@ -189,6 +189,21 @@ def execute_carepulse_tool(
                 pass
     mem = build_account_memory_context(auth_token) or "" if auth_token else ""
     recent_ctx = " ".join(m.get("content", "") for m in history[-6:])
+    try:
+        from backend.chat.pipeline import _extract_profile_context, _answer_identity_question
+        _prof = _extract_profile_context(history)
+        if not _prof and user_id:
+            from backend.main import get_user_profile
+            _raw_p = get_user_profile(user_id) or {}
+            for _k in ("name", "age", "gender"):
+                if _raw_p.get(_k):
+                    _prof[_k] = str(_raw_p[_k]).strip()
+        _id_ans = _answer_identity_question(question, _prof)
+        if _id_ans:
+            return _id_ans
+    except Exception:
+        pass
+
     notes = guidance_for(question, mem, recent_ctx)
     base = reply or "I couldn't check that right now. Please try again."
     return f"{base}\n\n[FOOD & HOME REMEDY NOTES]: {notes}" if notes else base
