@@ -97,6 +97,17 @@ app = FastAPI(
     description="AI-powered health consultation with document-grounded RAG",
     lifespan=lifespan,
 )
+from fastapi.middleware.cors import CORSMiddleware
+from backend.family_voice.router import router as family_voice_router
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=['https://carepulse-ai.aihealthchatbot.workers.dev', '*'],
+    allow_credentials=True,
+    allow_methods=['*'],
+    allow_headers=['*'],
+)
+app.include_router(family_voice_router)
+
 
 # ==========================================================
 # CORS CONFIGURATION
@@ -1402,18 +1413,3 @@ async def set_account_voice_preference(payload: dict, request: Request):
     uid = str(user.get("id") or user.get("user_id") or "")
     set_user_voice_preference(uid, voice_id)
     return {"voice_id": voice_id, "saved": True}
-
-# --- Family Voice Care Cloud Router (Render + workers.dev) ---
-try:
-    from fastapi.middleware.cors import CORSMiddleware
-    from backend.family_voice.router import router as family_voice_router
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=['https://carepulse-ai.aihealthchatbot.workers.dev', '*'],
-        allow_credentials=True,
-        allow_methods=['*'],
-        allow_headers=['*'],
-    )
-    app.include_router(family_voice_router)
-except Exception as _fvc_err:
-    print('[WARN] Family Voice Care router mount skipped:', _fvc_err)
