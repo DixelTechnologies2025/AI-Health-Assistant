@@ -1,4 +1,4 @@
-﻿"""
+"""
 dialog_state.py - the CarePulse conversation flow (voice + chat), for ANY disease.
 """
 from __future__ import annotations

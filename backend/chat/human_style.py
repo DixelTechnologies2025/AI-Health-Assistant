@@ -1,4 +1,4 @@
-﻿"""
+"""
 human_style.py - makes CarePulse sound like a kind person using simple words.
 Use it for BOTH the text chat (/ws/chat) and the health pipeline behind the voice tool.
 """

@@ -1,4 +1,4 @@
-﻿"""
+"""
 voice_live.py - natural real-time voice for CarePulse (/ws/voice-live)
 Combines Gemini Live native audio, DialogState intake flow, human_style tone,
 IST meal-time & symptom continuity, and saved profile (Name, Age, Gender) recall.
