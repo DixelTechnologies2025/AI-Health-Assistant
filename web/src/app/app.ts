@@ -9,6 +9,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ChatSocketService } from './chat-socket.service';
 import { VoiceModeService } from './voice-mode.service';
+import { VoiceLiveService } from './voice-live.service';
 import {
   ChatMessage,
   ChatMode,
@@ -90,6 +91,10 @@ export class App {
 
   private readonly socket = inject(ChatSocketService);
   protected readonly voiceMode = inject(VoiceModeService);
+  protected readonly voiceLive = inject(VoiceLiveService);
+  private liveActive = false;
+  private liveUserDraft = '';
+  private liveAiDraft = '';
   protected readonly voicePageOpen = signal(false);
 
   // Account authentication (persisted in localStorage)
@@ -167,6 +172,40 @@ export class App {
   protected readonly currentHour = signal(new Date().getHours());
 
   constructor() {
+
+    this.voiceLive.events$.pipe(takeUntilDestroyed()).subscribe((ev) => {
+      if (ev.type === 'user_text' && ev.text) {
+        this.liveUserDraft += ev.text;
+        this.voiceMode.transcript?.set?.(this.liveUserDraft);
+      } else if (ev.type === 'ai_text' && ev.text) {
+        if (this.liveUserDraft.trim()) {
+          this.messages.update((m) => [
+            ...m,
+            { id: Date.now(), role: 'user', text: this.liveUserDraft.trim() },
+          ]);
+          this.liveUserDraft = '';
+        }
+        this.liveAiDraft += ev.text;
+      } else if (ev.type === 'turn_complete') {
+        if (this.liveAiDraft.trim()) {
+          const finalAi = this.liveAiDraft.trim();
+          this.liveAiDraft = '';
+          this.messages.update((m) => [
+            ...m,
+            { id: Date.now() + 1, role: 'assistant', text: finalAi },
+          ]);
+        }
+      } else if (ev.type === 'interrupted') {
+        this.liveAiDraft = '';
+      } else if (ev.type === 'fallback') {
+        if (this.liveActive) {
+          this.liveActive = false;
+          this.voiceLive.stop();
+          this.startFallbackVoiceMode();
+        }
+      }
+    });
+
     this.restoreFromStorage();
     this.restoreAuthSession();
     if (typeof window !== 'undefined') {
@@ -664,9 +703,7 @@ export class App {
   }
 
 
-  protected startVoiceConversation(): void {
-    this.stopSpeaking();
-    this.voicePageOpen.set(true);
+  private startFallbackVoiceMode(): void {
     void this.voiceMode.start((text) => {
       if (!text.trim()) {
         this.voiceMode.startListening();
@@ -681,7 +718,31 @@ export class App {
     });
   }
 
+  protected startVoiceConversation(): void {
+    this.stopSpeaking();
+    this.voicePageOpen.set(true);
+    this.liveUserDraft = '';
+    this.liveAiDraft = '';
+
+    const token =
+      localStorage.getItem(STORAGE_KEYS.authToken) ||
+      sessionStorage.getItem(STORAGE_KEYS.authToken) ||
+      '';
+    const wsBase = API_BASE
+      ? API_BASE.replace(/^http/i, 'ws').replace(/\/$/, '')
+      : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
+
+    this.liveActive = true;
+    void this.voiceLive.start(wsBase, token).catch(() => {
+      this.liveActive = false;
+      this.voiceLive.stop();
+      this.startFallbackVoiceMode();
+    });
+  }
+
   protected exitVoiceSection(): void {
+    this.liveActive = false;
+    this.voiceLive.stop();
     this.voiceMode.exit();
     this.voicePageOpen.set(false);
   }

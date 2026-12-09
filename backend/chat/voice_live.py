@@ -8,6 +8,15 @@ from typing import Any
 DEFAULT_GEMINI_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
 
 VOICE_PROFILES: dict[str, dict[str, str]] = {
+    "sol": {
+        "id": "sol",
+        "label": "Sol (American Female)",
+        "language": "en-US",
+        "edge_voice": "en-US-JennyNeural",
+        "gemini_voice": "Aoede",
+        "rate": "+0%",
+        "description": "Warm, natural American female voice",
+    },
     "in_en_male": {
         "id": "in_en_male",
         "label": "Indian English — Male (Prabhat)",
@@ -25,10 +34,6 @@ VOICE_PROFILES: dict[str, dict[str, str]] = {
         "gemini_voice": "Aoede",
         "rate": "+0%",
         "description": "Natural Indian English female voice",
-    },
-    "sol": {
-        "voice": "en-US-JennyNeural",
-        "label": "Sol (American Female)",
     },
     "te_male": {
         "id": "te_male",
@@ -70,7 +75,7 @@ VOICE_PROFILES: dict[str, dict[str, str]] = {
 
 
 def get_voice_profile(voice_id: str | None) -> dict[str, str]:
-    return VOICE_PROFILES.get(voice_id or "sol", VOICE_PROFILES["in_en_female"])
+    return VOICE_PROFILES.get(voice_id or "sol", VOICE_PROFILES["sol"])
 
 
 def get_gemini_live_ws_url(api_key: str) -> str:
@@ -83,10 +88,27 @@ def get_gemini_live_ws_url(api_key: str) -> str:
 def build_live_setup_message(
     model: str | None = None,
     voice_id: str | None = None,
+    memory_context: str | None = None,
 ) -> dict[str, Any]:
     """Build the BidiGenerateContent setup payload with CarePulse medical safety tool."""
     chosen_model = model or os.getenv("GEMINI_LIVE_MODEL", DEFAULT_GEMINI_LIVE_MODEL)
+    if not chosen_model.startswith("models/"):
+        chosen_model = f"models/{chosen_model}"
     profile = get_voice_profile(voice_id)
+
+    sys_text = (
+        "You are CarePulse AI, a warm, gentle, caring health assistant on a live voice call. "
+        "Speak in 1 to 2 short, natural, conversational sentences (at most 18 words per turn). "
+        "Never use markdown, bullet points, or robotic phrases like 'Thank you for sharing that information' "
+        "or 'As an AI assistant'. Support English, Telugu, and Telugu-Roman speech naturally. "
+        "If the user interrupts, stop immediately and listen without repeating what you already said. "
+        "For ANY health, symptom, medicine, food, hydration, or medical question, "
+        "you MUST call the `carepulse_medical_answer` tool first and speak its safety-verified "
+        "guidance without adding diagnoses or dosages."
+    )
+    if memory_context:
+        sys_text += f"\n\nKNOWN PATIENT CONTEXT:\n{memory_context}"
+
     return {
         "setup": {
             "model": chosen_model,
@@ -94,27 +116,22 @@ def build_live_setup_message(
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {
                     "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": profile["gemini_voice"]}
+                        "prebuiltVoiceConfig": {"voiceName": profile.get("gemini_voice", "Aoede")}
                     }
                 },
             },
+            "inputAudioTranscription": {},
+            "outputAudioTranscription": {},
+            "realtimeInputConfig": {
+                "automaticActivityDetection": {
+                    "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+                    "endOfSpeechSensitivity": "END_SENSITIVITY_LOW",
+                    "prefixPaddingMs": 200,
+                    "silenceDurationMs": 700,
+                }
+            },
             "systemInstruction": {
-                "parts": [
-                    {
-                        "text": (
-                            "You are CarePulse AI, a warm, gentle, caring health assistant. "
-                            "Speak in short, natural, conversational sentences like a real person "
-                            "(for example: \"Oh, I'm sorry you're having a headache. When did it start?\"). "
-                            "Never use robotic phrases like \"Thank you for sharing that information\", "
-                            "\"I understand your concern\", \"Based on your input\", or \"As an AI assistant\". "
-                            "Support English, Telugu, and Telugu-Roman speech naturally. "
-                            "Never claim to be a human or pretend to have personal human feelings. "
-                            "For ANY health, symptom, medicine, food, hydration, or medical question, "
-                            "you MUST call the `carepulse_medical_answer` tool and speak its exact "
-                            "safety-verified guidance without adding diagnoses or dosages."
-                        )
-                    }
-                ]
+                "parts": [{"text": sys_text}]
             },
             "tools": [
                 {
@@ -145,20 +162,28 @@ def execute_carepulse_tool(
     history: list[dict[str, Any]],
     conversation_id: str,
     user_id: str | None = None,
+    auth_token: str | None = None,
 ) -> str:
     """Execute CarePulse's existing pipeline so Gemini Live never bypasses medical safety or memory."""
     from backend.chat.pipeline import run_pipeline
+    from backend.chat.account_memory import save_health_record
 
     tokens: list[str] = []
     for event in run_pipeline(
         question,
         history,
         conversation_id=conversation_id,
+        auth_token=auth_token,
     ):
         if event.get("type") == "token":
             tokens.append(event.get("text", ""))
-    reply = "".join(tokens).strip()
+    reply = " ".join("".join(tokens).split()).strip()
     if reply:
         history.append({"role": "user", "content": question})
         history.append({"role": "assistant", "content": reply})
-    return reply or "I couldn't process that right now. Please try again."
+        if user_id:
+            try:
+                save_health_record(user_id=user_id, question=question, answer=reply)
+            except Exception:
+                pass
+    return reply or "I couldn't check that right now. Please try again."

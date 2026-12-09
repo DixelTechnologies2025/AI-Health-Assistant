@@ -1239,10 +1239,17 @@ async def speak_voice_mp3(payload: dict):
 
 @app.websocket("/ws/voice-live")
 async def websocket_voice_live(websocket: WebSocket) -> None:
-    """Real-time Gemini Multimodal Live API WebSocket proxy with CarePulse medical safety."""
+    """Real-time Gemini Multimodal Live API WebSocket proxy (binary PCM16 + JSON compatible)."""
     import asyncio
+    import base64
     import os
     import websockets
+    from backend.chat.account_memory import (
+        authenticate_token,
+        build_account_memory_context,
+        get_user_voice_preference,
+    )
+    from backend.chat.guardrails import _check_emergency_patterns
     from backend.chat.voice_live import (
         build_live_setup_message,
         execute_carepulse_tool,
@@ -1257,43 +1264,50 @@ async def websocket_voice_live(websocket: WebSocket) -> None:
         return
 
     history: list[dict[str, Any]] = []
-    conversation_id = str(uuid.uuid4())
-    user_id: str | None = None
-    voice_id: str | None = None
-
-    try:
-        init_raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
-        init_msg = json.loads(init_raw)
-        if init_msg.get("conversationId"):
-            conversation_id = str(init_msg["conversationId"])
-        if init_msg.get("voiceId"):
-            voice_id = str(init_msg["voiceId"])
-        auth_token = init_msg.get("authToken")
-        if auth_token:
-            user = get_authenticated_user(auth_token)
-            if user:
-                user_id = str(user.get("id") or user.get("user_id") or "")
-    except Exception:
-        pass
+    conversation_id = str(websocket.query_params.get("conversationId") or uuid.uuid4())
+    auth_token = (websocket.query_params.get("token") or "").strip() or None
+    voice_id: str | None = (websocket.query_params.get("voiceId") or "").strip() or None
+    user_id: str | None = authenticate_token(auth_token) if auth_token else None
+    if user_id and not voice_id:
+        voice_id = get_user_voice_preference(user_id, default="sol")
+    memory_context = build_account_memory_context(auth_token) if auth_token else None
 
     try:
         async with websockets.connect(get_gemini_live_ws_url(api_key), max_size=None) as gemini_ws:
-            await gemini_ws.send(json.dumps(build_live_setup_message(voice_id=voice_id)))
-            await websocket.send_text(json.dumps({"type": "ready"}))
+            await gemini_ws.send(
+                json.dumps(build_live_setup_message(voice_id=voice_id, memory_context=memory_context))
+            )
 
             async def client_to_gemini() -> None:
                 while True:
-                    raw = await websocket.receive_text()
-                    msg = json.loads(raw)
-                    mtype = msg.get("type")
-                    if mtype == "audio":
+                    msg = await websocket.receive()
+                    if msg.get("type") == "websocket.disconnect":
+                        break
+                    raw_bytes = msg.get("bytes")
+                    if raw_bytes:
+                        b64_audio = base64.b64encode(raw_bytes).decode("ascii")
                         await gemini_ws.send(json.dumps({
                             "realtimeInput": {
-                                "mediaChunks": [{"mimeType": "audio/pcm;rate=16000", "data": msg.get("data", "")}]
+                                "mediaChunks": [{"mimeType": "audio/pcm;rate=16000", "data": b64_audio}]
                             }
                         }))
-                    elif mtype == "stop":
-                        break
+                        continue
+                    raw_text = msg.get("text")
+                    if raw_text:
+                        data = json.loads(raw_text)
+                        mtype = data.get("type")
+                        if mtype == "audio" and data.get("data"):
+                            await gemini_ws.send(json.dumps({
+                                "realtimeInput": {
+                                    "mediaChunks": [{"mimeType": "audio/pcm;rate=16000", "data": data["data"]}]
+                                }
+                            }))
+                        elif mtype == "mic_off":
+                            await gemini_ws.send(json.dumps({
+                                "realtimeInput": {"audioStreamEnd": True}
+                            }))
+                        elif mtype == "stop":
+                            break
 
             async def gemini_to_client() -> None:
                 async for raw in gemini_ws:
@@ -1302,7 +1316,14 @@ async def websocket_voice_live(websocket: WebSocket) -> None:
                         for call in data["toolCall"].get("functionCalls", []):
                             if call.get("name") == "carepulse_medical_answer":
                                 q = str(call.get("args", {}).get("question") or "")
-                                answer = execute_carepulse_tool(q, history, conversation_id, user_id)
+                                answer = await asyncio.to_thread(
+                                    execute_carepulse_tool,
+                                    q,
+                                    history,
+                                    conversation_id,
+                                    user_id,
+                                    auth_token,
+                                )
                                 await gemini_ws.send(json.dumps({
                                     "toolResponse": {
                                         "functionResponses": [{
@@ -1317,22 +1338,42 @@ async def websocket_voice_live(websocket: WebSocket) -> None:
                     sc = data.get("serverContent") or {}
                     if sc.get("interrupted"):
                         await websocket.send_text(json.dumps({"type": "interrupted"}))
+
+                    in_tx = sc.get("inputTranscription") or {}
+                    if in_tx.get("text"):
+                        utext = str(in_tx["text"])
+                        await websocket.send_text(json.dumps({"type": "user_text", "text": utext}))
+                        if _check_emergency_patterns(utext):
+                            await websocket.send_text(json.dumps({"type": "safety", "level": "emergency"}))
+
+                    out_tx = sc.get("outputTranscription") or {}
+                    if out_tx.get("text"):
+                        await websocket.send_text(json.dumps({"type": "ai_text", "text": str(out_tx["text"])}))
+
                     for part in sc.get("modelTurn", {}).get("parts", []):
                         inline = part.get("inlineData")
                         if inline and inline.get("data"):
-                            await websocket.send_text(json.dumps({"type": "audio", "data": inline["data"]}))
-                        if part.get("text"):
-                            await websocket.send_text(json.dumps({"type": "transcript", "text": part["text"]}))
+                            pcm_bytes = base64.b64decode(inline["data"])
+                            await websocket.send_bytes(pcm_bytes)
+
                     if sc.get("turnComplete"):
                         await websocket.send_text(json.dumps({"type": "turn_complete"}))
 
-            await asyncio.gather(client_to_gemini(), gemini_to_client())
+            t_up = asyncio.create_task(client_to_gemini())
+            t_down = asyncio.create_task(gemini_to_client())
+            done, pending = await asyncio.wait({t_up, t_down}, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
     except Exception as exc:
         try:
-            await websocket.send_text(json.dumps({"type": "fallback", "reason": str(exc)}))
+            await websocket.send_text(json.dumps({"type": "fallback", "reason": str(exc)[:180]}))
         except Exception:
             pass
-
+    finally:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
 
 @app.get("/api/account/voice-preference")
 async def get_account_voice_preference(request: Request):
