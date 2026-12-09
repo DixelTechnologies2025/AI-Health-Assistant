@@ -219,6 +219,13 @@ def guidance_for(question: str, memory: str = "") -> str:
         lines = "; ".join(f"{s.replace('_', ' ')}: {plan[s]}" for s in MEAL_SLOTS)
         parts.append(f"Full-day ideas ({plan_key}) - say only one meal at a time: {lines}.")
     else:
-        slot = detect_meal_slot(question)
-        parts.append(f"Meal-time idea for {slot.replace('_', ' ')} ({plan_key}): {plan[slot]}.")
+        now_ist = datetime.now(ZoneInfo("Asia/Kolkata"))
+        slot = detect_meal_slot(question, now=now_ist)
+        time_str = now_ist.strftime("%I:%M %p").lstrip("0")
+        slot_label = slot.replace("_", " ")
+        parts.append(
+            f"Current IST time is {time_str} ({slot_label} time). "
+            f"Open your reply naturally by mentioning the time and meal (e.g., 'Since it's around {time_str}, for {slot_label} you can have...'), "
+            f"then suggest 2 items from ({plan_key}): {plan[slot]}."
+        )
     return "\n".join(parts)
