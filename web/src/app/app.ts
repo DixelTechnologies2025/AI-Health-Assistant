@@ -727,9 +727,13 @@ export class App {
       localStorage.getItem(STORAGE_KEYS.authToken) ||
       sessionStorage.getItem(STORAGE_KEYS.authToken) ||
       '';
-    const wsBase = API_BASE
-      ? API_BASE.replace(/^http/i, 'ws').replace(/\/$/, '')
-      : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
+    const isLocalHost =
+      location.hostname === 'localhost' ||
+      location.hostname === '127.0.0.1' ||
+      location.hostname === '[::1]';
+    const wsBase = isLocalHost
+      ? 'ws://localhost:8000'
+      : 'wss://ai-health-assistant-elyr.onrender.com';
 
     this.liveActive = true;
     void this.voiceLive.start(wsBase, token).catch(() => {
