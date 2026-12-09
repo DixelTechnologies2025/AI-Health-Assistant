@@ -154,8 +154,8 @@ def looks_unclear(text: str) -> bool:
     t = (text or "").strip().lower().strip(" .!?,")
     if len(t) < 2 or t in _WHISPER_JUNK:
         return True
-    letters = sum(c.isalpha() for c in t)
-    return letters / max(len(t), 1) < 0.5
+    good = sum(c.isalnum() or c.isspace() or c in '/.' for c in t)
+    return not any(c.isalnum() for c in t) or good / max(len(t), 1) < 0.7
 
 
 def clean_user_text(text: str) -> str:

@@ -1203,6 +1203,15 @@ def _raw_run_pipeline(
         _prof_str = ", ".join(f"{k.title()}: {v}" for k, v in _profile_info.items() if k in ("name", "age", "gender"))
         if _prof_str:
             consultation_state_prompt += f"\n[USER PROFILE]: {_prof_str}\n"
+    try:
+        from backend.chat.dialog_state import get_state as _get_dialog_state, prepare_turn as _prepare_dialog_turn
+        _first_name = (_profile_info.get("name") or "").split()[0] if _profile_info.get("name") else None
+        _d_state = _get_dialog_state(conversation_id, name=_first_name)
+        _norm_q, _d_notes, _d_in_scope = _prepare_dialog_turn(question, _d_state)
+        if _d_in_scope and _d_notes:
+            consultation_state_prompt += f"\n[CONVERSATION FLOW & TONE]:\n{_d_notes}\n"
+    except Exception:
+        pass
     if _meal_notes:
         consultation_state_prompt += f"\n[IST MEAL & REMEDY GUIDANCE - FOLLOW THIS]:\n{_meal_notes}\n"
 
