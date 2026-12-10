@@ -534,7 +534,6 @@ def stream_answer(
             if token_text:
                 emitted_any = True
                 emitted_text += str(token_text)
-                yield {"type": "token", "text": str(token_text)}
 
             usage = getattr(chunk, "usage_metadata", None)
             if usage:
@@ -545,7 +544,15 @@ def stream_answer(
             response = chain.invoke(payload)
             if getattr(response, "content", None):
                 emitted_text = str(response.content)
-                yield {"type": "token", "text": emitted_text}
+
+        emitted_text = validate_and_enforce_reply(
+            emitted_text,
+            stage,
+            f"question: {question}\n{conv_context}",
+            lang_hint,
+        )
+        if emitted_text:
+            yield {"type": "token", "text": emitted_text}
 
         if input_tokens is None:
             input_tokens = max(1, (len(context) + len(conv_context) + len(question)) // 4)

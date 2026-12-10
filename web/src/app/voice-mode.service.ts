@@ -164,6 +164,33 @@ export class VoiceModeService {
     this.liveSpeechRec = undefined;
   }
 
+  private monitorBargeIn(): void {
+    if (!this.analyser || this.state() !== 'speaking') return;
+    const data = new Uint8Array(this.analyser.frequencyBinCount);
+    let speechFrames = 0;
+    const tick = () => {
+      if (!this.analyser || this.state() !== 'speaking') return;
+      this.analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = (data[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / data.length);
+      if (rms > 0.08) {
+        speechFrames += 1;
+        if (speechFrames >= 8) {
+          this.interrupt();
+          return;
+        }
+      } else {
+        speechFrames = 0;
+      }
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
   private monitorVolume(): void {
     if (!this.analyser || this.state() !== 'listening') return;
     const data = new Uint8Array(this.analyser.frequencyBinCount);

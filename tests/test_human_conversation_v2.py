@@ -607,3 +607,28 @@ def test_100_realistic_conversation_scenarios():
             assert "ors" in _safe_api_fallback("NUTRITION_PLAN", f"active_topic: {cond}").lower()
         elif cat == "food_diab":
             assert "portion" in _safe_api_fallback("NUTRITION_PLAN", "active_topic: diabetes").lower()
+
+
+def test_stream_answer_enforces_concise_policy_and_preserves_emergency(monkeypatch):
+    """Verify stream_answer enforces <=15 words & single-question on long LLM output, but preserves emergencies."""
+    from langchain_core.messages import SystemMessage
+    from backend.chat import generator
+
+    class _LongChain:
+        def stream(self, payload):
+            yield {"text": "Thank you for sharing that information. I understand your concern. " * 3}
+        def invoke(self, payload):
+            return None
+
+    monkeypatch.setattr(generator, "answer_chain", _LongChain())
+    monkeypatch.setattr(generator, "followup_chain", _LongChain())
+    monkeypatch.setattr(generator, "nutrition_chain", _LongChain())
+
+    hist = [SystemMessage(content="CONSULTATION STAGE: COMPLETE_GUIDANCE\nactive_topic: fever")]
+    out = "".join(e["text"] for e in generator.stream_answer("I have a fever.", [], hist) if e.get("type") == "token")
+    assert len(out.split()) <= 15
+    assert "thank you for sharing" not in out.lower()
+
+    hist_urg = [SystemMessage(content="CONSULTATION STAGE: URGENT\nactive_topic: chest_pain")]
+    out_urg = "".join(e["text"] for e in generator.stream_answer("I have severe chest pain.", [], hist_urg) if e.get("type") == "token")
+    assert "112" in out_urg or "108" in out_urg or "emergency" in out_urg.lower()
