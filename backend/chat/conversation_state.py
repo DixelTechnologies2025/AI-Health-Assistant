@@ -1241,13 +1241,11 @@ def determine_consultation_directive(
     last_user_msg = (state.previous_answers[-1] if state.previous_answers else "").lower()
     asks_direct_answer = state.asked_what_to_do or bool(
         re.search(
-            r"\b(?:what\s+is\s+(?:the\s+)?problem|whats\s+(?:the\s+)?problem|what\s+happened|why\s+(?:do\s+i|is\s+it|am\s+i)|is\s+it\s+serious|tell\s+me\s+about\s+it|what\s+could\s+it\s+be)\b",
+            r"\b(?:what\s+(?:should|can)\s+i\s+do(?:\s+now)?|what\s+is\s+(?:the\s+)?problem|whats\s+(?:the\s+)?problem|what\s+happened|why\s+(?:do\s+i|is\s+it|am\s+i)|is\s+it\s+serious|tell\s+me\s+about\s+it|what\s+could\s+it\s+be)\b",
             last_user_msg,
         )
     )
-    if asks_direct_answer and state.complaints and not state.guidance_given and (
-        state.complaint_questions >= 1 or filled_slots_count >= 2
-    ):
+    if asks_direct_answer and state.complaints and not state.guidance_given:
         state.pending_slot = state.pending_target = None
         state.guidance_given = True
         offer = ("" if get_patient_restrictions(state)["fluid_restricted"]

@@ -390,6 +390,10 @@ def validate_and_enforce_reply(
         first_q = t.split("?")[0].strip() + "?"
         t = first_q
     if not is_safety_exception and len(t.split()) > 15:
+        from backend.chat.short_reply import ShortReplier
+        shortened = ShortReplier(max_words=15)(t, conv_context)
+        if shortened and len(shortened.split()) <= 15:
+            return shortened
         return _safe_api_fallback(stage, conv_context, language_instruction)
     return t
 
@@ -452,12 +456,12 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Prashantanga vishranti teesukondi mariyu saripada neeru taagandi. Meeku food suggestions kavalante cheppandi?"
         if "fever" in ctx:
-            return "- Take plenty of rest.\n- Drink water or ORS often.\nWould you like food tips?"
+            return "- Take plenty of rest.\n- Drink water or ORS often.\nWould you like food suggestions?"
         if "cough" in ctx:
-            return "- Take a warm shower or use a cool-mist humidifier.\n- Sip warm water for your throat.\nWould you like food tips?"
+            return "- Take a warm shower or use a cool-mist humidifier.\n- Sip warm water for your throat.\nWould you like food suggestions?"
         if "gastric" in ctx or "acidity" in ctx:
-            return "- Sit upright after meals.\n- Sip plain water slowly.\nWould you like food tips?"
-        return "- Rest in a quiet room.\n- Put a cool cloth on your forehead.\nWould you like food tips?"
+            return "- Sit upright after meals.\n- Sip plain water slowly.\nWould you like food suggestions?"
+        return "- Rest in a quiet room.\n- Put a cool cloth on your forehead.\nWould you like food suggestions?"
     if stage == "COMPLETE_GUIDANCE":
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
@@ -467,7 +471,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
             return "This may be mild acidity. Take rest and avoid spicy food. Would you like home care tips?"
-        return "This may be a mild headache. Rest in a quiet room and drink water. Would you like home care tips?"
+        return "This could be consistent with a tension-type headache. Rest in a quiet room and drink water. Would you like home care tips?"
     return "I'm sorry, I had trouble generating a response. Please try again or consult a doctor for medical advice."
 
 
