@@ -317,3 +317,196 @@ def set_user_voice_preference(user_id: str, voice_id: str) -> None:
             (user_id, voice_id, time.time()),
         )
         conn.commit()
+
+
+def _ensure_session_tables(conn) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS chat_sessions (
+            session_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT 'Health Consultation',
+            topic TEXT NOT NULL DEFAULT '',
+            facts_json TEXT NOT NULL DEFAULT '{}',
+            turns_json TEXT NOT NULL DEFAULT '[]',
+            tokens_used INTEGER NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions(user_id, updated_at DESC)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_token_usage (
+            user_id TEXT PRIMARY KEY,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            completion_tokens INTEGER NOT NULL DEFAULT 0,
+            total_tokens INTEGER NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL
+        )
+        """
+    )
+
+
+def save_chat_session_turn(
+    user_id: str,
+    session_id: str,
+    topic: str,
+    facts: dict,
+    turns: list[dict[str, str]],
+    turn_tokens: int = 0,
+    db_path: str | None = None,
+) -> int:
+    """Persist session turns/facts and increment cumulative tokens_used in SQLite."""
+    uid = (user_id or "web_guest").strip() or "web_guest"
+    sid = (session_id or "default_session").strip() or "default_session"
+    first_user = next((t.get("text", "") for t in turns if t.get("role") == "user" and t.get("text")), "")
+    title = (first_user[:48] + ("..." if len(first_user) > 48 else "")) or (topic.replace("_", " ").title() if topic else "Health Consultation")
+    now = time.time()
+    with _connect(db_path) as conn:
+        _ensure_session_tables(conn)
+        prev = conn.execute(
+            "SELECT tokens_used FROM chat_sessions WHERE session_id = ?", (sid,)
+        ).fetchone()
+        session_tokens = (int(prev["tokens_used"]) if prev else 0) + max(0, int(turn_tokens))
+        conn.execute(
+            """
+            INSERT INTO chat_sessions (session_id, user_id, title, topic, facts_json, turns_json, tokens_used, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id) DO UPDATE SET
+                user_id = excluded.user_id,
+                title = CASE WHEN chat_sessions.title = 'Health Consultation' THEN excluded.title ELSE chat_sessions.title END,
+                topic = COALESCE(NULLIF(excluded.topic, ''), chat_sessions.topic),
+                facts_json = excluded.facts_json,
+                turns_json = excluded.turns_json,
+                tokens_used = excluded.tokens_used,
+                updated_at = excluded.updated_at
+            """,
+            (
+                sid,
+                uid,
+                title,
+                topic or "",
+                json.dumps(facts or {}, ensure_ascii=False),
+                json.dumps(turns[-24:], ensure_ascii=False),
+                session_tokens,
+                now,
+            ),
+        )
+        conn.commit()
+        return session_tokens
+
+
+def record_user_tokens(
+    user_id: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    total_tokens: int,
+    db_path: str | None = None,
+) -> dict[str, int]:
+    """Increment and return cumulative token usage for a user."""
+    uid = (user_id or "web_guest").strip() or "web_guest"
+    now = time.time()
+    with _connect(db_path) as conn:
+        _ensure_session_tables(conn)
+        conn.execute(
+            """
+            INSERT INTO user_token_usage (user_id, prompt_tokens, completion_tokens, total_tokens, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                prompt_tokens = user_token_usage.prompt_tokens + excluded.prompt_tokens,
+                completion_tokens = user_token_usage.completion_tokens + excluded.completion_tokens,
+                total_tokens = user_token_usage.total_tokens + excluded.total_tokens,
+                updated_at = excluded.updated_at
+            """,
+            (uid, max(0, prompt_tokens), max(0, completion_tokens), max(0, total_tokens), now),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT prompt_tokens, completion_tokens, total_tokens FROM user_token_usage WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+        return {
+            "prompt_tokens": int(row["prompt_tokens"]) if row else 0,
+            "completion_tokens": int(row["completion_tokens"]) if row else 0,
+            "total_tokens": int(row["total_tokens"]) if row else 0,
+        }
+
+
+def get_user_token_totals(user_id: str, db_path: str | None = None) -> dict[str, int]:
+    uid = (user_id or "web_guest").strip() or "web_guest"
+    with _connect(db_path) as conn:
+        _ensure_session_tables(conn)
+        row = conn.execute(
+            "SELECT prompt_tokens, completion_tokens, total_tokens FROM user_token_usage WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+        return {
+            "prompt_tokens": int(row["prompt_tokens"]) if row else 0,
+            "completion_tokens": int(row["completion_tokens"]) if row else 0,
+            "total_tokens": int(row["total_tokens"]) if row else 0,
+        }
+
+
+def get_recent_chat_session(
+    user_id: str,
+    exclude_session_id: str | None = None,
+    target_session_id: str | None = None,
+    db_path: str | None = None,
+) -> dict | None:
+    """Load a specific saved session or the user's most recent previous session."""
+    uid = (user_id or "web_guest").strip() or "web_guest"
+    with _connect(db_path) as conn:
+        _ensure_session_tables(conn)
+        if target_session_id:
+            row = conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ? AND user_id = ?",
+                (target_session_id, uid),
+            ).fetchone()
+        elif exclude_session_id:
+            row = conn.execute(
+                "SELECT * FROM chat_sessions WHERE user_id = ? AND session_id != ? ORDER BY updated_at DESC LIMIT 1",
+                (uid, exclude_session_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM chat_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1",
+                (uid,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "session_id": row["session_id"],
+            "user_id": row["user_id"],
+            "title": row["title"],
+            "topic": row["topic"],
+            "facts": json.loads(row["facts_json"] or "{}"),
+            "turns": json.loads(row["turns_json"] or "[]"),
+            "tokens_used": int(row["tokens_used"] or 0),
+            "updated_at": row["updated_at"],
+        }
+
+
+def list_user_chat_sessions(user_id: str, limit: int = 20, db_path: str | None = None) -> list[dict]:
+    uid = (user_id or "web_guest").strip() or "web_guest"
+    with _connect(db_path) as conn:
+        _ensure_session_tables(conn)
+        rows = conn.execute(
+            "SELECT session_id, title, topic, facts_json, turns_json, tokens_used, updated_at "
+            "FROM chat_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?",
+            (uid, limit),
+        ).fetchall()
+        return [
+            {
+                "session_id": r["session_id"],
+                "title": r["title"],
+                "topic": r["topic"],
+                "facts": json.loads(r["facts_json"] or "{}"),
+                "turns": json.loads(r["turns_json"] or "[]"),
+                "tokens_used": int(r["tokens_used"] or 0),
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]

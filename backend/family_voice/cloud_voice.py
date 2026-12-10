@@ -11,7 +11,7 @@ import re
 
 import httpx
 
-from backend.chat.dialog_state import OFF_SCOPE_REPLY, get_state, prepare_turn
+from backend.chat.dialog_state import OFF_SCOPE_REPLY, WANTS_LAST_SUMMARY, get_state, prepare_turn
 from backend.chat.human_style import chat_reply, simplify_reply
 from backend.chat.voice_live import (
     VOICE_SYSTEM_PROMPT,
@@ -154,6 +154,46 @@ def clean_conversational_voice(text: str, facts: dict) -> str:
     return out
 
 
+
+async def summarize_session_turns(
+    turns: list[dict[str, str]],
+    topic: str = "",
+    facts: dict | None = None,
+    user_name: str = "",
+    language: str = "simple English",
+) -> str:
+    """Generate a warm 3-4 sentence recap of a saved chat session."""
+    if not turns:
+        who = f" {user_name}" if user_name else ""
+        return f"We don't have a saved chat from earlier yet{who}. Tell me how you're feeling today and I'll keep track from here."
+
+    transcript_lines = []
+    for t in turns[-16:]:
+        role = "User" if t.get("role") == "user" else "CarePulse AI"
+        txt = (t.get("text") or "").strip()
+        if txt:
+            transcript_lines.append(f"{role}: {txt}")
+
+    facts_str = ", ".join(f"{k}: {v}" for k, v in (facts or {}).items())
+    prompt_notes = (
+        f"{VOICE_SYSTEM_PROMPT}\n\n{CHATGPT_VOICE_STYLE}\n"
+        f"TASK: Summarize this previous health chat in 3 to 4 warm, natural spoken sentences (50 to 85 words). "
+        f"Mention the main symptom/topic ({topic or 'general health'}), key details ({facts_str or 'none'}), "
+        f"the main food or home-care guidance given, and end with one gentle check-in question."
+        + (f" Address the user as {user_name}." if user_name else "")
+    )
+    raw = await chat_reply(
+        [],
+        "Please summarize this previous consultation:
+" + "
+".join(transcript_lines),
+        extra_notes=prompt_notes,
+        voice=True,
+        short=False,
+    )
+    return clean_conversational_voice(raw, {})
+
+
 async def generate_voice_turn_reply(
     raw_text: str,
     session_id: str,
@@ -161,6 +201,7 @@ async def generate_voice_turn_reply(
     user_name: str = "",
     memory: str = "",
     language: str = "simple English",
+    last_session: dict | None = None,
 ) -> tuple[str, str, str | None, bool]:
     """
     Natural multi-turn conversational voice engine:
@@ -171,6 +212,16 @@ async def generate_voice_turn_reply(
 
     st = get_state(f"fv:{session_id}", name=user_name or None)
     norm, dialog_notes, in_scope = prepare_turn(raw_text, st)
+
+    if WANTS_LAST_SUMMARY.search(norm):
+        recap = await summarize_session_turns(
+            turns=(last_session or {}).get("turns") or [],
+            topic=(last_session or {}).get("topic") or "",
+            facts=(last_session or {}).get("facts") or {},
+            user_name=st.name or user_name,
+            language=language,
+        )
+        return norm, recap, (last_session or {}).get("topic") or st.topic, False
 
     if not in_scope:
         name_bit = f" {st.name}" if st.name else ""

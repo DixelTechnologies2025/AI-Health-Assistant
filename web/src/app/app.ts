@@ -148,6 +148,10 @@ export class App {
   // History & Reports
   protected readonly chatHistory = signal<ChatHistoryItem[]>([]);
   protected readonly historySearch = signal('');
+  protected readonly historySummaryTitle = signal('');
+  protected readonly historySummaryText = signal('');
+  protected readonly historySummaryLoading = signal(false);
+  protected readonly totalTokensUsed = signal<number>(0);
   protected readonly reports = signal<UploadedReport[]>([]);
   protected readonly recordFilter = signal<'all' | 'health_report' | 'prescription' | 'medicine'>('all');
   protected readonly recordSearch = signal('');
@@ -967,6 +971,104 @@ export class App {
     this.responseTimes.set([]);
     this.activeSection.set('Chat');
     this.scrollToBottom();
+  }
+
+  protected async refreshTokenUsage(): Promise<void> {
+    try {
+      const uid = (this.authLoggedInUser() || this.userName() || 'web_guest').trim();
+      const token =
+        localStorage.getItem('carepulse_auth_token') ||
+        sessionStorage.getItem('carepulse_auth_token') ||
+        '';
+      const apiBase =
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+          ? window.location.port === '4200'
+            ? 'http://localhost:8000'
+            : ''
+          : 'https://ai-health-assistant-elyr.onrender.com';
+      const res = await fetch(`${apiBase}/api/family-voice/usage?user_id=${encodeURIComponent(uid)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data?.usage?.total_tokens === 'number') {
+        this.totalTokensUsed.set(data.usage.total_tokens);
+        this.voiceMode.totalTokensUsed.set(data.usage.total_tokens);
+      }
+      if (data?.user_name && !this.userName().trim()) {
+        this.userName.set(data.user_name);
+      }
+    } catch {
+      // Keep current counter on offline/cold-boot
+    }
+  }
+
+  protected displayTokensUsed(): number {
+    return Math.max(this.totalTokensUsed(), this.voiceMode.totalTokensUsed());
+  }
+
+  protected async summarizeHistoryItem(item: ChatHistoryItem, event?: Event): Promise<void> {
+    event?.stopPropagation();
+    if (this.historySummaryLoading()) return;
+    this.historySummaryLoading.set(true);
+    this.historySummaryTitle.set(item.title || 'Consultation Summary');
+    this.historySummaryText.set('');
+    try {
+      const uid = (this.authLoggedInUser() || this.userName() || 'web_guest').trim();
+      const token =
+        localStorage.getItem('carepulse_auth_token') ||
+        sessionStorage.getItem('carepulse_auth_token') ||
+        '';
+      const apiBase =
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+          ? window.location.port === '4200'
+            ? 'http://localhost:8000'
+            : ''
+          : 'https://ai-health-assistant-elyr.onrender.com';
+      const res = await fetch(`${apiBase}/api/family-voice/sessions/summary`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          user_id: uid,
+          session_id: String(item.id),
+          user_name: this.userName(),
+          language: this.language(),
+          title: item.title,
+          turns: item.messages.map((m) => ({ role: m.role, text: m.text })),
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      this.historySummaryText.set(data.summary || 'No summary available for this session.');
+      void this.refreshTokenUsage();
+    } catch {
+      const firstUser = item.messages.find((m) => m.role === 'user')?.text || item.title;
+      const lastAi = [...item.messages].reverse().find((m) => m.role !== 'user')?.text || '';
+      this.historySummaryText.set(
+        `You discussed "${firstUser}" (${item.messages.length} messages). ${lastAi}`.trim()
+      );
+    } finally {
+      this.historySummaryLoading.set(false);
+    }
+  }
+
+  protected async summarizeLastSavedChat(): Promise<void> {
+    const items = this.chatHistory();
+    if (items.length > 0) {
+      await this.summarizeHistoryItem(items[0]);
+      return;
+    }
+    await this.summarizeHistoryItem({
+      id: 0,
+      title: 'Last Saved Consultation',
+      savedAt: new Date().toISOString(),
+      messages: [],
+    });
   }
 
   protected deleteHistoryItem(id: number, event: Event): void {

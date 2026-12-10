@@ -31,6 +31,7 @@ WANTS_REMEDY = re.compile(r"\b(remed\w*|home|natural|tips?|cure|relief|treat\w*)
 WANTS_WHY = re.compile(r"\b(what is the problem|why|what happened|reason|cause|what is this|what is it)\b", re.I)
 QUESTION_WORD = re.compile(r"\b(who|what|when|where|how|which|why)\b", re.I)
 ASKS_NAME = re.compile(r"\b(what('s| is) my name|who am i|do you know my name|tell my name)\b", re.I)
+WANTS_LAST_SUMMARY = re.compile(r"\b(last(?:\s+time)?\s+(?:chat|session|conversation)\s+summar\w*|summar\w*\s+(?:of\s+)?(?:my\s+)?(?:last|previous|recent)\s+(?:chat|session|conversation)|what\s+did\s+we\s+(?:talk|discuss)\s+about\s+last\s+time|recap\s+(?:our\s+)?last\s+(?:chat|conversation))\b", re.I)
 
 HEALTH_WORDS = set(VOCAB) | {
     "sick", "ill", "bp", "food", "eat", "diet", "body", "head", "chest", "rash", "skin", "sleep", "doctor", "hospital",
@@ -293,6 +294,7 @@ def prepare_turn(user_text: str, state: DialogState):
     new_topic = detect_topic(norm)
     in_scope = (bool(new_topic) or has_health_word(norm) or state.pending is not None
                 or ASKS_NAME.search(norm) is not None
+                or WANTS_LAST_SUMMARY.search(norm) is not None
                 or (state.topic is not None and len(norm.split()) <= 8 and not QUESTION_WORD.search(norm))
                 or (state.topic is not None and (bool(FOLLOWUP.search(norm)) or bool(re.search(r"\d", norm)))))
     if not in_scope:

@@ -5,11 +5,22 @@ import asyncio
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from backend.chat.account_memory import _connect as _mem_connect, get_user_history, save_health_record
+from backend.chat.account_memory import (
+    _connect as _mem_connect,
+    get_recent_chat_session,
+    get_user_history,
+    get_user_token_totals,
+    list_user_chat_sessions,
+    record_user_tokens,
+    save_chat_session_turn,
+    save_health_record,
+)
+from backend.chat.human_style import LAST_USAGE
 from backend.chat.dialog_state import _STATES, get_state
 from backend.family_voice.cloud_voice import (
     generate_voice_turn_reply,
     is_whisper_hallucination,
+    summarize_session_turns,
     synthesize_cloud_mp3_base64,
     transcribe_with_groq,
 )
@@ -112,6 +123,10 @@ async def _process_turn(
     hist = _HISTORIES.setdefault(session_id, [])
     memory = await asyncio.to_thread(_load_memory_summary, user_id)
 
+    LAST_USAGE["prompt_tokens"] = 0
+    LAST_USAGE["completion_tokens"] = 0
+    LAST_USAGE["total_tokens"] = 0
+    last_sess = await asyncio.to_thread(get_recent_chat_session, user_id, session_id)
     try:
         clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
             raw_text=clean_in,
@@ -120,6 +135,7 @@ async def _process_turn(
             user_name=resolved_name,
             memory=memory,
             language=language,
+            last_session=last_sess,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
@@ -129,6 +145,23 @@ async def _process_turn(
     hist.append({"role": "assistant", "text": reply})
 
     st = get_state(f"fv:{session_id}")
+    turn_usage = dict(LAST_USAGE)
+    user_totals = await asyncio.to_thread(
+        record_user_tokens,
+        user_id,
+        turn_usage["prompt_tokens"],
+        turn_usage["completion_tokens"],
+        turn_usage["total_tokens"],
+    )
+    session_tokens = await asyncio.to_thread(
+        save_chat_session_turn,
+        user_id,
+        session_id,
+        st.topic or topic or "",
+        st.facts,
+        hist,
+        turn_usage["total_tokens"],
+    )
     if _CONSENT.get(user_id, True) and user_id and not user_id.startswith("default"):
         if st.topic and st.topic != "general" and st.facts:
             await asyncio.to_thread(
@@ -152,6 +185,12 @@ async def _process_turn(
         "audio_base64": audio_b64,
         "audio_mime": "audio/mpeg" if audio_b64 else "",
         "next_action": "emergency" if is_emergency else ("ask" if st.next_question else "continue"),
+        "user_name": resolved_name or st.name or "",
+        "usage": {
+            "turn": turn_usage,
+            "session_tokens": session_tokens,
+            "total_user_tokens": user_totals["total_tokens"],
+        },
         "topic": topic,
         "is_emergency": is_emergency,
         "state": {
@@ -226,3 +265,42 @@ async def forget(req: ForgetRequest):
         _HISTORIES.pop(req.session_id, None)
         _STATES.pop(f"fv:{req.session_id}", None)
     return {"ok": True}
+
+
+class SessionSummaryRequest(BaseModel):
+    user_id: str = "web_guest"
+    session_id: str | None = None
+    user_name: str = ""
+    language: str = "simple English"
+    turns: list[dict[str, str]] = []
+    title: str = ""
+
+
+@router.get("/usage")
+async def get_usage(user_id: str = "web_guest", authorization: str = Header(default="")):
+    uid, name = await asyncio.to_thread(_resolve_user_name, user_id, "", authorization)
+    totals = await asyncio.to_thread(get_user_token_totals, uid)
+    sessions = await asyncio.to_thread(list_user_chat_sessions, uid, 15)
+    return {"user_id": uid, "user_name": name, "usage": totals, "sessions": sessions}
+
+
+@router.post("/sessions/summary")
+async def summarize_history_session(req: SessionSummaryRequest, authorization: str = Header(default="")):
+    uid, resolved_name = await asyncio.to_thread(_resolve_user_name, req.user_id, req.user_name, authorization)
+    turns = req.turns
+    topic = req.title
+    facts: dict = {}
+    if not turns:
+        saved = await asyncio.to_thread(get_recent_chat_session, uid, None, req.session_id)
+        if saved:
+            turns = saved.get("turns") or []
+            topic = saved.get("topic") or saved.get("title") or topic
+            facts = saved.get("facts") or {}
+    summary = await summarize_session_turns(
+        turns=turns,
+        topic=topic,
+        facts=facts,
+        user_name=resolved_name,
+        language=req.language,
+    )
+    return {"summary": summary, "user_name": resolved_name}

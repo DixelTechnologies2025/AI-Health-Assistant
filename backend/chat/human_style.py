@@ -14,6 +14,7 @@ except Exception:
 CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", _DEFAULT_MODEL)
 _FALLBACK_MODELS = list(dict.fromkeys([CHAT_MODEL, "openai/gpt-oss-20b", "llama-3.1-8b-instant"]))
 _groq = None
+LAST_USAGE: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
 
 def _client():
@@ -100,6 +101,11 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
             raise
     if resp is None:
         raise last_exc or RuntimeError("All Groq models failed")
+    usage = getattr(resp, "usage", None)
+    if usage is not None:
+        LAST_USAGE["prompt_tokens"] = int(getattr(usage, "prompt_tokens", 0) or 0)
+        LAST_USAGE["completion_tokens"] = int(getattr(usage, "completion_tokens", 0) or 0)
+        LAST_USAGE["total_tokens"] = int(getattr(usage, "total_tokens", 0) or 0)
     text = resp.choices[0].message.content or ""
     if short:
         return enforce_short_reply(text, fallback_q)

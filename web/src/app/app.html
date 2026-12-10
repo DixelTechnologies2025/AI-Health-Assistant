@@ -280,10 +280,10 @@
           type="button"
           class="avatar-pill"
           (click)="selectSection('Settings')"
-          title="Open patient profile"
+          [title]="'Signed in as ' + (userName() || 'User') + ' • ' + displayTokensUsed() + ' tokens used'"
         >
           <span class="avatar-circle">{{ userName().slice(0, 2).toUpperCase() || 'PT' }}</span>
-          <span class="avatar-label">{{ userName() }}</span>
+          <span class="avatar-label">{{ userName() || 'User' }} &bull; {{ displayTokensUsed() }} tokens</span>
         </button>
       </div>
     </header>
@@ -574,10 +574,48 @@
               <h2>Consultation History</h2>
               <p>Reopen or review any previous symptom check-in.</p>
             </div>
-            @if (chatHistory().length > 0) {
-              <button type="button" class="btn-danger-soft" (click)="clearAllHistory()">Clear All</button>
-            }
+            <div class="item-btns">
+              <button
+                type="button"
+                class="btn-teal-soft"
+                (click)="summarizeLastSavedChat()"
+                [disabled]="historySummaryLoading()"
+              >
+                {{ historySummaryLoading() ? 'Summarizing...' : 'Last Chat Summary' }}
+              </button>
+              @if (chatHistory().length > 0) {
+                <button type="button" class="btn-danger-soft" (click)="clearAllHistory()">Clear All</button>
+              }
+            </div>
           </div>
+
+          @if (historySummaryLoading() || historySummaryText()) {
+            <div class="med-result-card" style="margin-bottom: 14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                <strong>Summary: {{ historySummaryTitle() }}</strong>
+                <div class="item-btns">
+                  @if (historySummaryText()) {
+                    <button type="button" class="tts-btn" (click)="speakMessage(historySummaryText(), -1)">
+                      {{ speakingIndex() === -1 ? 'Stop' : 'Listen' }}
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    class="drawer-close-btn"
+                    (click)="historySummaryText.set(''); historySummaryTitle.set('')"
+                    aria-label="Close summary"
+                  >
+                    &times;
+                  </button>
+                </div>
+              </div>
+              @if (historySummaryLoading()) {
+                <p class="item-desc">Generating concise consultation summary...</p>
+              } @else {
+                <p class="item-desc" style="margin:0; line-height:1.55;">{{ historySummaryText() }}</p>
+              }
+            </div>
+          }
 
           <input
             type="search"
@@ -598,6 +636,7 @@
                     <span>{{ item.messages.length }} messages</span>
                   </div>
                   <div class="item-btns">
+                    <button type="button" class="btn-teal-soft" (click)="summarizeHistoryItem(item, $event)">Summary</button>
                     <button type="button" class="btn-teal-soft" (click)="openHistoryItem(item)">Open</button>
                     <button type="button" class="btn-danger-soft" (click)="deleteHistoryItem(item.id, $event)">Delete</button>
                   </div>
@@ -836,7 +875,12 @@
 @if (voicePageOpen() || voiceMode.active()) {
   <div class="voice-mode-overlay" role="dialog" aria-modal="true" aria-label="Voice Mode">
     <div class="voice-mode-header">
-      <span class="voice-mode-title">CarePulse AI</span>
+      <span class="voice-mode-title">
+        CarePulse AI
+        <small style="display:block; font-size:12px; font-weight:500; opacity:0.82;">
+          {{ userName() || 'User' }} &bull; {{ displayTokensUsed() }} tokens used
+        </small>
+      </span>
       <div class="voice-nav-tabs">
         <button type="button" class="voice-tab-btn" (click)="exitVoiceSection()">Chat</button>
         <button type="button" class="voice-tab-btn active">Voice</button>

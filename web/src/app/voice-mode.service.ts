@@ -20,6 +20,8 @@ export interface FamilyVoiceTurnResponse {
   audio_base64: string;
   audio_mime: string;
   ignored_silence?: boolean;
+  user_name?: string;
+  usage?: { turn?: { total_tokens?: number }; session_tokens?: number; total_user_tokens?: number };
 }
 
 const DEFAULT_VOICES: VoiceOption[] = [
@@ -49,6 +51,7 @@ export class VoiceModeService {
   readonly voiceOptions = signal<VoiceOption[]>(DEFAULT_VOICES);
   readonly selectedVoiceId = signal<string>(this.loadSavedVoice());
   readonly transcriptHistory = signal<Array<{ role: 'user' | 'assistant'; text: string; time: string }>>([]);
+  readonly totalTokensUsed = signal<number>(0);
 
   private stream?: MediaStream;
   private audioCtx?: AudioContext;
@@ -369,6 +372,11 @@ export class VoiceModeService {
 
       this.errorMessage.set('');
       this.familySessionId = turn.session_id || this.familySessionId;
+      if (typeof turn.usage?.total_user_tokens === 'number') {
+        this.totalTokensUsed.set(turn.usage.total_user_tokens);
+      } else if (typeof turn.usage?.turn?.total_tokens === 'number') {
+        this.totalTokensUsed.update((n) => n + (turn.usage?.turn?.total_tokens || 0));
+      }
       this.lastTranscript.set(text);
       const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       this.transcriptHistory.update((h) => [
