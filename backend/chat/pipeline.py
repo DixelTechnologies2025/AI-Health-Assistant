@@ -793,13 +793,11 @@ def _check_direct_safety_question(question: str) -> str | None:
         )
     if re.search(r"\b(can'?t keep (?:any )?(?:fluids|liquids)|cannot keep (?:any )?(?:fluids|liquids)|unable to drink|can'?t drink|cannot drink|persistent vomiting|severe dehydration)\b", ql):
         return (
-            "Not being able to keep fluids down or having severe dehydration needs prompt medical attention. "
-            "Please contact a doctor or visit a clinic right away."
+            "Not being able to keep fluids down needs prompt medical attention; contact a doctor or clinic right away."
         )
     if re.search(r"\b(dosage|dose|how many mg|how much paracetamol|how much ibuprofen|prescribe|antibiotic)\b", ql):
         return (
-            "I can't prescribe antibiotics or personalized medicine dosages. "
-            "Please check with a doctor or pharmacist for the right medicine and dose."
+            "I can't prescribe antibiotics or personalized medicine dosages; please ask a doctor or pharmacist."
         )
     if ("honey" in ql or "tene" in ql) and re.search(r"\b(baby|infant|newborn|papa|babu|pasibidda|months?|month[- ]old|under 1|under 12)\b", ql):
         return (

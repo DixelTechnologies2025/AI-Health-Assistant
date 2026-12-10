@@ -33,3 +33,13 @@ def test_all_six_voice_profiles_mapped_to_distinct_voices():
             setup["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"]
             == profile["gemini_voice"]
         )
+
+
+def test_execute_carepulse_tool_multi_turn_preserves_context():
+    history = []
+    r1 = execute_carepulse_tool("I have a fever.", history, conversation_id="vl_mt_1")
+    assert r1
+    assert len(history) == 2
+    r2 = execute_carepulse_tool("I also have kidney disease. How much water should I drink?", history, conversation_id="vl_mt_1")
+    assert "kidney" in r2.lower() or "limit" in r2.lower()
+    assert len(history) == 4

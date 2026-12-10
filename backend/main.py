@@ -1278,20 +1278,29 @@ async def websocket_voice_live(websocket: WebSocket) -> None:
     import asyncio
     import base64
     import os
-    import websockets
-    from backend.chat.account_memory import (
-        authenticate_token,
-        build_account_memory_context,
-        get_user_voice_preference,
-    )
-    from backend.chat.guardrails import _check_emergency_patterns
-    from backend.chat.voice_live import (
-        build_live_setup_message,
-        execute_carepulse_tool,
-        get_gemini_live_ws_url,
-    )
 
     await websocket.accept()
+    try:
+        import websockets
+        from backend.chat.account_memory import (
+            authenticate_token,
+            build_account_memory_context,
+            get_user_voice_preference,
+        )
+        from backend.chat.guardrails import _check_emergency_patterns
+        from backend.chat.voice_live import (
+            build_live_setup_message,
+            execute_carepulse_tool,
+            get_gemini_live_ws_url,
+        )
+    except Exception:
+        try:
+            await websocket.send_text(json.dumps({"type": "fallback", "reason": "Voice Live unavailable"}))
+            await websocket.close()
+        except Exception:
+            pass
+        return
+
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         await websocket.send_text(json.dumps({"type": "fallback", "reason": "GEMINI_API_KEY not configured"}))
