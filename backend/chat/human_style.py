@@ -5,7 +5,14 @@ Use it for BOTH the text chat (/ws/chat) and the Groq health pipeline behind the
 import os
 import re
 
-CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile")
+try:
+    from backend import config as _cfg
+    _DEFAULT_MODEL = getattr(_cfg, "GROQ_CHAT_MODEL", None) or getattr(_cfg, "CHAT_MODEL_NAME", None) or "openai/gpt-oss-20b"
+except Exception:
+    _DEFAULT_MODEL = "openai/gpt-oss-20b"
+
+CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", _DEFAULT_MODEL)
+_FALLBACK_MODELS = list(dict.fromkeys([CHAT_MODEL, "openai/gpt-oss-20b", "llama-3.1-8b-instant"]))
 _groq = None
 
 
@@ -72,13 +79,27 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
 
 async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False,
                      fallback_q="", short=True) -> str:
-    resp = await _client().chat.completions.create(
-        model=CHAT_MODEL,
-        messages=build_messages(history, user_text, rag_context, memory, extra_notes),
-        temperature=0.7,
-        top_p=0.9,
-        max_tokens=90 if short else (160 if voice else 260),
-    )
+    msgs = build_messages(history, user_text, rag_context, memory, extra_notes)
+    tokens = 90 if short else (160 if voice else 260)
+    resp = None
+    last_exc = None
+    for model_name in _FALLBACK_MODELS:
+        try:
+            resp = await _client().chat.completions.create(
+                model=model_name,
+                messages=msgs,
+                temperature=0.7,
+                top_p=0.9,
+                max_tokens=tokens,
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            if "model_not_found" in str(exc) or "404" in str(exc):
+                continue
+            raise
+    if resp is None:
+        raise last_exc or RuntimeError("All Groq models failed")
     text = resp.choices[0].message.content or ""
     if short:
         return enforce_short_reply(text, fallback_q)
