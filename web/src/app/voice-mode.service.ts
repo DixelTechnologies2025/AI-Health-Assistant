@@ -19,6 +19,7 @@ export interface FamilyVoiceTurnResponse {
   is_emergency: boolean;
   audio_base64: string;
   audio_mime: string;
+  ignored_silence?: boolean;
 }
 
 const DEFAULT_VOICES: VoiceOption[] = [
@@ -205,7 +206,7 @@ export class VoiceModeService {
       const rms = Math.sqrt(sum / data.length);
       this.audioLevel.set(Math.min(100, Math.round(rms * 400)));
 
-      if (rms > 0.008) {
+      if (rms > 0.022) {
         if (!this.hasSpoken) {
           this.hasSpoken = true;
           this.speechStartAt = Date.now();
@@ -286,7 +287,15 @@ export class VoiceModeService {
         localStorage.getItem('carepulse_auth_user') ||
         '';
       const clean = raw.trim();
-      return { userId: clean || 'web_guest', userName: clean };
+      if (!clean) return { userId: 'web_guest', userName: '' };
+      if (clean.startsWith('{')) {
+        const obj = JSON.parse(clean);
+        const name = String(obj.username || obj.name || obj.email || '').split('@')[0].trim();
+        const id = String(obj.id || obj.user_id || name || 'web_guest');
+        return { userId: id, userName: name };
+      }
+      const first = clean.split('@')[0].replace(/[._]+/g, ' ').trim();
+      return { userId: clean, userName: first };
     } catch {
       return { userId: 'web_guest', userName: '' };
     }
@@ -338,8 +347,10 @@ export class VoiceModeService {
       if (browserHint) form.append('transcript_hint', browserHint);
       form.append('language', this.selectedVoiceId().startsWith('te_') ? 'Telugu' : 'simple English');
 
+      const token = this.getAuthToken();
       const res = await fetch(`${API_BASE}/api/family-voice/voice-turn`, {
         method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: form,
       });
       if (!res.ok) {
@@ -351,16 +362,8 @@ export class VoiceModeService {
 
       const text = (turn.transcript || '').trim();
       const meaningful = text.replace(/[.,!??\-_'"\s]/g, '');
-      if (meaningful.length < 2) {
-        const fallbackPrompt = (turn.spoken_text || turn.reply_text || '').trim();
-        if (turn.reply_text?.trim()) {
-          this.onTurnCompleteCb?.(turn);
-        }
-        if (turn.audio_base64 || fallbackPrompt) {
-          await this.playBase64Audio(turn.audio_base64, turn.audio_mime, fallbackPrompt);
-        } else {
-          this.startListening();
-        }
+      if (turn.ignored_silence || meaningful.length < 2 || !turn.reply_text?.trim()) {
+        this.startListening();
         return;
       }
 
