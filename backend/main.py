@@ -1078,9 +1078,27 @@ def verify_active_report_categories() -> None:
 
     try:
         from backend.chat.dialog_state import register_doc_topics
-        register_doc_topics(list(get_active_doc_types()))
+        reports_dir = Path(__file__).resolve().parent / "ingestion" / "health-reports"
+        docx_files = sorted(reports_dir.glob("*.docx")) if reports_dir.exists() else []
+        register_doc_topics(list(get_active_doc_types()) + [f.name for f in docx_files])
+
+        if os.getenv("LOW_MEMORY_MODE", "0") != "1" and docx_files:
+            from backend.ingestion.ingest import ingest_file
+            doc_type_map = {
+                "cough": "cold_cough",
+                "diabetes": "diabetes",
+                "eye": "eye",
+                "fever": "fever",
+                "gastric": "stomach",
+                "headache": "headache",
+                "skin": "skin",
+            }
+            for f in docx_files:
+                low = f.name.lower()
+                dtype = next((v for k, v in doc_type_map.items() if k in low), "report")
+                ingest_file(str(f), department="health", doc_type=dtype, year=2026)
     except Exception as exc:
-        print(f"[WARN] register_doc_topics skipped: {exc}")
+        print(f"[WARN] startup report registration/ingest skipped: {exc}")
 
     for doc_type in get_active_doc_types():
         result = metadata_search(MetadataFilters(department="health", docType=doc_type))
