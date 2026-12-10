@@ -146,7 +146,9 @@ def generate_cloud_reply(
         directives.append(f"Start by briefly confirming the number once: '{st.number_confirm_prefix}'")
     if st.next_action == "ask":
         directives.append(
-            f"ACTION: 'ask'. Start with a short caring phrase (like '{opener}'), then ask ONLY: '{st.question_to_ask}'."
+            f"ACTION: 'ask'. Start with a warm caring phrase (like '{opener}'), provide a thorough 5 to 8 sentence (130 to 190 words) "
+            f"overview of safe home care steps, 2 to 3 gentle Indian foods or fluids woven naturally into sentences, and warning signs "
+            f"for when to see a doctor, and end with ONLY this single follow-up question: '{st.question_to_ask}'."
         )
     else:
         directives.append(
