@@ -184,9 +184,7 @@ async def summarize_session_turns(
     )
     raw = await chat_reply(
         [],
-        "Please summarize this previous consultation:
-" + "
-".join(transcript_lines),
+        "Please summarize this previous consultation:\n" + "\n".join(transcript_lines),
         extra_notes=prompt_notes,
         voice=True,
         short=False,
