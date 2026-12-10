@@ -79,6 +79,8 @@ async def _process_turn(
     audio_b64 = await synthesize_cloud_mp3_base64(spoken_text, language=language) if include_audio else ""
 
     return {
+        "session_id": session_id,
+        "transcript": clean_text or raw_text,
         "reply_text": reply,
         "spoken_text": spoken_text,
         "audio_base64": audio_b64,

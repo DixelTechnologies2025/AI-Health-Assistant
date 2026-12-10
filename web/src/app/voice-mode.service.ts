@@ -150,8 +150,8 @@ export class VoiceModeService {
           this.silenceTimer = undefined;
         }
       } else if (this.hasSpoken && !this.silenceTimer) {
-        const elapsed = Date.now() - this.speechStartAt; if (elapsed >= 6500 && !this.silenceTimer) { const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000); this.pcmChunks = []; if (wavBlob.size >= 3200) { void this.transcribeAndSend(wavBlob); } return; }
-        if (elapsed >= 400) {
+        const elapsed = Date.now() - this.speechStartAt; if (elapsed >= 4200 && !this.silenceTimer) { const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000); this.pcmChunks = []; if (wavBlob.size >= 3200) { void this.transcribeAndSend(wavBlob); } return; }
+        if (elapsed >= 250) {
           this.silenceTimer = setTimeout(() => {
             if (this.state() === 'listening') {
               const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000);
@@ -162,7 +162,7 @@ export class VoiceModeService {
               }
               void this.transcribeAndSend(wavBlob);
             }
-          }, 1100);
+          }, 550);
         }
       }
       this.rafId = requestAnimationFrame(tick);
