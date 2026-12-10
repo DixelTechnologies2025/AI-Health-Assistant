@@ -164,20 +164,27 @@ def _deterministic_session_recap(
     """Guaranteed natural 3-sentence recap if the LLM returns empty or hits a limit."""
     who = f" {user_name}" if user_name else ""
     clean_topic = (topic or "health concern").replace("_", " ")
-    details = []
-    for k, v in (facts or {}).items():
-        if v and str(v).lower() not in {"not known", "none", "unknown"}:
-            details.append(f"{k}: {v}")
-    detail_clause = f" ({', '.join(details)})" if details else ""
+    f = facts or {}
+    parts = []
+    if f.get("temp") and str(f["temp"]).lower() not in {"not known", "none", "unknown"}:
+        parts.append(f"around {f['temp']}")
+    if f.get("since") and str(f["since"]).lower() not in {"not known", "none", "unknown"}:
+        parts.append(str(f["since"]))
+    if f.get("reading") and str(f["reading"]).lower() not in {"not known", "none", "unknown"}:
+        parts.append(f"reading {f['reading']}")
+    detail_clause = f" ({', '.join(parts)})" if parts else ""
+
     last_ai = next(
         (t.get("text", "").strip() for t in reversed(turns) if t.get("role") != "user" and t.get("text")),
         "",
     )
-    advice_sentence = (
-        f" Earlier, I suggested: {last_ai}"
-        if last_ai
-        else " We discussed rest, hydration, and light home-care steps."
-    )
+    is_generic = not last_ai or "right here with you" in last_ai.lower()
+    if is_generic:
+        advice_sentence = " We discussed resting well, drinking plenty of fluids, and keeping meals light."
+    else:
+        trimmed = last_ai.split("?")[0].strip().rstrip(".")
+        advice_sentence = f" Earlier, we covered {trimmed[0].lower() + trimmed[1:]}." if len(trimmed) > 8 else " We discussed rest, hydration, and light home-care steps."
+
     return (
         f"Last time{who}, we talked about your {clean_topic}{detail_clause}."
         f"{advice_sentence} How are you feeling now?"
@@ -250,6 +257,12 @@ async def generate_voice_turn_reply(
     """
     if detect_emergency(raw_text):
         return raw_text, EMERGENCY_SCRIPT, "emergency", True
+
+    from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
+    gr_res = run_guardrails(raw_text, history=history)
+    if not gr_res.allowed and gr_res.category in {"self_harm", "emergency", "prescription", "medication_safety"}:
+        is_emerg = gr_res.category in {"self_harm", "emergency"}
+        return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
 
     st = get_state(f"fv:{session_id}", name=user_name or None)
     norm, dialog_notes, in_scope = prepare_turn(raw_text, st)

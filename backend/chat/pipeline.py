@@ -965,6 +965,25 @@ def _raw_run_pipeline(
         yield {"type": "done"}
         return
 
+    # 3d. Handle "last time chat summary" uniformly in Text Chat
+    from backend.chat.dialog_state import WANTS_LAST_SUMMARY
+    if WANTS_LAST_SUMMARY.search(question or ""):
+        from backend.chat.account_memory import get_recent_chat_session
+        from backend.family_voice.cloud_voice import _deterministic_session_recap
+        uid_hint = str((_extract_profile_context(history) or {}).get("name") or "web_guest").strip()
+        last_sess = get_recent_chat_session(uid_hint, exclude_session_id=conversation_id)
+        recap = _deterministic_session_recap(
+            turns=(last_sess or {}).get("turns") or [],
+            topic=(last_sess or {}).get("topic") or "",
+            facts=(last_sess or {}).get("facts") or {},
+            user_name=uid_hint if uid_hint != "web_guest" else "",
+        )
+        yield {"type": "token", "text": recap}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     # 4. Update structured per-conversation patient state
     if not state.active_topic:
         recovered_topic = get_active_topic(question, conversation)
@@ -1395,7 +1414,7 @@ def _raw_run_pipeline(
     yield {"type": "done"}
 
 def run_pipeline(*args, **kwargs):
-    """Stream ultra-concise (<=18 words, max 2 short sentences) replies for voice & chat."""
+    """Stream natural 3-5 sentence (<=75 words) replies unified across chat & voice."""
     q_raw = args[0] if args else kwargs.get("question", "")
     q_norm = _normalize_medical_typos(q_raw or "")
     if re.match(r"^(?:hi|hello|hey|good morning|good afternoon|good evening)[!.?,\s]*$", q_norm.strip(), re.I):
@@ -1415,6 +1434,6 @@ def run_pipeline(*args, **kwargs):
             other_events.append(ev)
     full_text = "".join(buf)
     if full_text:
-        yield {"type": "token", "text": _keep_concise_reply(full_text, max_words=18)}
+        yield {"type": "token", "text": _keep_concise_reply(full_text, max_words=75)}
     for ev in other_events:
         yield ev

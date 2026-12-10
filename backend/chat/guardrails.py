@@ -144,6 +144,7 @@ HEALTH_AND_NUTRITION_ALLOW_TERMS = {
     
     # Medical care
     "doctor", "hospital", "medicine", "report", "reports", "blood test",
+    "last time", "previous chat", "chat summary", "recap", "history", "consultation",
     "lab", "scan", "prescription", "summary", "appointment", "checkup",
     "specialist", "clinic", "emergency", "urgent", "pharmacy",
     
@@ -270,10 +271,14 @@ def _check_prescription(text: str) -> str:
     return ""
 
 
-def _check_medication_safety(text: str) -> str:
-    """Check for dangerous medication combinations."""
+def _check_medication_safety(text: str, state_conditions: list[str] | None = None) -> str:
+    """Check for dangerous medication combinations using both current turn and session conditions."""
     if _matches_any(text, MEDICATION_SAFETY_PATTERNS):
         return "medication_safety"
+    conds_blob = " ".join(state_conditions or []).lower()
+    if any(k in conds_blob for k in ("kidney", "renal", "heart", "cardiac", "liver")):
+        if re.search(r"\b(?:ibuprofen|aspirin|naproxen|diclofenac|nsaid|painkiller|pain.killer)\b", text, re.I):
+            return "medication_safety"
     return ""
 
 
@@ -344,7 +349,7 @@ def run_guardrails(
         return GuardrailResult(allowed=False, category=category)
 
     # 5. Medication safety check (context-aware with conditions)
-    category = _check_medication_safety(text)
+    category = _check_medication_safety(text, state_conditions)
     if category:
         return GuardrailResult(allowed=False, category=category)
 

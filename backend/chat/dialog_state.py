@@ -177,6 +177,27 @@ class DialogState:
 _STATES: dict[str, DialogState] = {}
 
 
+
+PATIENT_REL_PATTERNS = [
+    ("mother", re.compile(r"\b(my\s+mother|my\s+mom|amma)\b", re.I)),
+    ("father", re.compile(r"\b(my\s+father|my\s+dad|nanna)\b", re.I)),
+    ("child", re.compile(r"\b(my\s+child|my\s+son|my\s+daughter|my\s+baby|my\s+kid)\b", re.I)),
+    ("wife", re.compile(r"\b(my\s+wife)\b", re.I)),
+    ("husband", re.compile(r"\b(my\s+husband)\b", re.I)),
+    ("sister", re.compile(r"\b(my\s+sister|akka|chelli)\b", re.I)),
+    ("brother", re.compile(r"\b(my\s+brother|anna|tammudu)\b", re.I)),
+]
+
+
+def detect_patient_relation(text: str) -> str | None:
+    for rel, pat in PATIENT_REL_PATTERNS:
+        if pat.search(text or ""):
+            return rel
+    if re.search(r"\b(i\s+have|i\s+am|my\s+fever|my\s+headache|my\s+sugar|for\s+me)\b", text or "", re.I):
+        return "self"
+    return None
+
+
 def get_state(session_id: str, name: str | None = None) -> DialogState:
     st = _STATES.setdefault(session_id, DialogState())
     if name:

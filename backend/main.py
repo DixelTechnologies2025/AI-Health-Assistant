@@ -810,6 +810,18 @@ async def websocket_chat(websocket: WebSocket) -> None:
             if not question:
                 continue
 
+            # Prevent duplicate assistant replies when WebSocket reconnects resend the last user turn
+            if (
+                len(history) >= 2
+                and history[-2].get("role") == "user"
+                and (history[-2].get("content") or "").strip() == question
+                and history[-1].get("role") == "assistant"
+                and (history[-1].get("content") or "").strip()
+            ):
+                await websocket.send_text(json.dumps({"type": "token", "text": history[-1]["content"]}))
+                await websocket.send_text(json.dumps({"type": "done"}))
+                continue
+
             import time as _time
             from backend.chat.pipeline import detect_emergency_symptoms
             SESSION_TIMESTAMPS[active_conversation_id] = _time.time()
@@ -858,11 +870,53 @@ async def websocket_chat(websocket: WebSocket) -> None:
             if elapsed_ms > LATENCY_WARN_MS:
                 print(f"[LATENCY WARN] pipeline_ms={elapsed_ms:.1f}")
 
-            # Automatically save meaningful health details to authenticated user's account memory
-            from backend.chat.account_memory import authenticate_token, save_health_record
+            # Persist unified session turns, token totals, and family-member records in SQLite
+            from backend.chat.account_memory import (
+                authenticate_token,
+                record_user_tokens,
+                save_chat_session_turn,
+                save_health_record,
+            )
+            from backend.chat.dialog_state import get_state as _get_d_state
+            from backend.chat.human_style import LAST_USAGE
+
             auth_user_id = authenticate_token(payload.get("authToken"))
+            prof_name = str((profile or {}).get("name") or "").strip() if isinstance(profile, dict) else ""
+            effective_uid = auth_user_id or prof_name or "web_guest"
+            st = get_or_create_state(active_conversation_id)
+            dst = _get_d_state(active_conversation_id)
+            rel = (
+                dst.patient_relation
+                if getattr(dst, "patient_relation", "self") != "self"
+                else (st.subject_relation or "self")
+            ).strip().lower()
+
+            turn_p = int(LAST_USAGE.get("prompt_tokens") or 0)
+            turn_c = int(LAST_USAGE.get("completion_tokens") or 0)
+            turn_t = int(LAST_USAGE.get("total_tokens") or (turn_p + turn_c))
+            if turn_t == 0 and history:
+                turn_t = max(1, sum(len(str(m.get("content") or "")) // 4 for m in history[-2:]))
+            user_totals = await asyncio.to_thread(record_user_tokens, effective_uid, turn_p, turn_c, turn_t)
+            norm_turns = [
+                {"role": m.get("role", "user"), "text": str(m.get("content") or "")}
+                for m in history[-24:]
+                if m.get("role") in ("user", "assistant")
+            ]
+            await asyncio.to_thread(
+                save_chat_session_turn,
+                effective_uid,
+                active_conversation_id,
+                st.active_topic or dst.topic or "",
+                dst.facts or {},
+                norm_turns,
+                turn_t,
+            )
+            await websocket.send_text(json.dumps({
+                "type": "usage",
+                "total_user_tokens": user_totals["total_tokens"],
+            }))
+
             if auth_user_id:
-                st = get_or_create_state(active_conversation_id)
                 conditions = list(st.complaints.keys())
                 if st.active_topic and st.active_topic not in conditions:
                     conditions.append(st.active_topic)
@@ -874,10 +928,11 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     if dur:
                         notes.append(f"duration: {dur}")
                 if conditions or st.allergies or notes:
-                    save_health_record(
+                    await asyncio.to_thread(
+                        save_health_record,
                         auth_user_id,
-                        st.subject_relation or "self",
-                        member_label=st.subject_label or st.subject_relation or "self",
+                        rel,
+                        member_label=st.subject_label or rel,
                         age=st.patient_age,
                         conditions=conditions,
                         allergies=st.allergies,
