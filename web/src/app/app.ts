@@ -442,16 +442,16 @@ export class App {
   protected getTimeGreeting(): string {
     const hour = this.currentHour();
     let label = 'Good night';
-    let emoji = '🌙';
+    let emoji = 'ðŸŒ™';
     if (hour >= 5 && hour < 12) {
       label = 'Good morning';
-      emoji = '☀️';
+      emoji = '☀️';
     } else if (hour >= 12 && hour < 17) {
       label = 'Good afternoon';
-      emoji = '🌤️';
+      emoji = 'ðŸŒ¤ï¸';
     } else if (hour >= 17 && hour < 21) {
       label = 'Good evening';
-      emoji = '🌆';
+      emoji = 'ðŸŒ†';
     }
     const rawName = (this.userName().trim() || this.authLoggedInUser() || '').trim();
     const firstName = rawName ? rawName.split(/\s+/)[0] : '';
@@ -576,7 +576,7 @@ export class App {
         ...list,
         {
           role: 'assistant',
-          text: '⚠️ Please upload a valid image format (JPG, PNG, or WEBP).',
+          text: 'âš ï¸ Please upload a valid image format (JPG, PNG, or WEBP).',
           sources: [],
           steps: [],
           blocked: false,
@@ -593,7 +593,7 @@ export class App {
         ...list,
         {
           role: 'assistant',
-          text: '⚠️ Image size exceeds 5 MB. Please choose a smaller photo.',
+          text: 'âš ï¸ Image size exceeds 5 MB. Please choose a smaller photo.',
           sources: [],
           steps: [],
           blocked: false,
@@ -690,7 +690,7 @@ export class App {
     } catch (err: any) {
       this.updateLast((message) => ({
         ...message,
-        text: `⚠️ ${err?.message || 'Could not process the skin photo.'}`,
+        text: `âš ï¸ ${err?.message || 'Could not process the skin photo.'}`,
         steps: [],
       }));
     } finally {
@@ -706,14 +706,31 @@ export class App {
     void this.voiceMode.start(
       () => {},
       (turn) => {
+        const userText = (turn.transcript || '').trim();
+        const aiText = (turn.reply_text || '').trim();
+        if (!userText && !aiText) return;
+        this.started.set(true);
+        this.activeSection.set('Chat');
         this.messages.update((list) => [
           ...list,
-          { role: 'user', text: turn.transcript, sources: [], steps: [], blocked: false, suggestions: [] },
-          { role: 'assistant', text: turn.reply_text, sources: [], steps: [], blocked: turn.is_emergency, suggestions: [] },
+          ...(userText
+            ? [{ role: 'user' as const, text: userText, sources: [], steps: [], blocked: false, suggestions: [] }]
+            : []),
+          ...(aiText
+            ? [{ role: 'assistant' as const, text: aiText, sources: [], steps: [], blocked: turn.is_emergency, suggestions: [] }]
+            : []),
         ]);
         this.autoSaveCurrentChat();
         this.scrollToBottom();
-      },
+        if (this.connected() && userText && aiText) {
+          this.socket.send({
+            type: 'photo_context',
+            conversationId: String(this.activeChatId()),
+            summary: `Voice turn: ${userText}`,
+            reply: aiText,
+          });
+        }
+      }
     );
   }
 
@@ -745,6 +762,12 @@ export class App {
     this.voiceLive.stop();
     this.voiceMode.exit();
     this.voicePageOpen.set(false);
+    if (this.messages().length > 0) {
+      this.started.set(true);
+      this.activeSection.set('Chat');
+      this.autoSaveCurrentChat();
+      this.scrollToBottom();
+    }
   }
 
   protected async toggleVoiceRecording(): Promise<void> {
@@ -1008,7 +1031,7 @@ export class App {
       } catch (err: any) {
         this.updateReportStatus(id, 'Local Only');
         this.uploadMessage.set(
-          `${err?.message || 'Could not index report'} — saved locally.`
+          `${err?.message || 'Could not index report'} â€” saved locally.`
         );
       }
     }
@@ -1238,7 +1261,7 @@ export class App {
       case 'error':
         this.updateLast((message) => ({
           ...message,
-          text: `⚠️ ${event.message}`,
+          text: `âš ï¸ ${event.message}`,
         }));
         this.busy.set(false);
         this.autoSaveCurrentChat();
@@ -1301,3 +1324,5 @@ export class App {
     this.scrollToBottom();
   }
 }
+
+

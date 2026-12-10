@@ -51,8 +51,8 @@ export class VoiceModeService {
   private stream?: MediaStream;
   private audioCtx?: AudioContext;
   private analyser?: AnalyserNode;
-  private mediaRecorder?: MediaRecorder;
-  private chunks: Blob[] = [];
+  private processor?: ScriptProcessorNode;
+  private pcmChunks: Float32Array[] = [];
   private activeAudio?: HTMLAudioElement;
   private speakRequestId = 0;
   private rafId?: number;
@@ -73,19 +73,39 @@ export class VoiceModeService {
     this.errorMessage.set('');
     this.lastTranscript.set('');
     this.lastReply.set('');
+
+    // Unlock HTMLAudioElement during the user tap gesture so async responses always play
+    if (!this.activeAudio) {
+      this.activeAudio = new Audio();
+    }
+
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: {
+          channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
         },
       });
       this.audioCtx = new AudioContext();
+      if (this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume();
+      }
       const source = this.audioCtx.createMediaStreamSource(this.stream);
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 512;
+
+      this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
+      this.processor.onaudioprocess = (e) => {
+        if (this.state() === 'listening') {
+          this.pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        }
+      };
+
       source.connect(this.analyser);
+      this.analyser.connect(this.processor);
+      this.processor.connect(this.audioCtx.destination);
 
       this.active.set(true);
       this.startListening();
@@ -101,25 +121,8 @@ export class VoiceModeService {
     this.stopPlaybackOnly();
     this.clearTimers();
     this.hasSpoken = false;
-    this.chunks = [];
+    this.pcmChunks = [];
     this.state.set('listening');
-
-    const recorder = new MediaRecorder(this.stream);
-    this.mediaRecorder = recorder;
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) this.chunks.push(e.data);
-    };
-    recorder.onstop = () => {
-      if (!this.active() || this.state() === 'muted') return;
-      const mime = recorder.mimeType || 'audio/webm';
-      const blob = new Blob(this.chunks, { type: mime });
-      if (!this.hasSpoken || blob.size < 1000) {
-        this.startListening();
-        return;
-      }
-      void this.transcribeAndSend(blob);
-    };
-    recorder.start();
     this.monitorVolume();
   }
 
@@ -137,7 +140,7 @@ export class VoiceModeService {
       const rms = Math.sqrt(sum / data.length);
       this.audioLevel.set(Math.min(100, Math.round(rms * 400)));
 
-      if (rms > 0.035) {
+      if (rms > 0.008) {
         if (!this.hasSpoken) {
           this.hasSpoken = true;
           this.speechStartAt = Date.now();
@@ -147,14 +150,19 @@ export class VoiceModeService {
           this.silenceTimer = undefined;
         }
       } else if (this.hasSpoken && !this.silenceTimer) {
-        const elapsed = Date.now() - this.speechStartAt;
-        if (elapsed >= 350) {
+        const elapsed = Date.now() - this.speechStartAt; if (elapsed >= 6500 && !this.silenceTimer) { const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000); this.pcmChunks = []; if (wavBlob.size >= 3200) { void this.transcribeAndSend(wavBlob); } return; }
+        if (elapsed >= 400) {
           this.silenceTimer = setTimeout(() => {
-            if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-              this.state.set('processing');
-              this.mediaRecorder.stop();
+            if (this.state() === 'listening') {
+              const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000);
+              this.pcmChunks = [];
+              if (wavBlob.size < 3200) {
+                this.startListening();
+                return;
+              }
+              void this.transcribeAndSend(wavBlob);
             }
-          }, 1200);
+          }, 1100);
         }
       }
       this.rafId = requestAnimationFrame(tick);
@@ -162,11 +170,55 @@ export class VoiceModeService {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  private encodeWav16k(chunks: Float32Array[], inputSampleRate: number): Blob {
+    let totalLength = 0;
+    for (const c of chunks) totalLength += c.length;
+    const merged = new Float32Array(totalLength);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+
+    const targetRate = 16000;
+    const ratio = inputSampleRate / targetRate;
+    const outLength = Math.max(1, Math.floor(merged.length / ratio));
+    const samples = new Int16Array(outLength);
+    for (let i = 0; i < outLength; i++) {
+      const idx = Math.min(merged.length - 1, Math.floor(i * ratio));
+      const s = Math.max(-1, Math.min(1, merged[idx]));
+      samples[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+    const writeStr = (pos: number, str: string) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+    for (let i = 0; i < samples.length; i++) {
+      view.setInt16(44 + i * 2, samples[i], true);
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
   private getUserContext(): { userId: string; userName: string } {
     try {
       const raw =
+        localStorage.getItem('carepulse_auth_username') ||
         localStorage.getItem('carepulse_auth_user') ||
-        sessionStorage.getItem('carepulse_auth_user') ||
         '';
       const clean = raw.trim();
       return { userId: clean || 'web_guest', userName: clean };
@@ -187,20 +239,18 @@ export class VoiceModeService {
     }
 
     try {
-      const audio = new Audio(`data:${mime || 'audio/mpeg'};base64,${base64}`);
+      const audio = this.activeAudio ?? new Audio();
       this.activeAudio = audio;
+      audio.src = `data:${mime || 'audio/mpeg'};base64,${base64}`;
       audio.onended = () => {
-        this.activeAudio = undefined;
         if (this.active() && this.state() === 'speaking') {
           this.startListening();
         }
       };
       audio.onerror = () => {
-        this.activeAudio = undefined;
         this.speakWithBrowserFallback(fallbackText, hasTelugu);
       };
       await audio.play();
-      void this.startBargeInMonitor(reqId);
     } catch {
       if (reqId === this.speakRequestId && this.active()) {
         this.speakWithBrowserFallback(fallbackText, hasTelugu);
@@ -214,7 +264,7 @@ export class VoiceModeService {
     try {
       const { userId, userName } = this.getUserContext();
       const form = new FormData();
-      form.append('audio', blob, 'voice.webm');
+      form.append('audio', blob, 'voice.wav');
       form.append('user_id', userId);
       form.append('session_id', this.familySessionId);
       if (userName) form.append('user_name', userName);
@@ -234,10 +284,19 @@ export class VoiceModeService {
       const text = (turn.transcript || '').trim();
       const meaningful = text.replace(/[.,!??\-_'"\s]/g, '');
       if (meaningful.length < 2) {
-        this.startListening();
+        const fallbackPrompt = (turn.spoken_text || turn.reply_text || '').trim();
+        if (turn.reply_text?.trim()) {
+          this.onTurnCompleteCb?.(turn);
+        }
+        if (turn.audio_base64 || fallbackPrompt) {
+          await this.playBase64Audio(turn.audio_base64, turn.audio_mime, fallbackPrompt);
+        } else {
+          this.startListening();
+        }
         return;
       }
 
+      this.errorMessage.set('');
       this.familySessionId = turn.session_id || this.familySessionId;
       this.lastTranscript.set(text);
       const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -246,6 +305,7 @@ export class VoiceModeService {
         { role: 'user', text, time },
         { role: 'assistant', text: turn.reply_text, time },
       ]);
+      this.onTranscriptCb?.(text);
       this.onTurnCompleteCb?.(turn);
       await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.spoken_text || turn.reply_text);
     } catch (err) {
@@ -286,24 +346,21 @@ export class VoiceModeService {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       if (reqId !== this.speakRequestId || !this.active()) return;
-      this.stopPlaybackOnly();
       const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
+      const audio = this.activeAudio ?? new Audio();
       this.activeAudio = audio;
+      audio.src = url;
       audio.onended = () => {
         URL.revokeObjectURL(url);
-        this.activeAudio = undefined;
         if (this.active() && this.state() === 'speaking') {
           this.startListening();
         }
       };
       audio.onerror = () => {
         URL.revokeObjectURL(url);
-        this.activeAudio = undefined;
         this.speakWithBrowserFallback(clean, hasTelugu);
       };
       await audio.play();
-      void this.startBargeInMonitor(reqId);
     } catch {
       if (reqId === this.speakRequestId && this.active()) {
         this.speakWithBrowserFallback(clean, hasTelugu);
@@ -361,9 +418,7 @@ export class VoiceModeService {
     this.selectedVoiceId.set(voiceId);
     try {
       localStorage.setItem('carepulse_voice_id', voiceId);
-    } catch {
-      // ignore storage errors
-    }
+    } catch {}
     const token = this.getAuthToken();
     if (token) {
       void fetch(`${API_BASE}/api/account/voice-preference`, {
@@ -390,13 +445,9 @@ export class VoiceModeService {
         this.selectedVoiceId.set(data.voice_id);
         try {
           localStorage.setItem('carepulse_voice_id', data.voice_id);
-        } catch {
-          // ignore
-        }
+        } catch {}
       }
-    } catch {
-      // ignore network errors
-    }
+    } catch {}
   }
 
   private getAuthToken(): string | null {
@@ -431,23 +482,19 @@ export class VoiceModeService {
       if (!res.ok) return;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
+      const audio = this.activeAudio ?? new Audio();
       this.activeAudio = audio;
-      audio.onended = () => {
-        URL.revokeObjectURL(url);
-        this.activeAudio = undefined;
-      };
+      audio.src = url;
+      audio.onended = () => URL.revokeObjectURL(url);
       await audio.play();
-    } catch {
-      // ignore preview errors
-    }
+    } catch {}
   }
 
   private loadSavedVoice(): string {
     try {
-      return localStorage.getItem('carepulse_voice_id') || 'in_en_female';
+      return localStorage.getItem('carepulse_voice_id') || 'sol';
     } catch {
-      return 'in_en_female';
+      return 'sol';
     }
   }
 
@@ -465,6 +512,8 @@ export class VoiceModeService {
     this.errorMessage.set('');
     this.stopRecordingOnly();
     this.stopPlaybackOnly();
+    this.processor?.disconnect();
+    this.processor = undefined;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = undefined;
     void this.audioCtx?.close();
@@ -474,91 +523,14 @@ export class VoiceModeService {
 
   private stopRecordingOnly(): void {
     this.clearTimers();
-    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-      this.mediaRecorder.stop();
-    }
-    this.mediaRecorder = undefined;
-  }
-
-
-  private bargeInStream?: MediaStream;
-  private bargeInCtx?: AudioContext;
-  private bargeInRaf?: number;
-
-  private async startBargeInMonitor(reqId: number): Promise<void> {
-    this.stopBargeInMonitor();
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      if (reqId !== this.speakRequestId || this.state() !== 'speaking') {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      this.bargeInStream = stream;
-      const ctx = new AudioContext();
-      this.bargeInCtx = ctx;
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 512;
-      src.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      let loudFrames = 0;
-
-      const check = () => {
-        if (reqId !== this.speakRequestId || this.state() !== 'speaking') {
-          this.stopBargeInMonitor();
-          return;
-        }
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / data.length);
-        // Sustained user speech above echo-cancelled noise floor interrupts bot immediately
-        if (rms > 0.065) {
-          loudFrames++;
-          if (loudFrames >= 4) {
-            this.stopBargeInMonitor();
-            this.stopPlaybackOnly();
-            this.startListening();
-            return;
-          }
-        } else {
-          loudFrames = Math.max(0, loudFrames - 1);
-        }
-        this.bargeInRaf = requestAnimationFrame(check);
-      };
-      this.bargeInRaf = requestAnimationFrame(check);
-    } catch {
-      // Mic permission or hardware unavailable for parallel monitor; orb tap barge-in still works
-    }
-  }
-
-  private stopBargeInMonitor(): void {
-    if (this.bargeInRaf) {
-      cancelAnimationFrame(this.bargeInRaf);
-      this.bargeInRaf = undefined;
-    }
-    if (this.bargeInStream) {
-      this.bargeInStream.getTracks().forEach((t) => t.stop());
-      this.bargeInStream = undefined;
-    }
-    if (this.bargeInCtx) {
-      void this.bargeInCtx.close().catch(() => {});
-      this.bargeInCtx = undefined;
-    }
+    this.pcmChunks = [];
   }
 
   private stopPlaybackOnly(): void {
-    this.stopBargeInMonitor();
     this.speakRequestId++;
     if (this.activeAudio) {
       this.activeAudio.pause();
-      this.activeAudio.src = '';
-      this.activeAudio = undefined;
+      this.activeAudio.removeAttribute('src');
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
