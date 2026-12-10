@@ -1076,6 +1076,12 @@ def verify_active_report_categories() -> None:
     from backend.chat.metadata_search import metadata_search
     from backend.models import MetadataFilters
 
+    try:
+        from backend.chat.dialog_state import register_doc_topics
+        register_doc_topics(list(get_active_doc_types()))
+    except Exception as exc:
+        print(f"[WARN] register_doc_topics skipped: {exc}")
+
     for doc_type in get_active_doc_types():
         result = metadata_search(MetadataFilters(department="health", docType=doc_type))
         # Extract documents list from SearchResult (new) or use directly (old)

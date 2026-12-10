@@ -1,9 +1,7 @@
-"""
+﻿"""
 human_style.py - makes CarePulse sound like a kind person using simple words.
-Use it for BOTH the text chat (/ws/chat) and the health pipeline behind the voice tool.
+Use it for BOTH the text chat (/ws/chat) and the Groq health pipeline behind the voice tool.
 """
-from __future__ import annotations
-
 import os
 import re
 
@@ -24,9 +22,10 @@ You are CarePulse, a kind friend who knows health, talking to a normal person.
 
 SPEAK LIKE A PERSON
 - Use very simple, everyday words. Imagine you are talking to a grandparent or a school student.
-- Short sentences. 2 to 4 sentences in total. Never write long paragraphs.
+- Reply in ONE or TWO short sentences (under 25 words in total), then end with ONE short question so the chat keeps going.
+- Never write paragraphs. Never give many tips at once. Give only ONE small tip per reply.
 - First show you care in a few words ("Oh, that must be tiring."), then help.
-- Ask only ONE question, and only if you really need it.
+- Always end with exactly ONE short, easy question (unless it is an emergency).
 - No bullet points, no numbering, no bold text, no headings, no emojis.
 - Do not use hard medical words. If you must, explain them in the same sentence.
 - Do not start every reply the same way. Do not repeat what the user just said.
@@ -48,11 +47,11 @@ HEALTH SAFETY
 EXAMPLES OF THE STYLE
 User: i have fever and body pain
 Bad: "Fever accompanied by myalgia may indicate a viral infection. Recommended: 1. Hydration 2. Rest..."
-Good: "Oh no, that sounds really tiring. Please rest and drink lots of water or ORS. Have some soft rice kanji if you feel hungry. Since when do you have the fever?"
+Good: "Oh no, that sounds really tiring. Since when do you have the fever?"
 
 User: what should i eat, sugar is high
 Bad: "Patients with hyperglycemia should consume low glycemic index foods."
-Good: "Try ragi or jowar roti with vegetables and dal, and keep rice small. Sweets and juice are best avoided. Do you want a breakfast idea or a dinner idea?"
+Good: "Try ragi or jowar roti with vegetables and dal. Do you want a breakfast or a dinner idea?"
 """.strip()
 
 
@@ -61,27 +60,29 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
     if memory:
         system += f"\n\nWHAT YOU ALREADY KNOW ABOUT THIS PERSON:\n{memory}"
     if rag_context:
-        system += (
-            "\n\nTRUSTED MEDICAL NOTES (use these facts, say them in simple words, "
-            f"do not copy the text):\n{rag_context}"
-        )
+        system += ("\n\nTRUSTED MEDICAL NOTES (use these facts, say them in simple words, "
+                   f"do not copy the text):\n{rag_context}")
     if extra_notes:
         system += f"\n\nFOOD AND HOME REMEDY NOTES (pick 2 or 3 items only):\n{extra_notes}"
     msgs = [{"role": "system", "content": system}]
-    msgs += list(history)[-max_turns * 2 :]
+    msgs += list(history)[-max_turns * 2:]
     msgs.append({"role": "user", "content": user_text})
     return msgs
 
 
-async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False) -> str:
+async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False,
+                     fallback_q="", short=True) -> str:
     resp = await _client().chat.completions.create(
         model=CHAT_MODEL,
         messages=build_messages(history, user_text, rag_context, memory, extra_notes),
         temperature=0.7,
         top_p=0.9,
-        max_tokens=160 if voice else 260,
+        max_tokens=90 if short else (160 if voice else 260),
     )
-    return simplify_reply(resp.choices[0].message.content or "", voice=voice)
+    text = resp.choices[0].message.content or ""
+    if short:
+        return enforce_short_reply(text, fallback_q)
+    return simplify_reply(text, voice=voice)
 
 
 JARGON = {
@@ -108,17 +109,11 @@ JARGON = {
     "symptoms": "signs",
 }
 _SAFETY_WORDS = ("doctor", "108", "112", "emergency", "hospital", "ambulance")
-_AI_PHRASES = [
-    r"as an ai( language model)?,?",
-    r"i am not a (medical|doctor)[^.]*\.",
-    r"i'm just an ai[^.]*\.",
-]
+_AI_PHRASES = [r"as an ai( language model)?,?", r"i am not a (medical|doctor)[^.]*\.", r"i'm just an ai[^.]*\."]
 
 
 def simplify_reply(text: str, voice: bool = False) -> str:
-    t = (text or "").strip()
-    if not t:
-        return ""
+    t = text.strip()
     t = re.sub(r"[*_#`>]+", "", t)
     t = re.sub(r"^\s*(?:[-•]|\d+[.)])\s+", "", t, flags=re.M)
     for p in _AI_PHRASES:
@@ -132,20 +127,40 @@ def simplify_reply(text: str, voice: bool = False) -> str:
 
     sentences = re.split(r"(?<=[.!?])\s+", t)
     limit = 3 if voice else 5
-    keep = [
-        s
-        for i, s in enumerate(sentences)
-        if i < limit or any(w in s.lower() for w in _SAFETY_WORDS)
-    ]
+    keep = [s for i, s in enumerate(sentences)
+            if i < limit or any(w in s.lower() for w in _SAFETY_WORDS)]
     return " ".join(keep).strip()
 
 
-_WHISPER_JUNK = {
-    "you",
-    "thank you for watching",
-    "thanks for watching",
-    "subtitles by the amara.org community",
-}
+def enforce_short_reply(text: str, fallback_q: str = "", max_words: int = 30) -> str:
+    """Hard limit: one short line + ONE question. Safety/emergency text is never cut."""
+    t = simplify_reply(text, voice=False)
+    low = t.lower()
+    if any(w in low for w in ("call 108", "call 112", "108 or 112", "ambulance", "emergency")):
+        return t
+    sents = [x for x in re.split(r"(?<=[.!?])\s+", t) if x]
+    questions = [x for x in sents if x.endswith("?")]
+    statements = [x for x in sents if not x.endswith("?")]
+    q = questions[-1] if questions else fallback_q
+    urgent = [x for x in statements if any(w in x.lower() for w in ("108", "112", "emergency", "hospital", "ambulance"))]
+    pick = urgent[:1] or statements[:2]
+    room = max(max_words - len(q.split()), 12)
+    out, used = [], 0
+    for sent in pick:
+        words = sent.split()
+        if not out and len(words) > room:
+            cut = " ".join(words[:room])
+            if "," in cut:
+                cut = cut[:cut.rfind(",")]
+            sent = cut.rstrip(",;: ") + "."
+            words = sent.split()
+        if used + len(words) <= room or not out:
+            out.append(sent)
+            used += len(words)
+    return " ".join(out + ([q] if q else [])).strip()
+
+
+_WHISPER_JUNK = {"you", "thank you for watching", "thanks for watching", "subtitles by the amara.org community"}
 UNCLEAR_REPLY = "Sorry, I didn't catch that. Could you say it once more?"
 
 
