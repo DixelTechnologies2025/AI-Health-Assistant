@@ -81,7 +81,7 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
 async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False,
                      fallback_q="", short=True) -> str:
     msgs = build_messages(history, user_text, rag_context, memory, extra_notes)
-    tokens = 90 if short else (160 if voice else 260)
+    tokens = 650
     resp = None
     last_exc = None
     for model_name in _FALLBACK_MODELS:
