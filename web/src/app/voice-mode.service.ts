@@ -224,7 +224,10 @@ export class VoiceModeService {
         method: 'POST',
         body: form,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 120)}`);
+      }
       const turn = (await res.json()) as FamilyVoiceTurnResponse;
       if (!this.active()) return;
 
@@ -245,14 +248,14 @@ export class VoiceModeService {
       ]);
       this.onTurnCompleteCb?.(turn);
       await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.spoken_text || turn.reply_text);
-    } catch {
-      this.errorMessage.set('Could not process voice turn. Listening again...');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Voice request failed';
+      this.errorMessage.set(`Voice error (${msg}). Retrying...`);
       setTimeout(() => {
         if (this.active()) {
-          this.errorMessage.set('');
           this.startListening();
         }
-      }, 750);
+      }, 2000);
     }
   }
 

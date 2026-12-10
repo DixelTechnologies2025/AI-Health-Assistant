@@ -735,12 +735,9 @@ export class App {
       ? 'ws://localhost:8000'
       : 'wss://ai-health-assistant-elyr.onrender.com';
 
-    this.liveActive = true;
-    void this.voiceLive.start(wsBase, token).catch(() => {
-      this.liveActive = false;
-      this.voiceLive.stop();
-      this.startFallbackVoiceMode();
-    });
+    this.liveActive = false;
+    this.voiceLive.stop();
+    this.startFallbackVoiceMode();
   }
 
   protected exitVoiceSection(): void {
