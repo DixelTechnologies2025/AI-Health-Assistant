@@ -42,6 +42,7 @@ export class VoiceModeService {
   readonly state = signal<VoiceState>('idle');
   readonly audioLevel = signal(0);
   readonly lastTranscript = signal('');
+  readonly liveInterimTranscript = signal('');
   readonly lastReply = signal('');
   readonly errorMessage = signal('');
   readonly voiceOptions = signal<VoiceOption[]>(DEFAULT_VOICES);
@@ -53,6 +54,7 @@ export class VoiceModeService {
   private analyser?: AnalyserNode;
   private processor?: ScriptProcessorNode;
   private pcmChunks: Float32Array[] = [];
+  private liveSpeechRec?: any;
   private activeAudio?: HTMLAudioElement;
   private speakRequestId = 0;
   private rafId?: number;
@@ -122,8 +124,44 @@ export class VoiceModeService {
     this.clearTimers();
     this.hasSpoken = false;
     this.pcmChunks = [];
+    this.liveInterimTranscript.set('');
     this.state.set('listening');
+    this.startLiveCaptions();
     this.monitorVolume();
+  }
+
+  private startLiveCaptions(): void {
+    this.stopLiveCaptions();
+    if (typeof window === 'undefined') return;
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    try {
+      const rec = new SR();
+      rec.lang = this.selectedVoiceId().startsWith('te_') ? 'te-IN' : 'en-IN';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (event: any) => {
+        let combined = '';
+        for (let i = 0; i < event.results.length; i++) {
+          combined += event.results[i][0]?.transcript || '';
+        }
+        const clean = combined.trim();
+        if (clean) {
+          this.liveInterimTranscript.set(clean);
+          this.lastTranscript.set(clean);
+        }
+      };
+      rec.onerror = () => {};
+      rec.start();
+      this.liveSpeechRec = rec;
+    } catch {}
+  }
+
+  private stopLiveCaptions(): void {
+    try {
+      this.liveSpeechRec?.stop();
+    } catch {}
+    this.liveSpeechRec = undefined;
   }
 
   private monitorVolume(): void {
@@ -259,6 +297,7 @@ export class VoiceModeService {
   }
 
   private async transcribeAndSend(blob: Blob): Promise<void> {
+    this.stopLiveCaptions();
     this.state.set('processing');
     this.audioLevel.set(0);
     try {
@@ -522,6 +561,7 @@ export class VoiceModeService {
   }
 
   private stopRecordingOnly(): void {
+    this.stopLiveCaptions();
     this.clearTimers();
     this.pcmChunks = [];
   }
