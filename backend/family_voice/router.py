@@ -116,11 +116,19 @@ async def voice_turn(
     session_id: str = Form("default_session"),
     user_name: str = Form(""),
     language: str = Form("simple English"),
+    transcript_hint: str = Form(""),
 ):
     audio_bytes = await audio.read()
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Empty audio upload.")
-    transcript = await transcribe_with_groq(audio_bytes, audio.filename or "speech.webm", language=language)
+    transcript = ""
+    try:
+        transcript = await transcribe_with_groq(audio_bytes, audio.filename or "voice.wav", language=language)
+    except Exception:
+        transcript = ""
+    hint = (transcript_hint or "").strip()
+    if len(hint) > len(transcript.strip()):
+        transcript = hint
     return await _process_turn(
         raw_text=transcript,
         user_id=user_id,

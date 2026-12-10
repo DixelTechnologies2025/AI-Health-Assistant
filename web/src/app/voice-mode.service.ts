@@ -188,8 +188,8 @@ export class VoiceModeService {
           this.silenceTimer = undefined;
         }
       } else if (this.hasSpoken && !this.silenceTimer) {
-        const elapsed = Date.now() - this.speechStartAt; if (elapsed >= 4200 && !this.silenceTimer) { const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000); this.pcmChunks = []; if (wavBlob.size >= 3200) { void this.transcribeAndSend(wavBlob); } return; }
-        if (elapsed >= 250) {
+        const elapsed = Date.now() - this.speechStartAt; if (elapsed >= 10000 && !this.silenceTimer) { const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000); this.pcmChunks = []; if (wavBlob.size >= 3200) { void this.transcribeAndSend(wavBlob); } return; }
+        if (elapsed >= 450) {
           this.silenceTimer = setTimeout(() => {
             if (this.state() === 'listening') {
               const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000);
@@ -200,7 +200,7 @@ export class VoiceModeService {
               }
               void this.transcribeAndSend(wavBlob);
             }
-          }, 550);
+          }, 1050);
         }
       }
       this.rafId = requestAnimationFrame(tick);
@@ -297,6 +297,7 @@ export class VoiceModeService {
   }
 
   private async transcribeAndSend(blob: Blob): Promise<void> {
+    const browserHint = (this.liveInterimTranscript() || '').trim();
     this.stopLiveCaptions();
     this.state.set('processing');
     this.audioLevel.set(0);
@@ -307,6 +308,7 @@ export class VoiceModeService {
       form.append('user_id', userId);
       form.append('session_id', this.familySessionId);
       if (userName) form.append('user_name', userName);
+      if (browserHint) form.append('transcript_hint', browserHint);
       form.append('language', this.selectedVoiceId().startsWith('te_') ? 'Telugu' : 'simple English');
 
       const res = await fetch(`${API_BASE}/api/family-voice/voice-turn`, {
