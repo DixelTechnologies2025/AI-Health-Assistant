@@ -155,6 +155,35 @@ def clean_conversational_voice(text: str, facts: dict) -> str:
 
 
 
+def _deterministic_session_recap(
+    turns: list[dict[str, str]],
+    topic: str = "",
+    facts: dict | None = None,
+    user_name: str = "",
+) -> str:
+    """Guaranteed natural 3-sentence recap if the LLM returns empty or hits a limit."""
+    who = f" {user_name}" if user_name else ""
+    clean_topic = (topic or "health concern").replace("_", " ")
+    details = []
+    for k, v in (facts or {}).items():
+        if v and str(v).lower() not in {"not known", "none", "unknown"}:
+            details.append(f"{k}: {v}")
+    detail_clause = f" ({', '.join(details)})" if details else ""
+    last_ai = next(
+        (t.get("text", "").strip() for t in reversed(turns) if t.get("role") != "user" and t.get("text")),
+        "",
+    )
+    advice_sentence = (
+        f" Earlier, I suggested: {last_ai}"
+        if last_ai
+        else " We discussed rest, hydration, and light home-care steps."
+    )
+    return (
+        f"Last time{who}, we talked about your {clean_topic}{detail_clause}."
+        f"{advice_sentence} How are you feeling now?"
+    )
+
+
 async def summarize_session_turns(
     turns: list[dict[str, str]],
     topic: str = "",
@@ -168,28 +197,42 @@ async def summarize_session_turns(
         return f"We don't have a saved chat from earlier yet{who}. Tell me how you're feeling today and I'll keep track from here."
 
     transcript_lines = []
-    for t in turns[-16:]:
+    for t in turns[-10:]:
         role = "User" if t.get("role") == "user" else "CarePulse AI"
         txt = (t.get("text") or "").strip()
         if txt:
-            transcript_lines.append(f"{role}: {txt}")
+            transcript_lines.append(f"{role}: {txt[:240]}")
 
-    facts_str = ", ".join(f"{k}: {v}" for k, v in (facts or {}).items())
-    prompt_notes = (
-        f"{VOICE_SYSTEM_PROMPT}\n\n{CHATGPT_VOICE_STYLE}\n"
-        f"TASK: Summarize this previous health chat in 3 to 4 warm, natural spoken sentences (50 to 85 words). "
-        f"Mention the main symptom/topic ({topic or 'general health'}), key details ({facts_str or 'none'}), "
-        f"the main food or home-care guidance given, and end with one gentle check-in question."
+    facts_str = ", ".join(
+        f"{k}: {v}" for k, v in (facts or {}).items()
+        if v and str(v).lower() not in {"not known", "none", "unknown"}
+    )
+    lean_system = (
+        "You are CarePulse AI, a warm health assistant. Summarize the previous health chat in 3 to 4 plain, "
+        "caring spoken sentences (45 to 80 words). Mention the symptom/topic, key details, and the main care or food "
+        "advice given, and end with one gentle check-in question. No bullet points, no markdown, no disclaimers."
         + (f" Address the user as {user_name}." if user_name else "")
+        + (f" Reply in {language}." if language else "")
     )
-    raw = await chat_reply(
-        [],
-        "Please summarize this previous consultation:\n" + "\n".join(transcript_lines),
-        extra_notes=prompt_notes,
-        voice=True,
-        short=False,
+    user_prompt = (
+        f"Topic: {topic or 'general health'}\n"
+        f"Recorded details: {facts_str or 'none'}\n"
+        "Conversation:\n" + "\n".join(transcript_lines)
     )
-    return clean_conversational_voice(raw, {})
+    try:
+        raw = await chat_reply(
+            [],
+            user_prompt,
+            system_override=lean_system,
+            voice=True,
+            short=False,
+        )
+        cleaned = simplify_reply(raw, voice=True).strip()
+        if cleaned and len(cleaned.split()) >= 8:
+            return cleaned
+    except Exception:
+        pass
+    return _deterministic_session_recap(turns, topic=topic, facts=facts, user_name=user_name)
 
 
 async def generate_voice_turn_reply(
