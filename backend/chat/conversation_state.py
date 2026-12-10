@@ -1209,6 +1209,12 @@ def determine_consultation_directive(
     state: PatientConsultationState,
     is_nutrition: bool,
 ) -> tuple[str, str]:
+    if not is_nutrition and state.guidance_given and (state.active_topic or state.complaints) and not state.warning_flag:
+        subj = state.subject_label or "the user"
+        return (
+            "COMPLETE_GUIDANCE",
+            f"Give clear, practical home-care guidance for {subj} grounded in the retrieved notes and end with one warning sign.",
+        )
     if getattr(state, "explicit_guidance_requested", False) and (state.active_topic or state.complaints):
         subj = state.subject_label or "the user"
         return (
