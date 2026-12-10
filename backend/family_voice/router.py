@@ -1,15 +1,17 @@
-from __future__ import annotations
+﻿from __future__ import annotations
+
+import asyncio
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from backend.chat.account_memory import get_user_history, save_health_record
+from backend.chat.dialog_state import _STATES, get_state
 from backend.family_voice.cloud_voice import (
-    generate_cloud_reply,
+    generate_voice_turn_reply,
     synthesize_cloud_mp3_base64,
     transcribe_with_groq,
 )
-from backend.family_voice.safety import evaluate_safety
-from backend.family_voice.state_machine import advance_state, clear_state, get_state
 
 router = APIRouter(prefix="/api/family-voice", tags=["Family Voice Care"])
 
@@ -36,6 +38,22 @@ class ForgetRequest(BaseModel):
     session_id: str | None = None
 
 
+def _load_memory_summary(user_id: str) -> str:
+    if not user_id or user_id.startswith("default") or user_id.startswith("guest"):
+        return ""
+    try:
+        records = get_user_history(user_id, limit=5)
+        lines = []
+        for r in records:
+            conds = ", ".join(r.get("conditions") or [])
+            notes = "; ".join(r.get("notes") or [])
+            if conds or notes:
+                lines.append(f"- {r.get('member_label', 'self')}: {conds} ({notes})".strip())
+        return "\n".join(lines)
+    except Exception:
+        return ""
+
+
 async def _process_turn(
     raw_text: str,
     user_id: str,
@@ -44,51 +62,57 @@ async def _process_turn(
     language: str,
     include_audio: bool,
 ) -> dict:
-    st = get_state(session_id=session_id, user_id=user_id, user_name=user_name, language=language)
-    safety = evaluate_safety(raw_text, topic=st.topic)
-    clean_text = advance_state(
-        raw_text=raw_text,
-        st=st,
-        is_emergency=safety.is_emergency,
-        warning_signs=safety.warning_signs,
-    )
-
     hist = _HISTORIES.setdefault(session_id, [])
-    if clean_text:
-        hist.append({"role": "user", "text": clean_text})
+    memory = await asyncio.to_thread(_load_memory_summary, user_id)
 
     try:
-        reply = generate_cloud_reply(
-            user_text=clean_text or raw_text,
-            st=st,
+        clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
+            raw_text=raw_text,
+            session_id=session_id,
             history=hist,
-            emergency_text=safety.reply_text,
+            user_name=user_name,
+            memory=memory,
+            language=language,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+    if clean_text:
+        hist.append({"role": "user", "text": clean_text})
     hist.append({"role": "assistant", "text": reply})
 
-    if not _CONSENT.get(user_id, True):
+    st = get_state(f"fv:{session_id}")
+    if _CONSENT.get(user_id, True) and user_id and not user_id.startswith("default"):
+        if st.topic and st.topic != "general" and st.facts:
+            await asyncio.to_thread(
+                save_health_record,
+                user_id,
+                "self",
+                member_label="self",
+                conditions=[st.topic],
+                notes=[f"{k}: {v}" for k, v in st.facts.items()],
+            )
+    else:
         _HISTORIES.pop(session_id, None)
 
-    spoken_text = reply
-    if not st.first_audio_done:
-        st.first_audio_done = True
-        spoken_text = f"I'm Family Voice Care, speaking with an AI voice. {reply}"
-
-    audio_b64 = await synthesize_cloud_mp3_base64(spoken_text, language=language) if include_audio else ""
+    audio_b64 = await synthesize_cloud_mp3_base64(reply, language=language) if include_audio else ""
 
     return {
         "session_id": session_id,
         "transcript": clean_text or raw_text,
         "reply_text": reply,
-        "spoken_text": spoken_text,
+        "spoken_text": reply,
         "audio_base64": audio_b64,
         "audio_mime": "audio/mpeg" if audio_b64 else "",
-        "next_action": st.next_action,
-        "topic": st.topic,
-        "is_emergency": safety.is_emergency,
-        "state": st.to_json_dict(),
+        "next_action": "emergency" if is_emergency else ("ask" if st.next_question else "close"),
+        "topic": topic,
+        "is_emergency": is_emergency,
+        "state": {
+            "topic": st.topic,
+            "facts": st.facts,
+            "pending": st.pending,
+            "next_question": st.next_question,
+        },
     }
 
 
@@ -149,5 +173,5 @@ async def set_consent(req: ConsentRequest):
 async def forget(req: ForgetRequest):
     if req.session_id:
         _HISTORIES.pop(req.session_id, None)
-        clear_state(req.session_id)
+        _STATES.pop(f"fv:{req.session_id}", None)
     return {"ok": True}

@@ -148,10 +148,8 @@ def enforce_short_reply(text: str, fallback_q: str = "", max_words: int = 30) ->
     out, used = [], 0
     for sent in pick:
         words = sent.split()
-        if not out and len(words) > room:
-            cut = " ".join(words[:room])
-            if "," in cut:
-                cut = cut[:cut.rfind(",")]
+        if not out and len(words) > max(room, 18):
+            cut = " ".join(words[:max(room, 18)])
             sent = cut.rstrip(",;: ") + "."
             words = sent.split()
         if used + len(words) <= room or not out:

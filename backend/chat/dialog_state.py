@@ -22,7 +22,7 @@ VOCAB = ["fever", "cough", "cold", "headache", "vomiting", "diarrhea", "pain", "
          "medicine", "paracetamol", "stomach", "throat", "weakness", "dizzy", "breathing", "diabetes", "pressure",
          "sugar", "thyroid", "asthma", "allergy", "infection", "cholesterol", "constipation", "acidity", "itching"]
 GREETING = re.compile(r"^(hi+|hey+|hello+|helo|hai|hae|hallo|namaste|good (morning|evening|afternoon))\W*$", re.I)
-SMALLTALK = re.compile(r"^(ok(ay)?|thanks?( you)?|thank you( so much)?|bye|good ?night|alright|fine|got it|cool)\W*$", re.I)
+GOODBYE = re.compile(r"^(?:(?:ok(?:ay)?|alright|thanks?(?: you)?|thank you(?: so much)?|fine|got it)[,\s]+)?(?:bye+|good ?bye|good ?night|see you|take care)\W*$", re.I)\nSMALLTALK = re.compile(r"^(ok(ay)?|thanks?( you)?|thank you( so much)?|alright|fine|got it|cool)\W*$", re.I)
 FOLLOWUP = re.compile(r"\b(it|this|that|these|those|why|how long|how many|can i|should i|will it|is it|does it|safe|normal|worry|serious)\b", re.I)
 NEGATED = re.compile(r"\b(no|not|without|don't|dont|nothing|never)\b", re.I)
 WANTS_FOOD = re.compile(r"\b(food|foods|eat|eating|diet|meal|meals|breakfast|lunch|dinner|snack|snacks|tiffin)\b", re.I)
@@ -269,10 +269,18 @@ def prepare_turn(user_text: str, state: DialogState):
         state.next_question = "How are you feeling today?"
         return norm, f'Say exactly: "{hello} How are you feeling today?"', True
 
+    if GOODBYE.match(norm):
+        state.next_question = ""
+        return norm, (
+            'FORMAT: reply in 1 short warm sentence (under 14 words), like '
+            '"Take care and rest well. I am here whenever you need me." '
+            "Do NOT ask a question. Do NOT give medical tips."
+        ), True
+
     if SMALLTALK.match(norm):
-        q = "Is there anything else I can help you with?"
+        q = "How are you feeling now?"
         state.next_question = q
-        return norm, _format_note("reply warmly in a few words", q), True
+        return norm, _format_note("reply warmly in two or three words", q), True
 
     new_topic = detect_topic(norm)
     in_scope = (bool(new_topic) or has_health_word(norm) or state.pending is not None
@@ -349,8 +357,8 @@ def prepare_turn(user_text: str, state: DialogState):
         state.food_flow = False
         state.advised = True
         q = _next_followup(state)
-        instr = ("give 2 simple food ideas for this time of day, in one short sentence, using the notes"
-                 if wants_food else "give 1 safe home remedy in one short sentence, using the notes")
+        instr = ("name 2 simple Indian foods for this time of day directly in one short sentence without stating the clock time"
+                 if wants_food else "give 1 safe home remedy directly in one short sentence")
     elif WANTS_WHY.search(norm):
         q = _next_followup(state)
         instr = "explain in one short sentence what it may be, and say you can't be sure"
