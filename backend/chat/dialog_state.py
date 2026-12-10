@@ -22,7 +22,8 @@ VOCAB = ["fever", "cough", "cold", "headache", "vomiting", "diarrhea", "pain", "
          "medicine", "paracetamol", "stomach", "throat", "weakness", "dizzy", "breathing", "diabetes", "pressure",
          "sugar", "thyroid", "asthma", "allergy", "infection", "cholesterol", "constipation", "acidity", "itching"]
 GREETING = re.compile(r"^(hi+|hey+|hello+|helo|hai|hae|hallo|namaste|good (morning|evening|afternoon))\W*$", re.I)
-GOODBYE = re.compile(r"^(?:(?:ok(?:ay)?|alright|thanks?(?: you)?|thank you(?: so much)?|fine|got it)[,\s]+)?(?:bye+|good ?bye|good ?night|see you|take care)\W*$", re.I)\nSMALLTALK = re.compile(r"^(ok(ay)?|thanks?( you)?|thank you( so much)?|alright|fine|got it|cool)\W*$", re.I)
+GOODBYE = re.compile(r"^(?:(?:ok(?:ay)?|alright|thanks?(?: you)?|thank you(?: so much)?|fine|got it)[,\s]+)?(?:bye+|good ?bye|good ?night|see you|take care)\W*$", re.I)
+SMALLTALK = re.compile(r"^(ok(ay)?|thanks?( you)?|thank you( so much)?|alright|fine|got it|cool)\W*$", re.I)
 FOLLOWUP = re.compile(r"\b(it|this|that|these|those|why|how long|how many|can i|should i|will it|is it|does it|safe|normal|worry|serious)\b", re.I)
 NEGATED = re.compile(r"\b(no|not|without|don't|dont|nothing|never)\b", re.I)
 WANTS_FOOD = re.compile(r"\b(food|foods|eat|eating|diet|meal|meals|breakfast|lunch|dinner|snack|snacks|tiffin)\b", re.I)
