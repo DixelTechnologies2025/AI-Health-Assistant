@@ -153,7 +153,7 @@ def simplify_reply(text: str, voice: bool = False) -> str:
     return " ".join(keep).strip()
 
 
-def enforce_short_reply(text: str, fallback_q: str = "", max_words: int = 30) -> str:
+def enforce_short_reply(text: str, fallback_q: str = "", max_words: int = 55) -> str:
     """Hard limit: one short line + ONE question. Safety/emergency text is never cut."""
     t = simplify_reply(text, voice=False)
     low = t.lower()
@@ -164,12 +164,12 @@ def enforce_short_reply(text: str, fallback_q: str = "", max_words: int = 30) ->
     statements = [x for x in sents if not x.endswith("?")]
     q = questions[-1] if questions else fallback_q
     urgent = [x for x in statements if any(w in x.lower() for w in ("108", "112", "emergency", "hospital", "ambulance"))]
-    pick = urgent[:1] or statements[:2]
+    pick = urgent[:1] or statements[:3]
     room = max(max_words - len(q.split()), 12)
     out, used = [], 0
     for sent in pick:
         words = sent.split()
-        if not out and len(words) > max(room, 18):
+        if not out and len(words) > max(room, 32):
             cut = " ".join(words[:max(room, 18)])
             sent = cut.rstrip(",;: ") + "."
             words = sent.split()

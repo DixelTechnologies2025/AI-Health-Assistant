@@ -125,7 +125,7 @@ async def generate_voice_turn_reply(
         )
 
     if st.next_question:
-        reply = enforce_short_reply(reply, st.next_question, max_words=28)
+        reply = enforce_short_reply(reply, st.next_question, max_words=55)
     else:
         reply = sanitize_spoken_reply(reply, allow_question=False)
 

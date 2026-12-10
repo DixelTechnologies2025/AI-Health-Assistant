@@ -241,10 +241,17 @@ def _next_followup(state: DialogState) -> str:
     return GENERIC_Q[0]
 
 
-def _format_note(instr: str, question: str) -> str:
-    return (f'FORMAT: reply in exactly 2 short sentences, under 25 words in total, in simple words. '
-            f'Sentence 1: {instr}. Sentence 2: ask this question in simple words: "{question}". '
-            "Nothing else. No lists. Do not give extra advice.")
+def _format_note(instr: str, question: str = "") -> str:
+    q_part = (
+        f'If it feels natural, end with one easy question along the lines of "{question}" '
+        "(rephrase naturally so it never sounds scripted)."
+        if question
+        else "End naturally without forcing a question."
+    )
+    return (
+        "STYLE: Speak like a warm, attentive friend in 2 to 3 natural sentences (around 30 to 45 words). "
+        f"First {instr}. {q_part} No bullet points, no markdown, no medical jargon."
+    )
 
 
 def prepare_turn(user_text: str, state: DialogState):
@@ -376,8 +383,8 @@ def prepare_turn(user_text: str, state: DialogState):
             lead = "thank them in two words, then "
         instr = f'{lead}give this one tip in simple words: "{tip}"'
     else:
-        q = _next_followup(state)
-        instr = "say a few warm words about how they are doing"
+        q = ""
+        instr = "respond directly and warmly to what they just said, keeping the conversation natural and supportive"
     state.next_question = q
     notes.append(_format_note(instr, q))
     return norm, "\n".join(notes), True

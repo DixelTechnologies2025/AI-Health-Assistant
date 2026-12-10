@@ -367,9 +367,9 @@ When an emergency sign is reported, stop all other advice and say calmly and cle
 """.strip()
 
 VOICE_STYLE_HINT = (
-    "Voice mode: reply in exactly 2 short spoken sentences (under 25 words), then one short question, "
-    "caring family tone, no lists or markdown, "
-    "give only ONE small tip per reply, keep any safety advice, and follow the FORMAT note exactly."
+    "Conversational voice mode: speak naturally in 2 to 3 warm, flowing sentences (30 to 50 words). "
+    "React to what the user just said, weave in helpful care or food guidance naturally without sounding robotic, "
+    "and ask at most one gentle follow-up question only when it genuinely moves the chat forward."
 )
 
 MEDICAL_STT_PROMPT = ("Health conversation in English and Telugu. Terms: BP, sugar, diabetes, thyroid, cholesterol, "
