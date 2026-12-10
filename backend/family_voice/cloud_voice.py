@@ -263,7 +263,7 @@ async def generate_voice_turn_reply(
     reply = await chat_reply(
         llm_history,
         norm,
-        rag_context=rag_ctx,
+        rag_context=(rag_ctx or '')[:1000],
         memory=memory,
         extra_notes=extra_prompt,
         voice=True,
