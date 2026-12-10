@@ -375,6 +375,9 @@ def validate_and_enforce_reply(
         "bacterial infection",
         "common viral",
         "viral fever",
+        "let us take good care",
+        "sweetheart",
+        "dear",
     )
     if any(b in low for b in banned):
         return _safe_api_fallback(stage, conv_context, language_instruction)

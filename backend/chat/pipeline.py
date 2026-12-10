@@ -1092,12 +1092,12 @@ def _raw_run_pipeline(
         yield {"type": "done"}
         return
 
-    # Generic body pain without active topic
+    # Generic symptom without active topic
     if not state.active_topic and has_generic_symptom(q_low):
-        reply = (
-            f"I'm sorry {svars['subj']} {svars['subj_is'].split()[0]} dealing with body pain — that can really wear someone down. "
-            f"When did the pain start, and {svars['subj_do']} also have a fever or other symptoms?"
-        )
+        if any(w in q_low for w in ("pain", "ache", "hurt", "sore")):
+            reply = f"I'm sorry {svars['subj']} {svars['subj_is'].split()[0]} in pain. When did it start?"
+        else:
+            reply = f"I'm sorry {svars['subj']} {svars['subj_is'].split()[0]} feeling unwell. How long has this been going on?"
         yield {"type": "token", "text": reply}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
@@ -1155,7 +1155,14 @@ def _raw_run_pipeline(
             re.IGNORECASE,
         )
     )
-    if not _is_food_or_meal and not is_allowed_request(question, conversation, state.active_topic):
+    _is_telugu_health = any(
+        w in question
+        for w in (
+            "జ్వరం", "తలనొప్పి", "దగ్గు", "జలుబు", "అలసట", "కడుపునొప్పి",
+            "ఒళ్లు నొప్పులు", "నొప్పి", "వాంతులు", "విరేచనాలు", "ఆరోగ్యం", "నీరు", "ఆహారం",
+        )
+    )
+    if not _is_food_or_meal and not _is_telugu_health and not is_allowed_request(question, conversation, state.active_topic):
         chronic = extract_chronic_conditions(normalize_patient_text(question))
         msg = _get_out_of_scope_response(chronic if chronic else None)
         yield {"type": "token", "text": msg}

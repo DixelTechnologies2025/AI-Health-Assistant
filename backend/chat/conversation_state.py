@@ -1393,7 +1393,7 @@ _EMOTION_LEADS = {
         "I'm sorry you're feeling this way. I'm here to listen.",
         "That sounds heavy. I'm sorry you're carrying that weight.",
         "Sounds like you're having a tough time. I'm here to help however I can.",
-        "Thank you for sharing that. Let's take things gently from here.",
+        "I understand. Let's take things gently from here.",
     ],
 }
 
@@ -1401,7 +1401,7 @@ _NATURAL_ACKNOWLEDGMENTS = [
     "I see what you're describing.",
     "Thank you for explaining that.",
     "Got it, that helps.",
-    "Thanks for sharing that.",
+    "Oh, I see.",
     "That makes sense.",
     "I'm following along.",
     "That sounds uncomfortable.",
@@ -1466,7 +1466,7 @@ def _lead_in(state: PatientConsultationState) -> str:
             else:
                 options = [
                     f"I'm sorry you're dealing with {names}. That sounds uncomfortable.",
-                    f"Thank you for sharing that — {names} can be tiring to deal with.",
+                    f"I'm sorry you're dealing with {names}.",
                 ]
         elif kind == "condition":
             options = [_HEALTH_INFO_ACKS["condition"]]
