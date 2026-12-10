@@ -137,8 +137,12 @@ async def _process_turn(
             language=language,
             last_session=last_sess,
         )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception:
+        st_fb = get_state(f"fv:{session_id}", name=resolved_name or None)
+        clean_text = clean_in
+        reply = st_fb.next_question or "I'm right here with you. Tell me a bit more about your symptoms and how long you've had them."
+        topic = st_fb.topic
+        is_emergency = False
 
     if clean_text:
         hist.append({"role": "user", "text": clean_text})

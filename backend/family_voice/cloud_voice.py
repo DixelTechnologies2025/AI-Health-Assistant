@@ -308,13 +308,6 @@ async def generate_voice_turn_reply(
     ]
 
     rag_ctx = ""
-    if st.topic and st.topic != "general":
-        try:
-            rag_ctx = await asyncio.to_thread(
-                _run_pipeline_sync, f"fv:{session_id}", norm, llm_history, CHATGPT_VOICE_STYLE
-            )
-        except Exception:
-            rag_ctx = ""
 
     reply = await chat_reply(
         llm_history,
