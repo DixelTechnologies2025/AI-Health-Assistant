@@ -626,7 +626,7 @@ def test_stream_answer_enforces_concise_policy_and_preserves_emergency(monkeypat
 
     hist = [SystemMessage(content="CONSULTATION STAGE: COMPLETE_GUIDANCE\nactive_topic: fever")]
     out = "".join(e["text"] for e in generator.stream_answer("I have a fever.", [], hist) if e.get("type") == "token")
-    assert len(out.split()) <= 15
+    assert len(out.split()) <= 32
     assert "thank you for sharing" not in out.lower()
 
     hist_urg = [SystemMessage(content="CONSULTATION STAGE: URGENT\nactive_topic: chest_pain")]

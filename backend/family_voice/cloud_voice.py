@@ -178,7 +178,7 @@ def _deterministic_session_recap(
         (t.get("text", "").strip() for t in reversed(turns) if t.get("role") != "user" and t.get("text")),
         "",
     )
-    is_generic = not last_ai or "right here with you" in last_ai.lower()
+    is_generic = not last_ai or any(k in last_ai.lower() for k in ("right here with you", "can't prescribe", "emergency services", "kiran (1800"))
     if is_generic:
         advice_sentence = " We discussed resting well, drinking plenty of fluids, and keeping meals light."
     else:
