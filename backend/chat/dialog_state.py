@@ -439,6 +439,18 @@ def prepare_turn(user_text: str, state: DialogState):
         state.next_question = "Tell me, what problem are you having today?"
         return norm, f'Say exactly: "{caretaker_intro} Tell me, what problem are you having today?"', True
 
+    if not state.topic and re.search(
+        r"\b(?:i(?:'m| am)|feeling|doing)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)\b|\ball\s+good\b|\bno\s+(?:problem|issue|issues|symptoms)\b",
+        norm,
+        re.I,
+    ):
+        state.next_question = ""
+        who = f" {state.name}" if state.name else ""
+        return norm, (
+            f'Say warmly in 1-2 short lines: "That is wonderful to hear{who}! I am glad you are feeling well. '
+            'Let me know anytime if you need help with symptoms, food ideas, or home remedies."'
+        ), True
+
     if GOODBYE.match(norm) or re.match(r"^(?:ok(?:ay)?\s+)?(?:thank\s*you|thanks|thx|dhanyavadalu)(?:\s+(?:so\s+much|very\s+much|asha|doctor|bye|goodbye))?[.!\s]*$", norm, re.I):
         state.next_question = ""
         who = f" {state.name}" if state.name else ""

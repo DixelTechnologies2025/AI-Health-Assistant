@@ -157,6 +157,8 @@ async def _process_turn(
 
         if any(w in low for w in ("bye", "goodbye", "see you", "thank you", "thanks", "dhanyavadalu")):
             reply = f"You are very welcome{who}! Take good care of yourself, and feel free to come back and ask anytime."
+        elif not st_fb.topic and any(w in low for w in ("doing well", "i'm well", "i am well", "i'm good", "i am good", "i'm fine", "i am fine", "feeling good", "feeling well", "all good")):
+            reply = f"That is wonderful to hear{who}! I am glad you are feeling well. Let me know anytime if you need help with symptoms, food ideas, or home remedies."
         elif st_fb.stage == "confirm_solution" and q:
             prob = PROBLEM_SUMMARY.get(tkey, PROBLEM_SUMMARY["general"])
             reply = f"{prob} {q}"
