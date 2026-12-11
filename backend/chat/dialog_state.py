@@ -355,6 +355,8 @@ def register_doc_topics(file_names: list[str]):
     return
 
 
+STRICT_ONLY_ASKED = "Only answer what was specifically asked in 1-2 short lines. Never add unrequested food, remedies, or extra advice."
+
 def _format_note(instr: str, question: str = "") -> str:
     q_part = (
         f'End with this exact single question: "{question}"'
@@ -449,6 +451,31 @@ def prepare_turn(user_text: str, state: DialogState):
         return norm, (
             f'Say warmly in 1-2 short lines: "That is wonderful to hear{who}! I am glad you are feeling well. '
             'Let me know anytime if you need help with symptoms, food ideas, or home remedies."'
+        ), True
+
+    low_clean = norm.lower().strip(" ?!.,")
+    # Handle negative / "nothing wrong" prompts when not answering a specific active symptom slot
+    if not state.topic and low_clean in {
+        "no", "nope", "nah", "nothing", "nothing else", "no problem", "no issues",
+        "not really", "none", "all good", "nothing much", "just checking", "i am fine",
+        "i'm fine", "im fine", "i am good", "i'm good", "im good", "doing well", "no thanks", "no thank you"
+    }:
+        state.next_question = ""
+        who = f" {state.name}" if state.name else ""
+        return norm, (
+            f'Say strictly in 1 short line: "Got it{who}! Let me know anytime if you need help with symptoms, food, or remedies." '
+            "Do NOT ask any follow-up question. Do NOT give unsolicited tips."
+        ), True
+
+    # If consultation is at stage == "done" and user says a negative reply ("no", "nothing", "nope"), close cleanly
+    if state.stage == "done" and low_clean in {"no", "nope", "nah", "nothing", "nothing else", "no thanks", "no thank you", "none", "all good"}:
+        state.topic = None
+        state.pending = None
+        state.next_question = ""
+        who = f" {state.name}" if state.name else ""
+        return norm, (
+            f'Say strictly in 1 short line: "Okay{who}, take good care of yourself! Reach out anytime you need help." '
+            "Do NOT ask any question. Do NOT give extra tips."
         ), True
 
     if GOODBYE.match(norm) or re.match(r"^(?:ok(?:ay)?\s+)?(?:thank\s*you|thanks|thx|dhanyavadalu)(?:\s+(?:so\s+much|very\s+much|asha|doctor|bye|goodbye))?[.!\s]*$", norm, re.I):

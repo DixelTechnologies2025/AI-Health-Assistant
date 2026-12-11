@@ -159,6 +159,8 @@ async def _process_turn(
             reply = f"You are very welcome{who}! Take good care of yourself, and feel free to come back and ask anytime."
         elif not st_fb.topic and any(w in low for w in ("doing well", "i'm well", "i am well", "i'm good", "i am good", "i'm fine", "i am fine", "feeling good", "feeling well", "all good")):
             reply = f"That is wonderful to hear{who}! I am glad you are feeling well. Let me know anytime if you need help with symptoms, food ideas, or home remedies."
+        elif low in ("no", "nope", "nah", "nothing", "nothing else", "no problem", "no issues", "not really", "none", "all good") and (not st_fb.topic or st_fb.stage == "done"):
+            reply = f"Got it{who}! Take care and let me know anytime if you need help."
         elif st_fb.stage == "confirm_solution" and q:
             prob = PROBLEM_SUMMARY.get(tkey, PROBLEM_SUMMARY["general"])
             reply = f"{prob} {q}"
@@ -174,6 +176,8 @@ async def _process_turn(
             else:
                 meal = TIME_FOOD_BY_TOPIC.get(tkey, TIME_FOOD_BY_TOPIC["general"])[_time_slot_ist()]
                 reply = f"{meal} {q}"
+        elif st_fb.stage == "done" and low in ("no", "nope", "nah", "nothing", "nothing else", "none"):
+            reply = f"Okay{who}, take good care of yourself! Reach out anytime you need help."
         elif st_fb.stage == "done" and st_fb.advice_now:
             rem = SINGLE_REMEDY.get(tkey, SINGLE_REMEDY["general"])
             reply = f"{rem} {q}".strip()
