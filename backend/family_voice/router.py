@@ -162,7 +162,7 @@ async def _process_turn(
             reply = f"{prob} {q}"
         elif st_fb.stage == "confirm_food" and q:
             if low in ("no", "nope", "nah", "no thanks", "skip"):
-                reply = f"No problem{who}. {q}"
+                reply = f"No problem{who}. {q}" if not q.lower().startswith("no problem") else q
             else:
                 sol = SOLUTION_TEXT.get(tkey, SOLUTION_TEXT["general"])
                 reply = f"{sol} {q}"
@@ -182,7 +182,7 @@ async def _process_turn(
                 reply = f"Oh no{who}, I am sorry you are dealing with that. {q}"
             elif "temperature" in q.lower():
                 reply = f"Got it{who}. {q}"
-            elif "101" in str(st_fb.facts.get("temp", "")) and tkey == "fever":
+            elif "101" in str(st_fb.facts.get("temp", "")) and tkey == "fever" and st_fb.stage == "triage":
                 reply = f"A 101F fever can wear you out{who}. {q}"
             else:
                 reply = f"Got it{who}. {q}"

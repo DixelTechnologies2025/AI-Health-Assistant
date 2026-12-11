@@ -380,6 +380,28 @@ def _fix_voice_homophones(text: str) -> str:
     return t
 
 
+
+def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
+    low = norm.lower().strip(" ?!.")
+    hist_facts = getattr(state, "all_facts", None) or {}
+    merged = {**hist_facts, **(state.facts or {})}
+    if any(k in low for k in ("my fever temperature", "my temperature", "what fever", "what was my temp")):
+        temp = merged.get("temp")
+        if temp:
+            return f"Your recorded fever temperature in this chat was {temp}."
+        return "You have not shared your temperature reading yet. What is your temperature right now?"
+    if any(k in low for k in ("where the head pain", "where is my headache", "where was my head pain", "head pain for me")):
+        loc = merged.get("loc") or merged.get("location")
+        if loc:
+            return f"You mentioned your headache pain was on your {loc}."
+        return "You have not shared the exact spot yet. Is the pain on one side, forehead, or all over?"
+    if low in ("age", "my age", "what is my age", "how old am i"):
+        age = merged.get("age")
+        if age:
+            return f"Your saved age is {age}."
+        return "I do not have your age saved yet. How old are you?"
+    return None
+
 def prepare_turn(user_text: str, state: DialogState):
     """Returns (normalized_text, notes_for_the_LLM, in_scope). Also sets state.next_question / state.advice_now."""
     from backend.chat.human_style import looks_unclear, clean_user_text, UNCLEAR_REPLY
