@@ -1434,7 +1434,9 @@ def run_pipeline(*args, **kwargs):
     q_raw = args[0] if args else kwargs.get("question", "")
     q_norm = _normalize_medical_typos(q_raw or "")
     if re.match(r"^(?:hi|hello|hey|good morning|good afternoon|good evening)[!.?,\s]*$", q_norm.strip(), re.I):
-        yield {"type": "token", "text": "Hi! How are you feeling today?"}
+        _u = (locals().get("user_name") or locals().get("display_name") or locals().get("patient_name") or "").strip()
+        _who = f" {_u.split()[0].title()}" if _u and _u.lower() not in ("web_guest", "default_user") else ""
+        yield {"type": "token", "text": f"Hi{_who}, I'm right here. Tell me, what problem are you having today?"}
         yield {"type": "done"}
         return
     buf = []
