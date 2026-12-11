@@ -388,7 +388,7 @@ def prepare_turn(user_text: str, state: DialogState):
     state.advice_now = False
     state.next_question = ""
 
-    if looks_unclear(norm):
+    if looks_unclear(norm) and not (state.pending in ("temp", "reading") and re.search(r"\d", norm)):
         state.next_question = UNCLEAR_REPLY
         return norm, f'The words were not clear. Only say: "{UNCLEAR_REPLY}"', True
 

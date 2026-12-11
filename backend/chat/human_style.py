@@ -188,6 +188,8 @@ UNCLEAR_REPLY = "Sorry, I didn't catch that. Could you say it once more?"
 
 
 def looks_unclear(text: str) -> bool:
+    if re.search(r"\b\d{2,3}(?:\.\d)?\b", text or ""):
+        return False
     """True when speech-to-text probably gave garbage (silence hallucinations, noise, 1-letter results)."""
     t = (text or "").strip().lower().strip(" .!?,")
     if len(t) < 2 or t in _WHISPER_JUNK:
