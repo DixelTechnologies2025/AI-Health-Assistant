@@ -151,7 +151,7 @@ async def _process_turn(
                 reply = "Choose light, warm, easy-to-digest meals like khichdi, dal soup, idli, oatmeal, or banana, and sip water or ORS regularly. Avoid spicy, fried, or heavy foods while recovering."
         elif st_fb.next_question:
             display_name = (resolved_name or "").strip()
-            if not display_name and uid and uid.lower() != "web_guest":
+            if not display_name and user_id and user_id.lower() != "web_guest":
                 display_name = uid.split()[0].title()
             who = f" {display_name}" if display_name else ""
             q = st_fb.next_question
@@ -181,7 +181,7 @@ async def _process_turn(
                 reply = f"{empathy}{q}"
         else:
             display_name = (resolved_name or "").strip()
-            if not display_name and uid and uid.lower() != "web_guest":
+            if not display_name and user_id and user_id.lower() != "web_guest":
                 display_name = uid.split()[0].title()
             who = f" {display_name}" if display_name else ""
             temp_note = f" of {st_fb.facts['temp']}" if st_fb.facts.get("temp") else ""
