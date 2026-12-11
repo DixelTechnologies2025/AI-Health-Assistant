@@ -400,7 +400,7 @@ def test_stream_answer_hydration_heart_kidney_and_no_name_error(monkeypatch):
     monkeypatch.setattr(generator, "get_chat_model", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("simulated LLM failure")))
     events_cold = list(generator.stream_answer("I drank cold water while having a fever.", [], hist))
     text_cold = "".join(e["text"] for e in events_cold if e.get("type") == "token")
-    assert "temperature" in text_cold.lower()
+    assert ("since when" in text_cold.lower() or "fever" in text_cold.lower())
 
 
 def test_temperature_clarification_all_variants():

@@ -109,7 +109,7 @@ SLOT_ASK = {
     "detail": "Can you describe the main symptom briefly?",
 }
 SLOT_ASK_BY_TOPIC = {
-    ("fever", "since"): "Since when do you have the fever, and what is your temperature?",
+    ("fever", "since"): "Since when do you have the fever?",
     ("fever", "temp"): "What is your temperature right now?",
     ("fever", "assoc"): "Are you having any body pain, chills, or sore throat?",
     ("headache", "since"): "Since when do you have the headache?",
