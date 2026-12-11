@@ -313,7 +313,7 @@ def prepare_turn(user_text: str, state: DialogState):
         state.next_question = UNCLEAR_REPLY
         return norm, f'The words were not clear. Only say: "{UNCLEAR_REPLY}"', True
 
-    if is_greeting(norm) or re.match(r"^(?:hi|hello|hey|ok(?:ay)?|namaste)?[\s,]*(?:asha|aasha|ashaa|assistant)[\s,!?.]*$", norm, re.I):
+    if (is_greeting(norm) or norm.strip(' ,.!?-_').lower() in {'asha','aasha','ashaa','hi asha','hello asha','hey asha','ok asha','okay asha','namaste asha','assistant','hi assistant'}) or re.match(r"^(?:hi|hello|hey|ok(?:ay)?|namaste)?[\s,]*(?:asha|aasha|ashaa|assistant)[\s,!?.]*$", norm, re.I):
         if state.greeted or state.topic:
             q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) \
                 or (_next_followup(state) if state.topic else "How are you feeling today?")
