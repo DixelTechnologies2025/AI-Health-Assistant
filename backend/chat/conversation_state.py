@@ -865,6 +865,12 @@ def update_state_from_turn(
 ) -> None:
     if isinstance(question, str):
         question = _fix_asr_typos(question)
+    if isinstance(question, str) and re.search(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)\b", question.strip(), re.I):
+        state.active_topic = None
+        if hasattr(state, "pending"):
+            state.pending = None
+        state.next_question = ""
+        return
     if getattr(state, 'pending', None) == 'since' and isinstance(question, str) and question.strip():
         _ok_onset, _onset_msg = is_valid_onset_answer(question)
         if not _ok_onset:

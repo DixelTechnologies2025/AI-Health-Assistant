@@ -478,6 +478,16 @@ def prepare_turn(user_text: str, state: DialogState):
             "Do NOT ask any question. Do NOT give extra tips."
         ), True
 
+    if re.search(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)\b", norm.strip(), re.I):
+        state.topic = None
+        state.pending = None
+        state.next_question = ""
+        who = f" {state.name}" if state.name else ""
+        return norm, (
+            f'Say warmly in 1 short line: "That is wonderful to hear{who}! I am glad you are feeling well." '
+            "Do NOT ask when a symptom started. Do NOT give unsolicited tips."
+        ), True
+
     if state.pending == "since":
         _low_s = norm.lower().strip(" ?!.,")
         if re.search(r"\b(?:tomorrow|tommorow|tomorow|tommrow|next\s+day|next\s+week)\b", _low_s):
