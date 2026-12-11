@@ -863,13 +863,13 @@ def update_state_from_turn(
     question: str,
     history: list[dict],
 ) -> None:
-    if isinstance(text, str):
-        text = _fix_asr_typos(text)
-    if getattr(state, 'pending', None) == 'since' and isinstance(text, str) and text.strip():
-        _ok_onset, _onset_msg = is_valid_onset_answer(text)
+    if isinstance(question, str):
+        question = _fix_asr_typos(question)
+    if getattr(state, 'pending', None) == 'since' and isinstance(question, str) and question.strip():
+        _ok_onset, _onset_msg = is_valid_onset_answer(question)
         if not _ok_onset:
             state.next_question = _onset_msg
-            return state
+            return
     # Bypass intake questions when user asks a direct medical question
     if re.search(r"\b(?:what|why|how|when|can i|should i|is it ok|is it safe|which medicine|what medicine)\b|\?", (question or "").lower()):
         state.guidance_given = True
