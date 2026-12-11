@@ -385,7 +385,7 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
     low = norm.lower().strip(" ?!.")
     hist_facts = getattr(state, "all_facts", None) or {}
     merged = {**hist_facts, **(state.facts or {})}
-    if any(k in low for k in ("my fever temperature", "my temperature", "what fever", "what was my temp")):
+    if any(k in low for k in ("my fever temperature", "my temperature", "what is temperature", "what temperature", "tell my temperature", "tell me my temperature", "what was my temp", "my temp")):
         temp = merged.get("temp")
         if temp:
             return f"Your recorded fever temperature in this chat was {temp}."
@@ -401,6 +401,10 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
             return f"Your saved age is {age}."
         return "I do not have your age saved yet. How old are you?"
     return None
+
+def _snapshot_facts(state):
+    if getattr(state, 'facts', None):
+        state.all_facts = {**getattr(state, 'all_facts', {}), **state.facts}
 
 def prepare_turn(user_text: str, state: DialogState):
     """Returns (normalized_text, notes_for_the_LLM, in_scope). Also sets state.next_question / state.advice_now."""
