@@ -469,12 +469,12 @@ def detect_emergency_symptoms(question: str) -> bool:
 
 
 def detect_allowed_topic(text: str) -> str | None:
-    question = re.sub(r"\bwestern\s+day\b|\bvested\s+debt\b|\byester\s+day\b", "yesterday", question, flags=re.I)
-    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*one\b", "101", question, flags=re.I)
-    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*two\b", "102", question, flags=re.I)
-    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*three\b", "103", question, flags=re.I)
-    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*four\b", "104", question, flags=re.I)
-    question = re.sub(r"\bhome\s+(?:reminisc\w*|remid\w*|remad\w*|remedi\w*)\b", "home remedies", question, flags=re.I)
+    text = re.sub(r"\bwestern\s+day\b|\bvested\s+debt\b|\byester\s+day\b", "yesterday", text, flags=re.I)
+    text = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*one\b", "101", text, flags=re.I)
+    text = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*two\b", "102", text, flags=re.I)
+    text = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*three\b", "103", text, flags=re.I)
+    text = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*four\b", "104", text, flags=re.I)
+    text = re.sub(r"\bhome\s+(?:reminisc\w*|remid\w*|remad\w*|remedi\w*)\b", "home remedies", text, flags=re.I)
     norm_text = normalize_patient_text(text)
     cat = detect_category(norm_text)
     return cat.key if cat else None
@@ -992,7 +992,13 @@ def _raw_run_pipeline(
 
     # 4. Update structured per-conversation patient state
     if not state.active_topic:
-        recovered_topic = get_active_topic(question, conversation)
+        question = re.sub(r"\bwestern\s+day\b|\bvested\s+debt\b|\byester\s+day\b", "yesterday", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*one\b", "101", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*two\b", "102", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*three\b", "103", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*four\b", "104", question, flags=re.I)
+    question = re.sub(r"\bhome\s+(?:reminisc\w*|remid\w*|remad\w*|remedi\w*)\b", "home remedies", question, flags=re.I)
+    recovered_topic = get_active_topic(question, conversation)
         if recovered_topic:
             state.active_topic = recovered_topic
     update_state_from_turn(state, question, history)
