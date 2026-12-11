@@ -1,3 +1,4 @@
+from backend.chat.greeting_engine import match_conversational_greeting
 import difflib
 
 _MEDICAL_VOCAB = {
@@ -1434,6 +1435,26 @@ def run_pipeline(*args, **kwargs):
     """Stream natural 3-5 sentence (<=75 words) replies unified across chat & voice."""
     q_raw = args[0] if args else kwargs.get("question", "")
     q_norm = _normalize_medical_typos(q_raw or "")
+    # _unified_greeting_and_continuity_engine
+    _hist_arg = kwargs.get("history") if "history" in kwargs else (args[1] if len(args) > 1 else [])
+    _cid_arg = kwargs.get("conversation_id") if "conversation_id" in kwargs else (args[2] if len(args) > 2 else None)
+    _st_obj = None
+    if _cid_arg:
+        try:
+            _st_obj = get_or_create_state(_cid_arg)
+        except Exception:
+            _st_obj = None
+    _g_match = match_conversational_greeting(q_norm or q_raw or "", history=_hist_arg, state=_st_obj)
+    if _g_match is not None:
+        _g_reply, _clear_topic = _g_match
+        if _clear_topic and _st_obj is not None:
+            _st_obj.active_topic = None
+            if hasattr(_st_obj, "pending"):
+                _st_obj.pending = None
+            _st_obj.next_question = ""
+        yield {"type": "token", "text": _g_reply}
+        yield {"type": "done"}
+        return
     # _top_wellbeing_greeting_priority
     if re.match(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)[\s!?.]*$", (q_norm or "").strip(), re.I):
         _cid = kwargs.get("conversation_id") or (args[2] if len(args) > 2 else None)

@@ -1,3 +1,4 @@
+from backend.chat.greeting_engine import match_conversational_greeting
 # disease_registry.py - Modular disease category registry for active & future clinical domains.
 #
 # Design:
