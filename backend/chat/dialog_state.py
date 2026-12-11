@@ -478,6 +478,22 @@ def prepare_turn(user_text: str, state: DialogState):
             "Do NOT ask any question. Do NOT give extra tips."
         ), True
 
+    if state.pending == "since":
+        _low_s = norm.lower().strip(" ?!.,")
+        if re.search(r"\b(?:tomorrow|tommorow|tomorow|tommrow|next\s+day|next\s+week)\b", _low_s):
+            q = "That sounds like a future time. When did it actually start — today, yesterday, or this morning?"
+            state.next_question = q
+            return norm, f'Say politely in 1 short line: "{q}"', True
+        if not re.search(
+            r"\b(?:today|yesterday|yestraday|yesatraday|tonight|last\s+night|this\s+morning|this\s+evening|"
+            r"this\s+afternoon|morning|evening|afternoon|night|just\s+now|now|since|"
+            r"\d+\s*(?:day|days|hr|hrs|hour|hours|week|weeks)(?:\s+ago)?|one\s+day\s+ago|two\s+days\s+ago|a\s+day\s+ago)\b",
+            _low_s,
+        ):
+            q = "I only caught an unrelated reply. When did it start — for example today, yesterday, or this morning?"
+            state.next_question = q
+            return norm, f'Say politely in 1 short line: "{q}"', True
+
     if GOODBYE.match(norm) or re.match(r"^(?:ok(?:ay)?\s+)?(?:thank\s*you|thanks|thx|dhanyavadalu)(?:\s+(?:so\s+much|very\s+much|asha|doctor|bye|goodbye))?[.!\s]*$", norm, re.I):
         state.next_question = ""
         who = f" {state.name}" if state.name else ""

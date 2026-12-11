@@ -16,14 +16,31 @@ from __future__ import annotations
 def _fix_asr_typos(text: str) -> str:
     t = text
     for bad, good in (
-        ("tommorow", "tomorrow"),
-        ("tomorow", "tomorrow"),
         ("yestraday", "yesterday"),
+        ("yesatraday", "yesterday"),
+        ("yestrday", "yesterday"),
         ("yesanksa", "yes"),
         ("fiware", "fever"),
     ):
         t = t.replace(bad, good).replace(bad.capitalize(), good.capitalize())
     return t
+
+_VALID_ONSET_RE = re.compile(
+    r"\b(?:today|yesterday|yestraday|yesatraday|tonight|last\s+night|this\s+morning|this\s+evening|"
+    r"this\s+afternoon|morning|evening|afternoon|night|just\s+now|now|few\s+hours|couple\s+of\s+hours|"
+    r"since|\d+\s*(?:day|days|hr|hrs|hour|hours|week|weeks|month|months)(?:\s+ago)?|"
+    r"one\s+day\s+ago|two\s+days\s+ago|three\s+days\s+ago|a\s+day\s+ago|an\s+hour\s+ago)\b",
+    re.I,
+)
+_FUTURE_ONSET_RE = re.compile(r"\b(?:tomorrow|tommorow|tomorow|tommrow|next\s+day|next\s+week|later)\b", re.I)
+
+def is_valid_onset_answer(text: str) -> tuple[bool, str]:
+    t = _fix_asr_typos((text or "").strip())
+    if _FUTURE_ONSET_RE.search(t):
+        return False, "That sounds like a future time. When did the symptoms actually start — for example today, yesterday, or this morning?"
+    if _VALID_ONSET_RE.search(t):
+        return True, t
+    return False, "I didn't catch when it started. Could you tell me if it began today, yesterday, this morning, or a few days ago?"
 
 
 import re
@@ -844,6 +861,13 @@ def update_state_from_turn(
     question: str,
     history: list[dict],
 ) -> None:
+    if isinstance(text, str):
+        text = _fix_asr_typos(text)
+    if getattr(state, 'pending', None) == 'since' and isinstance(text, str) and text.strip():
+        _ok_onset, _onset_msg = is_valid_onset_answer(text)
+        if not _ok_onset:
+            state.next_question = _onset_msg
+            return state
     # Bypass intake questions when user asks a direct medical question
     if re.search(r"\b(?:what|why|how|when|can i|should i|is it ok|is it safe|which medicine|what medicine)\b|\?", (question or "").lower()):
         state.guidance_given = True

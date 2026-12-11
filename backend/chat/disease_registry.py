@@ -451,7 +451,7 @@ def detect_category(text: str) -> DiseaseCategory | None:
     for cat in get_active_categories():
         score, _ = _score_and_position(cat, cleaned)
         _q_low = (locals().get("query") or locals().get("text") or locals().get("message") or locals().get("user_message") or "").lower().strip(" ?!.,")
-        if _q_low in {"iam fine", "i am fine", "i'm fine", "im fine", "iam good", "i am good", "i'm good", "im good", "doing well", "all good", "no", "nope", "nah", "nothing", "nothing else", "no problem", "no thanks", "no thank you", "none", "asha", "hi asha", "hello asha", "haa", "haan"}:
+        if _q_low in {"iam fine", "i am fine", "i'm fine", "im fine", "iam good", "i am good", "i'm good", "im good", "doing well", "iam doing well", "i am doing well", "im doing well", "i'm doing well", "all good", "no", "nope", "nah", "nothing", "nothing else", "no problem", "no thanks", "no thank you", "none", "asha", "hi asha", "hello asha", "haa", "haan"}:
             pass
         elif score > best_score:
             best_score = score
