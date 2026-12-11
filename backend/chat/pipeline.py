@@ -1442,17 +1442,21 @@ def run_pipeline(*args, **kwargs):
     # _pipeline_wellbeing_reply
     if re.match(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)[\s!?.]*$", (q_norm or "").strip(), re.I):
         yield {"type": "token", "text": "That's wonderful! I'm glad to hear you're doing well."}
+        yield {"type": "done"}
         return
     # _direct_post_triage_safety_and_empathy
     _ql = (q_norm or "").strip().lower()
     if re.search(r"\b(?:same\s+question|again\s+and\s+again|already\s+told|repeating)\b", _ql):
         yield {"type": "token", "text": "I'm really sorry for repeating myself — I have your details noted. Tell me what you'd like help with next, such as food, home care, or when to see a doctor."}
+        yield {"type": "done"}
         return
     if re.search(r"\b(?:two|2|double|extra|multiple)\s+(?:tablet|tablets|pill|pills|dose|doses|paracetamol|crocin|dolo)\b", _ql):
         yield {"type": "token", "text": "Please do not take two tablets together or double your dose without checking with a doctor or pharmacist, as taking too much fever medicine can harm your liver or stomach. Follow the exact single dose on the label or your prescription."}
+        yield {"type": "done"}
         return
     if re.search(r"\b(?:rub|rubbing|apply)\s+(?:rubbing\s+)?alcohol\b", _ql):
         yield {"type": "token", "text": "No — please do not rub alcohol on the body to bring down a fever. Alcohol can absorb through the skin or be inhaled and cause serious toxicity; use a lukewarm water sponge instead."}
+        yield {"type": "done"}
         return
     buf = []
     other_events = []
