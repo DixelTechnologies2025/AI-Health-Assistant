@@ -140,7 +140,22 @@ async def _process_turn(
     except Exception:
         st_fb = get_state(f"fv:{session_id}", name=resolved_name or None)
         clean_text = clean_in
-        reply = st_fb.next_question or "I'm right here with you. Tell me a bit more about your symptoms and how long you've had them."
+        low = clean_in.lower()
+        last_bot = (hist[-1]["text"].lower() if hist and hist[-1].get("role") == "assistant" else "")
+        if any(w in low for w in ("bye", "goodbye", "see you", "thank you", "thanks")):
+            reply = f"Take care{(' ' + resolved_name) if resolved_name else ''}! Rest well, stay hydrated, and reach out anytime if you need help."
+        elif any(w in low for w in ("food", "eat", "eating", "diet", "meal", "hungry")) or ("food idea" in last_bot and low.strip(" .!") in ("yes", "yeah", "sure", "ok", "okay", "please")):
+            if st_fb.topic == "fever":
+                reply = "During a fever, stick to warm, light, easy-to-digest foods like soft khichdi, rice porridge, clear vegetable or dal soup, toast, banana, and plenty of water or ORS. Avoid oily, spicy, or heavy foods until your appetite returns."
+            else:
+                reply = "Choose light, warm, easy-to-digest meals like khichdi, dal soup, idli, oatmeal, or banana, and sip water or ORS regularly. Avoid spicy, fried, or heavy foods while recovering."
+        elif st_fb.next_question:
+            reply = st_fb.next_question
+        elif st_fb.topic == "fever":
+            temp_note = f" ({st_fb.facts['temp']})" if st_fb.facts.get("temp") else ""
+            reply = f"Since you have a fever{temp_note} and have answered all my questions, rest in a cool room, drink plenty of water or ORS, eat light foods like khichdi or soup, and use a lukewarm sponge if uncomfortable. Seek medical care right away if fever crosses 103°F, lasts beyond 3 days, or causes severe weakness."
+        else:
+            reply = "Rest well, stay hydrated with water or ORS, and eat light meals while monitoring your symptoms. Please consult a doctor if symptoms worsen or do not improve."
         topic = st_fb.topic
         is_emergency = False
 

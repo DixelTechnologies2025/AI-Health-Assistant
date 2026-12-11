@@ -96,9 +96,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
             break
         except Exception as exc:
             last_exc = exc
-            if "model_not_found" in str(exc) or "404" in str(exc):
-                continue
-            raise
+            continue
     if resp is None:
         raise last_exc or RuntimeError("All Groq models failed")
     usage = getattr(resp, "usage", None)
