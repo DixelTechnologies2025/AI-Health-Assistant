@@ -779,12 +779,13 @@ export class App {
     const userText = (turn?.transcript || '').trim();
     const aiText = (turn?.reply_text || '').trim();
     if (!userText && !aiText) return;
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     this.started.set(true);
     this.activeSection.set('Chat');
     this.messages.update((list) => [
       ...list,
-      ...(userText ? [{ role: 'user' as const, text: userText, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }] : []),
-      ...(aiText ? [{ role: 'assistant' as const, text: aiText, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }] : []),
+      ...(userText ? [{ role: 'user' as const, text: userText, time: now, sources: [], steps: [], blocked: false, suggestions: [] }] : []),
+      ...(aiText ? [{ role: 'assistant' as const, text: aiText, time: now, sources: [], steps: [], blocked: false, suggestions: [] }] : []),
     ]);
   }
 
