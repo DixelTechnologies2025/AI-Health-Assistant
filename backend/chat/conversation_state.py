@@ -852,11 +852,24 @@ def _split_glued_tokens(text: str) -> str:
     return " ".join(t.split())
 
 
+def _preserve_primary_fever_topic(state, user_text: str) -> None:
+    if state is None:
+        return
+    prev_topic = (getattr(state, "active_topic", None) or "").strip().lower()
+    if prev_topic == "fever" and re.search(
+        r"\b(?:body\s*pain|body\s*pains|body\s*ache|chills|shivering|sore\s*throat|headache|weakness|fatigue)\b",
+        user_text or "",
+        re.I,
+    ):
+        state.active_topic = "fever"
+
+
 def update_state_from_turn(
     state: PatientConsultationState,
     question: str,
     history: list[dict],
 ) -> None:
+    _prev_topic_before = getattr(state, "active_topic", None)
     if isinstance(question, str):
         question = _fix_asr_typos(question)
     if isinstance(question, str) and re.search(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)\b", question.strip(), re.I):
@@ -864,11 +877,15 @@ def update_state_from_turn(
         if hasattr(state, "pending"):
             state.pending = None
         state.next_question = ""
+        if _prev_topic_before == "fever":
+            _preserve_primary_fever_topic(state, question)
         return
     if getattr(state, 'pending', None) == 'since' and isinstance(question, str) and question.strip():
         _ok_onset, _onset_msg = is_valid_onset_answer(question)
         if not _ok_onset:
             state.next_question = _onset_msg
+            if _prev_topic_before == "fever":
+                _preserve_primary_fever_topic(state, question)
             return
     # Bypass intake questions when user asks a direct medical question
     if re.search(r"\b(?:what|why|how|when|can i|should i|is it ok|is it safe|which medicine|what medicine)\b|\?", (question or "").lower()):
@@ -895,6 +912,8 @@ def update_state_from_turn(
         state.pending_slot = "confirm_breathing_emergency"
         state.ambiguous_clarification = "breathing"
         state.previous_answers.append(question.strip())
+        if _prev_topic_before == "fever":
+            _preserve_primary_fever_topic(state, question)
         return
     if state.pending_slot == "confirm_breathing_emergency":
         if _parse_yes_no(_raw_norm) is False or "no breathing" in _raw_norm:
@@ -902,6 +921,8 @@ def update_state_from_turn(
             state.ambiguous_clarification = None
             state.warning_checked = True
             state.previous_answers.append("No breathing difficulty")
+            if _prev_topic_before == "fever":
+                _preserve_primary_fever_topic(state, question)
             return
 
     # 2. Ambiguous bare "pain" -> clarify without losing state
@@ -909,6 +930,8 @@ def update_state_from_turn(
         state.pending_slot = "clarify_pain"
         state.ambiguous_clarification = "pain"
         state.previous_answers.append(question.strip())
+        if _prev_topic_before == "fever":
+            _preserve_primary_fever_topic(state, question)
         return
     if state.pending_slot == "clarify_pain":
         if _parse_yes_no(_raw_norm) is False:
@@ -916,6 +939,8 @@ def update_state_from_turn(
             state.ambiguous_clarification = None
             state.warning_checked = True
             state.previous_answers.append("No severe/specific pain")
+            if _prev_topic_before == "fever":
+                _preserve_primary_fever_topic(state, question)
             return
         state.ambiguous_clarification = None
         state.pending_slot = None
@@ -1144,6 +1169,8 @@ _SLOT_QUESTIONS = {
 }
 
 
+    if _prev_topic_before == "fever":
+        _preserve_primary_fever_topic(state, question)
 def _slot_filled(state: PatientConsultationState, c: Complaint, slot: str) -> bool:
     if slot in c.skipped:
         return True
