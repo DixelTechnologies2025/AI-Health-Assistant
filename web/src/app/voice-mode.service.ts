@@ -664,7 +664,7 @@ export class VoiceModeService {
     await this.start(onTranscript, onTurnComplete);
     if (this.state() === 'listening') {
       const { userName } = this.getUserContext();
-      const greet = userName ? `Yes ${userName}, I am listening.` : 'Yes, I am listening.';
+      const greet = userName ? `Yes ${userName}, Hi, I am listening. What is the problem?` : 'Hi, Hi, I am listening. What is the problem? What is the problem?';
       await this.speak(greet);
     }
   }
