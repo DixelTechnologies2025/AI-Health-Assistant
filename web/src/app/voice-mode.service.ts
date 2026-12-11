@@ -59,6 +59,8 @@ export class VoiceModeService {
   private processor?: ScriptProcessorNode;
   private pcmChunks: Float32Array[] = [];
   private liveSpeechRec?: any;
+  private wakeWordRec?: any;
+  readonly wakeWordActive = signal(false);
   private activeAudio?: HTMLAudioElement;
   private speakRequestId = 0;
   private rafId?: number;
@@ -73,6 +75,7 @@ export class VoiceModeService {
     onTranscript: (text: string) => void,
     onTurnComplete?: (turn: FamilyVoiceTurnResponse) => void,
   ): Promise<void> {
+    this.stopWakeWordStandby();
     this.onTranscriptCb = onTranscript;
     this.onTurnCompleteCb = onTurnComplete;
     this.familySessionId = `fv_${Date.now()}`;
@@ -582,6 +585,81 @@ export class VoiceModeService {
     if (/\b(112|108|emergency|nearest hospital|right away|immediately)\b/.test(low)) return 'serious';
     if (/\b(pain|fever|hurt|uncomfortable|rest|hydrate)\b/.test(low)) return 'empathetic';
     return 'calm';
+  }
+
+  startWakeWordStandby(
+    onTranscript: (text: string) => void,
+    onTurnComplete?: (turn: FamilyVoiceTurnResponse) => void,
+  ): void {
+    if (this.active() || typeof window === 'undefined') return;
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    this.stopWakeWordStandby();
+    try {
+      const rec = new SR();
+      rec.lang = this.selectedVoiceId().startsWith('te_') ? 'te-IN' : 'en-IN';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (event: any) => {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const heard = String(event.results[i][0]?.transcript || '').toLowerCase().trim();
+          if (/\b(asha|aasha|hey asha|hi asha|ash)\b/.test(heard)) {
+            this.stopWakeWordStandby();
+            void this.activateByWakeWord(onTranscript, onTurnComplete);
+            return;
+          }
+        }
+      };
+      rec.onend = () => {
+        if (this.wakeWordActive() && !this.active()) {
+          setTimeout(() => {
+            try {
+              rec.start();
+            } catch {}
+          }, 300);
+        }
+      };
+      rec.onerror = () => {};
+      rec.start();
+      this.wakeWordRec = rec;
+      this.wakeWordActive.set(true);
+    } catch {
+      this.wakeWordActive.set(false);
+    }
+  }
+
+  stopWakeWordStandby(): void {
+    this.wakeWordActive.set(false);
+    try {
+      this.wakeWordRec?.stop();
+    } catch {}
+    this.wakeWordRec = undefined;
+  }
+
+  async activateByWakeWord(
+    onTranscript: (text: string) => void,
+    onTurnComplete?: (turn: FamilyVoiceTurnResponse) => void,
+  ): Promise<void> {
+    await this.start(onTranscript, onTurnComplete);
+    if (this.state() === 'listening') {
+      const { userName } = this.getUserContext();
+      const greet = userName ? `Yes ${userName}, I am listening.` : 'Yes, I am listening.';
+      await this.speak(greet);
+    }
+  }
+
+  checkAutoStartFromUrl(
+    onTranscript: (text: string) => void,
+    onTurnComplete?: (turn: FamilyVoiceTurnResponse) => void,
+  ): boolean {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') !== 'asha') return false;
+    params.delete('autostart');
+    const cleanUrl = `${window.location.pathname}${params.toString() ? '?' + params.toString() : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
+    void this.activateByWakeWord(onTranscript, onTurnComplete);
+    return true;
   }
 
   exit(): void {

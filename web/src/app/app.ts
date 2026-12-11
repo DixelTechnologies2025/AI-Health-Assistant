@@ -212,6 +212,20 @@ export class App {
     this.restoreFromStorage();
     this.restoreAuthSession();
     if (typeof window !== 'undefined') {
+      const autoStarted = this.voiceMode.checkAutoStartFromUrl(
+        () => {},
+        (turn) => this.handleWakeWordTurn(turn),
+      );
+      if (autoStarted) {
+        this.voicePageOpen.set(true);
+      } else {
+        this.voiceMode.startWakeWordStandby(
+          () => {},
+          (turn) => this.handleWakeWordTurn(turn),
+        );
+      }
+    }
+    if (typeof window !== 'undefined') {
       this.greetingTimer = setInterval(() => {
         const h = new Date().getHours();
         if (this.currentHour() !== h) {
@@ -761,11 +775,28 @@ export class App {
     this.startFallbackVoiceMode();
   }
 
+  private handleWakeWordTurn(turn: any): void {
+    const userText = (turn?.transcript || '').trim();
+    const aiText = (turn?.reply_text || '').trim();
+    if (!userText && !aiText) return;
+    this.started.set(true);
+    this.activeSection.set('Chat');
+    this.messages.update((list) => [
+      ...list,
+      ...(userText ? [{ role: 'user' as const, text: userText, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }] : []),
+      ...(aiText ? [{ role: 'assistant' as const, text: aiText, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }] : []),
+    ]);
+  }
+
   protected exitVoiceSection(): void {
     this.liveActive = false;
     this.voiceLive.stop();
     this.voiceMode.exit();
     this.voicePageOpen.set(false);
+    this.voiceMode.startWakeWordStandby(
+      () => {},
+      (turn) => this.handleWakeWordTurn(turn),
+    );
     if (this.messages().length > 0) {
       this.started.set(true);
       this.activeSection.set('Chat');
