@@ -27,13 +27,7 @@ def _fix_asr_typos(text: str) -> str:
         t = t.replace(bad, good).replace(bad.capitalize(), good.capitalize())
     return t
 
-_VALID_ONSET_RE = re.compile(
-    r"\b(?:today|yesterday|yestraday|yesatraday|tonight|last\s+night|this\s+morning|this\s+evening|"
-    r"this\s+afternoon|morning|evening|afternoon|night|just\s+now|now|few\s+hours|couple\s+of\s+hours|"
-    r"since|\d+\s*(?:day|days|hr|hrs|hour|hours|week|weeks|month|months)(?:\s+ago)?|"
-    r"one\s+day\s+ago|two\s+days\s+ago|three\s+days\s+ago|a\s+day\s+ago|an\s+hour\s+ago)\b",
-    re.I,
-)
+_VALID_ONSET_RE = re.compile(r"\b(?:today|yesterday|yestraday|yesatraday|tonight|last\s+night|this\s+morning|this\s+evening|this\s+afternoon|morning|evening|afternoon|night|just\s+now|now|since|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|few|couple(?:\s+of)?)\s*(?:day|days|night|nights|hr|hrs|hour|hours|week|weeks|month|months)(?:\s+ago)?)\b", re.I)
 _FUTURE_ONSET_RE = re.compile(r"\b(?:tomorrow|tommorow|tomorow|tommrow|next\s+day|next\s+week|later)\b", re.I)
 
 def is_valid_onset_answer(text: str) -> tuple[bool, str]:
