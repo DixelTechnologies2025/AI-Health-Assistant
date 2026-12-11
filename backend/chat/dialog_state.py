@@ -324,11 +324,12 @@ def prepare_turn(user_text: str, state: DialogState):
         state.next_question = "How are you feeling today?"
         return norm, f'Say exactly: "{hello} How are you feeling today?"', True
 
-    if GOODBYE.match(norm):
+    if GOODBYE.match(norm) or re.match(r"^(?:ok(?:ay)?\s+)?(?:thank\s*you|thanks|thx|dhanyavadalu)(?:\s+(?:so\s+much|very\s+much|asha|doctor|bye|goodbye))?[.!\s]*$", norm, re.I):
         state.next_question = ""
+        who = f" {state.name}" if state.name else ""
         return norm, (
-            'FORMAT: reply in 1 short warm sentence (under 14 words), like '
-            '"Take care and rest well. I am here whenever you need me." '
+            f'FORMAT: reply in 1 short warm sentence (under 14 words), like '
+            f'"You\'re welcome{who}! Take care and rest well. Bye!" '
             "Do NOT ask a question. Do NOT give medical tips."
         ), True
 

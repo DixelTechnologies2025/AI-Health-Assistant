@@ -389,7 +389,13 @@ export class VoiceModeService {
       ]);
       this.onTranscriptCb?.(text);
       this.onTurnCompleteCb?.(turn);
+      const isClosingTurn = /^(?:ok(?:ay)?\s+)?(?:thank\s*you|thanks|thx|bye|goodbye|see\s+you|take\s+care)\b/i.test(text.trim());
       await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.spoken_text || turn.reply_text);
+      if (isClosingTurn) {
+        setTimeout(() => {
+          if (this.active()) this.stop();
+        }, 2800);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Voice request failed';
       this.errorMessage.set(`Voice error (${msg}). Retrying...`);
@@ -657,10 +663,15 @@ export class VoiceModeService {
     this.wakeWordRec = undefined;
   }
 
+  private lastWakeActivateAt = 0;
+
   async activateByWakeWord(
     onTranscript: (text: string) => void,
     onTurnComplete?: (turn: FamilyVoiceTurnResponse) => void,
   ): Promise<void> {
+    const now = Date.now();
+    if (this.active() || now - this.lastWakeActivateAt < 4000) return;
+    this.lastWakeActivateAt = now;
     await this.start(onTranscript, onTurnComplete);
     if (this.state() === 'listening') {
       const { userName } = this.getUserContext();
