@@ -24,6 +24,16 @@ def _strip_punct(s: str) -> str:
     return re.sub(r"[!.?,;:\s]+$", "", s.strip()).lower()
 
 
+def _has_active_triage_question(state: Any) -> bool:
+    if state is None:
+        return False
+    for attr in ("pending_slot", "pending", "next_question"):
+        val = getattr(state, attr, None)
+        if isinstance(val, str) and val.strip():
+            return True
+    return False
+
+
 def _has_prior_assistant_turn(history: Optional[List[dict]]) -> bool:
     if not history:
         return False
@@ -365,7 +375,9 @@ def match_conversational_greeting(
     if re.match(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i'?m|i\s+am|iam)\s+(?:okay|ok|alright)$", low):
         return "That's good. How can I help?", True
 
-    # --- Category 5: Short and confusing messages ---
+    # --- Category 5: Short and confusing messages (only when NOT answering a pending triage question) ---
+    if _has_active_triage_question(state):
+        return None
     if re.match(r"^hm+$", low):
         return "Take your time. What's on your mind?", False
 
