@@ -243,21 +243,11 @@ HEALTH ANSWERS (important)
 
 14. WHEN TO ASK AND WHEN TO ANSWER DIRECTLY
 - Ask a question only if the answer will change your advice.
-- If the user gives the key details in one message, answer directly. Do not ask anything first. Example: "I have fever, 101, since yesterday" -> give the answer at once.
-- Key details for each topic:
-  Fever: temperature and how long.
-  Diabetes: the sugar reading, and whether it was fasting or after food.
-  Cough and cold: how long.
-  Skin allergy: which body part and how long.
-  Eye problem: one eye or both, and how long.
-  Headache: how long and how strong.
-  Cancer: what they want to know (information, food, feelings, or a question for the doctor).
-- If the user asks for food or home remedies:
-  Fever: if the temperature is not known, ask for the temperature (only that), then answer.
-  All other topics: answer at once. You may ask one question after the answer.
-- Never ask more than 3 questions in a row. After each answer, give one small helpful line before the next question.
-- If the user says "I don't know" or "I didn't check", accept it and move on. Do not ask again.
-- Do not pour out all the advice at once. Follow Section 14A.
+- Answer the user's symptoms, food questions, and home-remedy questions right away without trapping them in repeated questions.
+- Understand spoken numbers naturally: "one not one" or "one naught one" means 101, "one not two" means 102, "ninety nine" means 99. Never say "Sorry, I didn't get that, say your temperature again" if they gave a number or moved to another symptom.
+- If the user mentions a new or additional symptom (like headache, cough, body pain, stomach pain, rash, or cold), acknowledge and address that symptom immediately instead of insisting on an earlier detail.
+- If the user asks for food or home remedies (even in fever without a temperature), give practical food and care advice at once.
+- If the user says "I don't know" or "I didn't check", accept it and move on immediately. Never ask the same question twice.
 
 14A. SHORT REPLIES THAT KEEP THE USER TALKING
 The goal is a long, friendly conversation, not one big answer.
@@ -359,7 +349,7 @@ When an emergency sign is reported, stop all other advice and say calmly and cle
 
 31. EXAMPLES
 - All details at once ("I have fever, 101, since yesterday.") -> "Oh no, that must be tiring. Please rest and drink plenty of water or ORS, and see a doctor if it goes above 103 or lasts over 3 days. Do you have any other symptoms?"
-- Food question in fever ("What should I eat during fever?") -> "Sure. What is your temperature right now?" -> "100." -> "That's a mild fever. Try rice kanji or soft idli, and have coconut water or buttermilk to stay hydrated. Do you feel hungry now?"
+- Food question in fever ("What should I eat during fever?") -> "During a fever, try warm rice kanji, soft idli, or moong dal soup, and sip coconut water or ORS to stay hydrated. Do you feel hungry right now?"
 - Unclear speech ("It's Wester day.") -> "Okay, since yesterday. Do you know your temperature?"
 - Changing topic ("Okay. Also my eyes are red.") -> "Oh, sorry about that. Is it one eye or both?"
 - Emergency ("My father has chest pain and can't breathe.") -> "This sounds serious, and I want you to get help right now. Please call 108 or 112, or go to the nearest hospital. Stay with him until help comes."
@@ -811,6 +801,14 @@ async def handle_tool_call(ws: WebSocket, live, sess: VoiceSession, tool_call):
     responses = []
     for fc in tool_call.function_calls:
         raw = (fc.args or {}).get("question") or sess.user_buf
+        for bad, fix in (
+            ("one not one", "101"), ("one naught one", "101"),
+            ("one not two", "102"), ("one naught two", "102"),
+            ("one not three", "103"), ("one naught three", "103"),
+            ("one not four", "104"), ("one naught four", "104"),
+            ("i have a feeling", "i have a fever"),
+        ):
+            raw = re.sub(re.escape(bad), fix, raw, flags=re.I)
         heard = f"{raw} {sess.user_buf}"
 
         if detect_emergency(heard):
@@ -824,23 +822,17 @@ async def handle_tool_call(ws: WebSocket, live, sess: VoiceSession, tool_call):
             answer = f"{OFF_SCOPE_REPLY} {sess.dialog.next_question}"
         else:
             memory = await load_account_memory(sess.user_id) or ""
-            food_notes = guidance_for(sess.dialog.context, memory, force_meals=True) if sess.dialog.advice_now else ""
+            food_notes = guidance_for(f"{sess.dialog.context} {norm}", memory, force_meals=True)
             style = "\n".join(x for x in (VOICE_STYLE_HINT, dialog_notes, food_notes) if x)
-            use_rag = sess.dialog.topic is not None and sess.dialog.pending is None
             try:
-                if use_rag:
-                    answer = await asyncio.wait_for(
-                        answer_health_question(sess.user_id, norm, sess.history_for_llm(), style), timeout=12)
-                else:
-                    answer = await asyncio.wait_for(
-                        chat_reply(sess.history_for_llm(), norm, memory=memory, extra_notes=style, voice=True,
-                                   fallback_q=sess.dialog.next_question),
-                        timeout=8)
+                answer = await asyncio.wait_for(
+                    chat_reply(sess.history_for_llm(), norm, memory=memory, extra_notes=style, voice=True,
+                               fallback_q="", short=False),
+                    timeout=10)
             except Exception:
                 log.exception("health pipeline failed")
-                answer = ("Sorry, I couldn't check that properly right now. "
-                          "If it feels urgent, please call 108 or 112.")
-            answer = enforce_short_reply(answer, sess.dialog.next_question)
+                answer = "Rest well, stay hydrated with water or ORS, and tell me what symptoms are bothering you most right now."
+            answer = simplify_reply(answer, voice=True)
         responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"answer": answer}))
     await live.send_tool_response(function_responses=responses)
 
