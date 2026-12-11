@@ -290,11 +290,22 @@ def _format_note(instr: str, question: str = "") -> str:
     )
 
 
+def _fix_voice_homophones(text: str) -> str:
+    t = text or ""
+    t = re.sub(r"\bwestern\s+day\b|\bvested\s+debt\b|\byester\s+day\b", "yesterday", t, flags=re.I)
+    t = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*one\b", "101", t, flags=re.I)
+    t = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*two\b", "102", t, flags=re.I)
+    t = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*three\b", "103", t, flags=re.I)
+    t = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*four\b", "104", t, flags=re.I)
+    t = re.sub(r"\bhome\s+(?:reminisc\w*|remid\w*|remad\w*|remedi\w*)\b", "home remedies", t, flags=re.I)
+    return t
+
+
 def prepare_turn(user_text: str, state: DialogState):
     """Returns (normalized_text, notes_for_the_LLM, in_scope). Also sets state.next_question / state.advice_now."""
     from backend.chat.human_style import looks_unclear, clean_user_text, UNCLEAR_REPLY
 
-    norm = clean_user_text(normalize_input(user_text))
+    norm = clean_user_text(normalize_input(_fix_voice_homophones(user_text)))
     state.advice_now = False
     state.next_question = ""
 
