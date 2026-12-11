@@ -27,6 +27,57 @@ def _extract_context_blob(local_vars: dict) -> str:
     return " ".join(parts)
 
 
+def _extract_rag_fallback_bullets(blob: str) -> str:
+    """When LLM fails or hits 429 rate-limit, extract up to 2 relevant lines from retrieved .docx context."""
+    if not blob:
+        return ""
+    # Extract question keywords
+    q_m = re.search(r"question:\s*(.+)", blob, re.I)
+    q_text = (q_m.group(1) if q_m else blob).lower()
+    stop = {"what", "when", "where", "which", "should", "could", "would", "have", "with", "from", "that", "this", "some", "any", "for", "the", "and", "are", "can", "you", "tell", "give", "suggest", "please", "pls"}
+    q_words = [w for w in re.findall(r"[a-z]{3,}", q_text) if w not in stop]
+
+    # Collect candidate sentences/bullets from context chunks (skip prompt instructions & metadata)
+    candidates = []
+    for raw_line in blob.splitlines():
+        line = raw_line.strip().lstrip("-•*0123456789.) ").strip()
+        if len(line) < 18 or len(line) > 220:
+            continue
+        low_l = line.lower()
+        if any(skip in low_l for skip in (
+            "consultation stage:", "active_topic:", "question:", "conditions:",
+            "system:", "assistant:", "user:", "strictly", "do not", "must ",
+            "instruction", "rules:", "safety", "prompt", ".docx", ".md", "page "
+        )):
+            continue
+        score = sum(2 for w in q_words if w in low_l)
+        if any(k in q_text for k in ("food", "eat", "diet", "drink")) and any(k in low_l for k in ("eat", "food", "diet", "drink", "water", "avoid", "meal", "fruit", "vegetable", "khichdi", "ors")):
+            score += 4
+        if any(k in q_text for k in ("remed", "care", "home", "relief", "manage", "treat")) and any(k in low_l for k in ("rest", "water", "compress", "wash", "moistur", "avoid", "warm", "steam", "sleep", "hydrate")):
+            score += 4
+        if any(k in q_text for k in ("doctor", "hospital", "emergency", "serious", "warning")) and any(k in low_l for k in ("doctor", "medical", "hospital", "emergency", "seek", "severe", "persist")):
+            score += 4
+        if score > 0:
+            candidates.append((score, line))
+
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    picked = []
+    seen = set()
+    for _, sent in candidates:
+        norm_s = sent.lower()
+        if norm_s in seen:
+            continue
+        seen.add(norm_s)
+        if not sent.endswith((".", "!", "?")):
+            sent += "."
+        picked.append(f"- {sent}")
+        if len(picked) == 2:
+            break
+    return " ".join(picked)
+
+
 def _topic_aware_closing_line(state=None, text: str = "") -> str:
     topic = ""
     if state is not None:
@@ -514,7 +565,12 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
-            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _extract_context_blob(locals()))
+            _ctx_blob = _extract_context_blob(locals())
+    if "cold water" not in _ctx_blob.lower():
+        _rag_fb = _extract_rag_fallback_bullets(_ctx_blob)
+        if _rag_fb:
+            return _rag_fb
+    return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _ctx_blob)
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:

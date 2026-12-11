@@ -75,91 +75,21 @@ def _keep_concise_reply(text: str, max_words: int = 18) -> str:
     return res
 
 def _normalize_medical_typos(text: str) -> str:
-    text = re.sub(r"\b(?:remdis|remdies|remedis|redemis|remidies|remedies)\b", "home remedies", text or "", flags=re.I)
-    text = _fix_stt_phonetics(text)
-    """Correct common spelling and voice-transcription typos without altering valid words."""
-    tokens = re.findall(r"[A-Za-z]+|[^A-Za-z]+", text)
-    fixed = []
-    for tok in tokens:
-        low = tok.lower()
-        if low in _EXPLICIT_TYPOS:
-            repl = _EXPLICIT_TYPOS[low]
-            fixed.append(repl.capitalize() if tok[0].isupper() else repl)
-            continue
-        if len(low) >= 5 and low.isalpha() and low not in _MEDICAL_VOCAB and low not in _SAFE_COMMON_WORDS:
-            match = difflib.get_close_matches(low, _MEDICAL_VOCAB, n=1, cutoff=0.84)
-            if match:
-                repl = match[0].capitalize() if tok[0].isupper() else match[0]
-                fixed.append(repl)
-                continue
-        fixed.append(tok)
-    return "".join(fixed)
+    s = text or ""
+    replacements = [
+        (r"\b(?:remdis|remdies|remedis|redemis|remidies|remedies)\b", "home remedies"),
+        (r"\b(?:headche|headach|hedache|hedche|headace|migrane|migran)\b", "headache"),
+        (r"\b(?:fvr|fevr|feaver|fiver)\b", "fever"),
+        (r"\b(?:diabetis|diabtes|diabities|dibetes|suger)\b", "diabetes"),
+        (r"\b(?:gastirc|gasric|gastrc|acitidy|acidty|stomac|stomachache)\b", "gastric"),
+        (r"\b(?:alergy|alergies|allrgic|itchng|rashes)\b", "skin allergy"),
+        (r"\b(?:couhg|cogh|cuff|clod)\b", "cough"),
+        (r"\b(?:diseses|desease|diseas)\b", "diseases"),
+    ]
+    for pat, rep in replacements:
+        s = re.sub(pat, rep, s, flags=re.I)
+    return s
 
-from collections.abc import Iterator
-import re
-import random
-
-from langchain_core.documents import Document
-
-from backend.chat.conversation_state import (
-    build_deterministic_intake_reply,
-    determine_consultation_directive,
-    extract_chronic_conditions,
-    extract_medicines,
-    extract_allergies,
-    format_state_for_prompt,
-    get_or_create_state,
-    has_generic_symptom,
-    is_accepting_food_offer,
-    is_accepting_remedies_offer,
-    is_general_unwell_message,
-    normalize_patient_text,
-    record_asked_question,
-    subject_format_vars,
-    update_state_from_turn,
-)
-from backend.chat.disease_registry import (
-    detect_category,
-    get_out_of_scope_message,
-    is_inactive_category_query,
-)
-from backend.chat.generator import (
-    build_sources,
-    generate_intake_reply,
-    stream_answer,
-)
-from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
-from backend.chat.intent_router import route_question
-from backend.chat.nutrition import get_patient_restrictions
-from backend.chat.llm import to_langchain_messages
-from backend.chat.metadata_search import metadata_search
-from backend.chat.nutrition import (
-    build_condition_food_context,
-    get_condition_nutrition_guardrails,
-    get_ist_meal_context,
-)
-from backend.chat.semantic_search import retriever
-from backend.models import MetadataFilters
-
-
-# ==========================================
-# CONFIGURATION
-# ==========================================
-
-MAX_CONTEXT_CHUNKS = 5
-MAX_CHARS_PER_CHUNK = 900
-MAX_HISTORY_MESSAGES = 24
-
-EMERGENCY_MESSAGES = [
-    "I'm really concerned about what you're describing. Please seek emergency medical care right away — call 112 or 108, or go to the nearest hospital.",
-    "This sounds serious and needs immediate medical attention. Please don't wait — go to the emergency room or call an ambulance (112 / 108) now.",
-    "I'm worried about those symptoms. Please get urgent medical help immediately — call 112 or 108 or go to the nearest hospital.",
-]
-
-
-# ==========================================
-# FLOW TRACE
-# ==========================================
 
 def step(name: str, status: str, detail: str = "") -> dict:
     return {
