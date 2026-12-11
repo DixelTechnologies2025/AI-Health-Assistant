@@ -7,7 +7,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 REPLY_LANG_TO_STT = {"simple english": "en", "english": "en", "telugu": "te", "hindi": "hi"}
-OFF_SCOPE_REPLY = "I can help with health, symptoms and food."
+OFF_SCOPE_REPLY = "I can help with Fever, Diabetes, Headaches, Skin Allergies, Gastric Problems, Skin Diseases, and Cough & Cold."
 
 PHRASE_FIXES = [
     (r"\bw[ea]st(?:er|ar|a)?\s*day\b", "yesterday"),
@@ -17,6 +17,11 @@ PHRASE_FIXES = [
     (r"\b(?:ad|a)\s+haf[ie]\b", "I have"),
     (r"\bto\s*day\b", "today"),
     (r"\blast\s*nite\b", "last night"),
+    (r"\bone\s+(?:not|naught|nought)\s+one\b", "101"),
+    (r"\bone\s+(?:not|naught|nought)\s+two\b", "102"),
+    (r"\bone\s+(?:not|naught|nought)\s+three\b", "103"),
+    (r"\bone\s+(?:not|naught|nought)\s+four\b", "104"),
+    (r"\bi\s+have\s+a\s+feeling\b", "I have a fever"),
 ]
 VOCAB = ["fever", "cough", "cold", "headache", "vomiting", "diarrhea", "pain", "yesterday", "today", "tablet",
          "medicine", "paracetamol", "stomach", "throat", "weakness", "dizzy", "breathing", "diabetes", "pressure",
@@ -65,79 +70,82 @@ def normalize_input(text: str) -> str:
 
 TOPIC_KEYS = {
     "fever": ["fever", "temperature", "jwaram"],
-    "cold_cough": ["cold", "cough", "runny nose", "sneez", "sore throat", "jalubu", "daggu"],
+    "diabetes": ["diabetes", "diabetic", "sugar", "blood sugar"],
     "headache": ["headache", "head ache", "migraine", "head pain", "thala noppi", "my head", "head hurt",
                  "head is pain", "head paining"],
-    "stomach": ["stomach", "acidity", "gas", "vomit", "diarrhea", "loose motion", "constipation", "nausea",
-                "indigestion", "bloating"],
-    "skin": ["skin", "rash", "itch", "eczema", "acne", "pimple", "fungal", "ringworm", "hives", "allergy"],
-    "eye": ["eye", "eyes", "vision"],
-    "diabetes": ["diabetes", "diabetic", "sugar"],
-    "high_bp": ["bp", "blood pressure", "hypertension"],
-    "period": ["period", "periods", "menstrual", "cramps"],
-    "cancer": ["cancer", "chemo", "tumor", "tumour"],
+    "skin_allergy": ["skin allergy", "allergy", "allergic", "hives", "urticaria", "allergic rash"],
+    "stomach": ["stomach", "gastric", "gastritis", "acidity", "gas", "vomit", "vomiting", "diarrhea",
+                "loose motion", "constipation", "nausea", "indigestion", "bloating", "heartburn"],
+    "skin": ["skin", "skin disease", "rash", "itch", "itching", "eczema", "acne", "pimple", "fungal",
+             "ringworm", "psoriasis", "dermatitis"],
+    "cold_cough": ["cold", "cough", "runny nose", "sneez", "sore throat", "jalubu", "daggu", "phlegm"],
 }
-LABEL = {"cold_cough": "cold and cough", "high_bp": "blood pressure", "stomach": "stomach trouble",
-         "period": "period pain"}
+LABEL = {
+    "cold_cough": "cough and cold",
+    "stomach": "gastric trouble",
+    "skin_allergy": "skin allergy",
+    "skin": "skin problem",
+}
 
 SLOT_ASK = {"since": "Since when do you have it?", "temp": "Do you know your temperature?",
-            "reading": "What was your last reading?", "where": "Which part of the body is it on?"}
+            "reading": "What was your last sugar reading?", "where": "Which part of the body is it on?"}
 SLOT_ASK_BY_TOPIC = {
     ("fever", "since"): "Since when do you have the fever?",
     ("headache", "since"): "Since when do you have the headache?",
     ("diabetes", "reading"): "What was your last sugar reading, fasting or after food?",
-    ("high_bp", "reading"): "What was your last BP reading?",
-    ("eye", "since"): "Since when do you have this eye problem?",
+    ("stomach", "since"): "Since when do you have this gastric problem?",
+    ("skin_allergy", "where"): "Which part of the body has the skin allergy?",
+    ("skin", "where"): "Which part of the skin is affected?",
+    ("cold_cough", "since"): "Since when do you have the cough or cold?",
 }
-REQUIRED = {"fever": ["since", "temp"], "cold_cough": ["since"], "headache": ["since"], "stomach": ["since"],
-            "skin": ["where", "since"], "eye": ["since"], "diabetes": ["reading"], "high_bp": ["reading"],
-            "period": ["since"], "cancer": [], "general": ["since"]}
+REQUIRED = {
+    "fever": ["since", "temp"],
+    "diabetes": ["reading"],
+    "headache": ["since"],
+    "skin_allergy": ["where", "since"],
+    "stomach": ["since"],
+    "skin": ["where", "since"],
+    "cold_cough": ["since"],
+    "general": ["since"],
+}
 FOOD_REQUIRED = {"fever": ["temp"]}
 
 TIPS = {
     "fever": ["Please rest and drink plenty of water or ORS.", "Wear light cotton clothes and keep the room cool.",
               "A cool, damp cloth on your forehead can help.", "Soft food like rice kanji, idli or dal soup is good now.",
               "See a doctor if the fever goes above 103 or stays more than 3 days."],
-    "cold_cough": ["Please rest and sip warm water often.", "Steam inhalation can ease a blocked nose.",
-                   "A warm salt-water gargle helps a sore throat.", "Warm soup or rasam will feel good now.",
-                   "See a doctor if you have breathing trouble, chest pain, or the cough lasts over 2 weeks."],
-    "headache": ["Rest in a quiet, dim room for a while.", "Drink a full glass of water.",
-                 "Take a break from your phone and screens.", "A cool cloth on your forehead can help.",
-                 "Go to a doctor at once if the pain is sudden and very strong, or with weakness or blurry vision."],
-    "stomach": ["Sip ORS or clean water slowly and often.", "Eat light food like rice kanji or curd rice.",
-                "Avoid oily and spicy food for now.",
-                "See a doctor if you see blood, have strong pain, or cannot keep water down."],
-    "skin": ["Please try not to scratch it.", "A cool, clean cloth can calm the itching.",
-             "Keep the skin clean and dry, and avoid harsh soaps.",
-             "If your lips or face swell or breathing is hard, call 108 right away."],
-    "eye": ["Please don't rub your eyes.", "Wash your hands before touching your face.",
-            "A clean, cool cloth on closed eyelids can help.",
-            "See a doctor at once for strong pain, sudden blurry vision, or an eye injury."],
     "diabetes": ["Take your medicine exactly as your doctor said.", "Try to eat at the same times every day.",
                  "A 10 minute walk after meals really helps.", "Ragi or jowar roti with vegetables and dal is a good meal.",
                  "Call your doctor if your sugar is very high or very low."],
-    "high_bp": ["Sit and rest for 5 minutes, then check again.", "Try to use less salt in your food.",
-                "Please take your BP medicine on time.", "Banana and curd are good choices.",
-                "Call 108 if you have chest pain, a bad headache, or blurry vision."],
-    "period": ["A warm compress on your lower belly can help.", "Rest and drink warm water.",
-               "Ginger tea may ease the cramps.", "See a doctor if the bleeding is very heavy or the pain is severe."],
-    "cancer": ["I'm here to listen and help in any way I can."],
+    "headache": ["Rest in a quiet, dim room for a while.", "Drink a full glass of water.",
+                 "Take a break from your phone and screens.", "A cool cloth on your forehead can help.",
+                 "Go to a doctor at once if the pain is sudden and very strong, or with weakness or blurry vision."],
+    "skin_allergy": ["Avoid scratching and stay away from any new soap, food, or dust trigger.",
+                     "A cool, damp cloth on the area can calm itching and redness.",
+                     "Wear loose, soft cotton clothes so the skin can breathe.",
+                     "Call 108 or go to a hospital at once if your lips or face swell or breathing becomes hard."],
+    "stomach": ["Sip ORS or clean water slowly and often.", "Eat light food like rice kanji, soft idli, or curd rice.",
+                "Avoid oily, spicy, sour, and heavy food for now.",
+                "See a doctor if you see blood, have strong stomach pain, or cannot keep water down."],
+    "skin": ["Please try not to scratch it.", "A cool, clean cloth can calm the itching.",
+             "Keep the skin clean and dry, and avoid harsh soaps.",
+             "See a doctor if it spreads fast, oozes, or comes with fever."],
+    "cold_cough": ["Please rest and sip warm water often.", "Steam inhalation can ease a blocked nose.",
+                   "A warm salt-water gargle helps a sore throat.", "Warm soup or rasam will feel good now.",
+                   "See a doctor if you have breathing trouble, chest pain, or the cough lasts over 2 weeks."],
     "general": ["Please rest and drink enough water.", "Eat light, simple food.",
                 "See a doctor if it gets worse or lasts more than 3 days."],
 }
 FOLLOWUP_Q = {
     "fever": ["Are you having any body pain or chills?", "Did you take any medicine today?",
-              "Are you drinking enough water?", "Do you feel hungry now?", "Is someone at home with you?"],
-    "cold_cough": ["Is it a dry cough or with phlegm?", "Do you have fever also?", "Is your throat paining?"],
+              "Are you drinking enough water?", "Do you feel hungry now?"],
+    "diabetes": ["Which medicine do you take?", "Did you eat on time today?", "Do you feel very thirsty or tired?"],
     "headache": ["Is the pain on one side or all over?", "Did you sleep well last night?",
                  "Did you eat on time today?", "Any vomiting or blurry vision?"],
-    "stomach": ["Any vomiting or loose motion?", "What did you eat last?", "Are you able to drink water?"],
-    "skin": ["Is it itching a lot?", "Did you use any new soap or food?", "Is it spreading?"],
-    "eye": ["Is it one eye or both?", "Is there any pain or watering?", "Do you wear lenses or glasses?"],
-    "diabetes": ["Which medicine do you take?", "Did you eat on time today?", "Do you feel very thirsty or tired?"],
-    "high_bp": ["Did you take your medicine today?", "Do you feel dizzy or have a headache?", "Do you eat a lot of salt?"],
-    "period": ["Is the pain very strong?", "Is the bleeding heavy?", "Is this your usual cycle?"],
-    "cancer": ["Would you like to talk about how you feel, or about food, or questions for the doctor?"],
+    "skin_allergy": ["Did you try any new food, medicine, or soap?", "Is it itching or swelling?", "Is it spreading?"],
+    "stomach": ["Any acidity, gas, vomiting, or loose motion?", "What did you eat last?", "Are you able to drink water?"],
+    "skin": ["Is it itching or burning a lot?", "How long has it been there?", "Is it spreading?"],
+    "cold_cough": ["Is it a dry cough or with phlegm?", "Do you have fever also?", "Is your throat paining?"],
     "general": ["Is it getting better or worse?", "Did you take any medicine?", "Are you able to eat and sleep?"],
 }
 GENERIC_Q = ["How are you feeling now?", "Would you like a food idea?", "Want a simple home remedy?",
@@ -145,6 +153,7 @@ GENERIC_Q = ["How are you feeling now?", "Would you like a food idea?", "Want a 
 
 
 def register_doc_topics(file_names: list[str]):
+    return  # Strict 7-disease scope enforced
     """Teach the flow the diseases in your ChromaDB documents, e.g. 'Thyroid_Guide.docx' -> topic 'thyroid'."""
     for fn in file_names:
         base = re.sub(r"\.(docx?|pdf|txt)$", "", fn, flags=re.I)
@@ -237,7 +246,7 @@ def extract_facts(text: str, state: DialogState):
         f["reading"] = f"{m.group(1)} mg/dL"
     if (m := _SINCE.search(text)):
         f["since"] = m.group(1).lower()
-    if state.topic == "skin" and (m := _WHERE.search(text)):
+    if state.topic in ("skin", "skin_allergy") and (m := _WHERE.search(text)):
         f["where"] = m.group(1).lower()
     if state.pending and state.pending not in f and len(text.split()) <= 10:
         if state.pending == "where":
@@ -259,8 +268,7 @@ def _next_followup(state: DialogState) -> str:
         if q not in state.asked:
             state.asked.add(q)
             return q
-    state.asked.clear()
-    return GENERIC_Q[0]
+    return ""
 
 
 def _format_note(instr: str, question: str = "") -> str:
@@ -348,13 +356,15 @@ def prepare_turn(user_text: str, state: DialogState):
     required = (FOOD_REQUIRED.get(state.topic, []) if (state.food_flow and not state.advised)
                 else REQUIRED.get(state.topic, ["since"]))
     missing = next((s for s in required if s not in state.facts), None)
-    if missing and state.ask_count.get(missing, 0) >= 2:
+    if missing and state.ask_count.get(missing, 0) >= 1:
         state.facts[missing] = "not known"
         missing = next((s for s in required if s not in state.facts), None)
 
     notes: list[str] = []
     if norm.lower() != (user_text or "").lower().strip():
         notes.append(f'Speech-to-text may have misheard. They meant: "{norm}". Do not mention any correction.')
+    if state.name:
+        notes.append(f"Patient name is {state.name}. Address them warmly by their first name ({state.name}) naturally.")
     if state.facts:
         notes.append("Already known (never ask again): " + "; ".join(f"{k}: {v}" for k, v in state.facts.items()))
 

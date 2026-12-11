@@ -288,7 +288,7 @@ async def generate_voice_turn_reply(
         if language.lower().strip() not in ("", "simple english", "english")
         else ""
     )
-    name_note = f"User's first name: {st.name}. Use it naturally once in a while." if st.name else ""
+    name_note = (f"User's first name is {st.name}. Address {st.name} warmly by name right in your response, with genuine human empathy and caring tone (never robotic, never repeating earlier questions)." if st.name else "Speak with genuine human warmth, empathy, and natural conversational cadence.")
 
     # Replace rigid 2-sentence template instructions with natural conversational instructions
     relaxed_notes = re.sub(r"STYLE:.*?medical jargon\.", "", dialog_notes, flags=re.S).strip()
@@ -330,7 +330,15 @@ async def synthesize_cloud_mp3_base64(spoken_text: str, language: str = "simple 
         import edge_tts
 
         voice = _LANG_TO_EDGE_VOICE.get(language.lower().strip(), "en-IN-NeerjaNeural")
-        comm = edge_tts.Communicate(spoken_text, voice=voice, rate="+2%")
+        low_sp = (spoken_text or "").lower()
+        if any(w in low_sp for w in ("108", "112", "hospital", "emergency", "right away")):
+            rate, pitch, volume = "+3%", "+3Hz", "+5%"
+        elif any(w in low_sp for w in ("sorry", "rest", "comfortable", "take care", "here with you", "oh no")):
+            rate, pitch, volume = "-3%", "+2Hz", "+2%"
+        else:
+            rate, pitch, volume = "-1%", "+2Hz", "+3%"
+        prosody_text = re.sub(r"([.!?])\s+", r"\1  ", (spoken_text or "").strip())
+        comm = edge_tts.Communicate(prosody_text, voice=voice, rate=rate, pitch=pitch, volume=volume)
         chunks: list[bytes] = []
         async for chunk in comm.stream():
             if chunk["type"] == "audio":

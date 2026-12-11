@@ -852,6 +852,18 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     history.append({"role": "user", "content": question})
                     history.append({"role": "assistant", "content": recovery_hint})
                     continue
+            from backend.chat.account_memory import authenticate_token as _auth_tok
+            from backend.chat.dialog_state import get_state as _init_d_state
+            _early_uid = _auth_tok(payload.get("authToken"))
+            _early_prof = str((profile or {}).get("name") or "").strip() if isinstance(profile, dict) else ""
+            _display_name = (_early_prof or _early_uid or "").strip()
+            if _display_name and _display_name.lower() != "web_guest":
+                _first_name = _display_name.split()[0].title()
+                _init_d_state(active_conversation_id, name=_first_name)
+                session_history.insert(0, {
+                    "role": "system",
+                    "content": f"Patient name is {_first_name}. Address {_first_name} warmly by their first name naturally in your reply.",
+                })
             acct_ctx = build_account_memory_context(payload.get("authToken"))
             if acct_ctx:
                 session_history.insert(0, {"role": "system", "content": acct_ctx})
