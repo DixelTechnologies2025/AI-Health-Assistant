@@ -428,56 +428,19 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Dayachesi ventane emergency medical care (112 / 108) leda daggari hospital ki vellandi."
         return "Please seek emergency medical care (112 / 108) or visit the nearest hospital right away."
-    patient_part = ctx.split("patient's latest message:")[-1] if "patient's latest message:" in ctx else ctx
+    patient_scope = "\n".join(
+        line for line in ctx.splitlines()
+        if line.startswith(("question:", "conditions:", "patient's latest message:"))
+    ) or (ctx.split("patient's latest message:")[-1] if "patient's latest message:" in ctx else ctx)
     if stage.startswith("NUTRITION") or stage in ("COMPLETE_GUIDANCE", "FOLLOW_UP", "SIMPLE_QA"):
-        if "kidney" in patient_part and re.search(r"\b(how much water|water|fluid|drink|hydration)\b", patient_part):
-            return "Fluid needs depend on your kidney function. Follow your doctor's prescribed limit."
-        if re.search(r"\b(how much water|daily water|water intake|stay hydrated|hydration|drink more water)\b", patient_part):
+        if "kidney" in patient_scope:
+            if re.search(r"\b(how much water|water|fluid|drink|hydration)\b", patient_scope):
+                return "Fluid needs depend on your kidney function. Follow your doctor's prescribed limit."
+            return "- Eat soft rice and moong dal khichdi.\n- Drink plain water within your doctor's limit.\n- Avoid bananas and coconut water."
+        if any(w in patient_scope for w in ("heart", "fluid limit", "fluid restrict", "dialysis")):
+            return "Follow your doctor's fluid limit for your condition."
+        if re.search(r"\b(how much water|daily water|water intake|stay hydrated|hydration|drink more water)\b", patient_scope):
             return "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
-    if stage in ("COMPLETE_GUIDANCE", "FOLLOW_UP", "SIMPLE_QA") and not stage.startswith("NUTRITION"):
-        if "headache" in ctx or "migraine" in ctx:
-            return (
-                "- Rest in a quiet, dim room and take a break from screens.\n"
-                "- Drink a full glass of water and place a cool cloth on your forehead.\n"
-                "- Eat a light meal on time if you skipped food.\n"
-                "- Seek urgent medical care if the headache becomes sudden and severe or comes with blurry vision, fever, or vomiting."
-            )
-        if "fever" in ctx:
-            return (
-                "- Rest in a cool room and drink plenty of water or ORS.\n"
-                "- Eat light meals like soft khichdi, idli, or dal soup, and use a lukewarm sponge if uncomfortable.\n"
-                "- See a doctor right away if fever crosses 103°F, lasts over 3 days, or causes severe weakness."
-            )
-        if "diabetes" in ctx or "sugar" in ctx:
-            return (
-                "- Take your prescribed diabetes medicine on time and monitor your blood sugar.\n"
-                "- Eat balanced meals like ragi roti, dal, and vegetables at regular intervals, followed by a 10-minute walk.\n"
-                "- Contact your doctor if your sugar goes very high or very low."
-            )
-        if "allergy" in ctx or "hives" in ctx:
-            return (
-                "- Avoid scratching and stay away from any new soap, dust, or trigger food.\n"
-                "- Apply a cool, damp cloth to soothe itching and wear loose cotton clothing.\n"
-                "- Call 108 immediately if your lips or face swell or breathing becomes hard."
-            )
-        if "gastric" in ctx or "acidity" in ctx or "stomach" in ctx:
-            return (
-                "- Sip ORS or plain water slowly and eat light foods like rice kanji, soft idli, or curd rice.\n"
-                "- Avoid spicy, oily, sour, or heavy meals while your stomach settles.\n"
-                "- See a doctor if you have severe pain, blood, or cannot keep fluids down."
-            )
-        if "skin" in ctx or "rash" in ctx or "eczema" in ctx:
-            return (
-                "- Keep the skin clean and dry, and avoid harsh soaps or scratching.\n"
-                "- Use a cool, clean compress to calm itching or irritation.\n"
-                "- Consult a doctor if the rash spreads rapidly, oozes, or comes with a fever."
-            )
-        if "cough" in ctx or "cold" in ctx:
-            return (
-                "- Rest well, sip warm water, and use steam inhalation for a blocked nose.\n"
-                "- Try warm salt-water gargles for throat relief and warm dal soup or rasam.\n"
-                "- See a doctor if you have trouble breathing or the cough lasts over 2 weeks."
-            )
     if stage.startswith("NUTRITION"):
         if is_telugu:
             if "fever" in ctx:
