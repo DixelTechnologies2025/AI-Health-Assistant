@@ -400,7 +400,7 @@ def prepare_turn(user_text: str, state: DialogState):
         if state.greeted or state.topic:
             q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) or "How are you feeling right now?"
             state.next_question = q
-            return norm, _format_note('reassure them warmly with "I'm right here"', q), True
+            return norm, _format_note('reassure them warmly with "I am right here"', q), True
         state.greeted = True
         hello = f"Hi {state.name}!" if state.name else "Hi!"
         if state.last_topic:
