@@ -9,6 +9,22 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from backend.chat.llm import get_chat_model, is_content_filter_error
 from backend.models import Source
 
+def _topic_aware_closing_line(state=None, text: str = "") -> str:
+    topic = ""
+    if state is not None:
+        topic = (getattr(state, "active_topic", None) or getattr(state, "topic", None) or "").strip().lower()
+    low = f"{topic} {text}".lower()
+    if "headache" in low or "headche" in low or "migraine" in low:
+        return "Okay. Rest in a quiet, dimly lit room, drink plenty of water, and let me know if you'd like home remedies or food tips."
+    if "cough" in low or "cold" in low or "sore throat" in low:
+        return "Okay. Get plenty of rest, drink warm fluids, and let me know if you'd like home remedies."
+    if "stomach" in low or "gastric" in low or "acidity" in low:
+        return "Okay. Eat light, bland foods, sip water slowly, and let me know if you'd like diet or home-care tips."
+    if "fever" in low:
+        return "Okay. Rest, drink plenty of water, and monitor your temperature."
+    return "Okay. Rest, stay well hydrated, and let me know if you'd like home care or diet suggestions."
+
+
 # Configure logging
 logger = logging.getLogger(__name__)
 
@@ -480,7 +496,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
-            return "Okay. Rest, drink plenty of water, and monitor your temperature."
+            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), locals().get("q_norm") or locals().get("question") or locals().get("text") or "")
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
