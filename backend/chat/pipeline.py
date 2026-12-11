@@ -469,6 +469,12 @@ def detect_emergency_symptoms(question: str) -> bool:
 
 
 def detect_allowed_topic(text: str) -> str | None:
+    question = re.sub(r"\bwestern\s+day\b|\bvested\s+debt\b|\byester\s+day\b", "yesterday", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*one\b", "101", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*two\b", "102", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*three\b", "103", question, flags=re.I)
+    question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*four\b", "104", question, flags=re.I)
+    question = re.sub(r"\bhome\s+(?:reminisc\w*|remid\w*|remad\w*|remedi\w*)\b", "home remedies", question, flags=re.I)
     norm_text = normalize_patient_text(text)
     cat = detect_category(norm_text)
     return cat.key if cat else None
@@ -1196,7 +1202,7 @@ def _raw_run_pipeline(
 
     # 5. Determine consultation mode and directive
     nutrition_mode = is_nutrition_request(question) or is_accepting_food_offer(state, question)
-    remedies_mode = is_accepting_remedies_offer(state, question)
+    remedies_mode = is_accepting_remedies_offer(state, question) or bool(re.search(r"\b(home\s+remed\w*|natural\s+remed\w*|home\s+care\s+tips?|give\s+(?:some\s+)?remed\w*)\b", question, re.I))
     if remedies_mode:
         state.remedies_given = True
         state.food_offered = not get_patient_restrictions(state)["fluid_restricted"]
