@@ -420,19 +420,22 @@ def prepare_turn(user_text: str, state: DialogState):
 
     if (
         is_greeting(norm)
-        or norm.strip(" ,.!?-_").lower() in {"asha", "aasha", "ashaa", "hi asha", "hello asha", "hey asha", "ok asha", "okay asha", "namaste asha", "assistant", "hi assistant"}
-        or re.match(r"^(?:hi|hello|hey|ok(?:ay)?|namaste)?[\s,]*(?:asha|aasha|ashaa|assistant)[\s,!?.]*$", norm, re.I)
+        or re.match(r"^(?:hi+|hey+|hello+|helo|hai|hae|hallo|haa+n?|ha|ok(?:ay)?|namaste)?[\s,]*(?:asha|aasha|ashaa|assistant)[\s,!?.]*$", norm, re.I)
     ):
-        if state.greeted or state.topic:
-            q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) or "How are you feeling right now?"
-            state.next_question = q
-            return norm, _format_note('reassure them warmly with "I am right here"', q), True
-        state.greeted = True
         caretaker_intro = f"Hi {state.name}, I'm right here." if state.name else "Hi, I'm right here."
-        if state.topic and state.stage != "done":
+        if state.topic and state.stage not in ("done", "triage"):
             q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) or "Tell me, what problem are you having today?"
             state.next_question = q
             return norm, f'Say warmly in 1-2 short lines: "{caretaker_intro} {q}"', True
+        if state.topic and state.stage == "triage" and state.facts:
+            q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) or "Tell me, what problem are you having today?"
+            state.next_question = q
+            return norm, f'Say warmly in 1-2 short lines: "{caretaker_intro} {q}"', True
+        # Reset any stale completed/empty topic on a fresh greeting
+        state.topic = None
+        state.pending = None
+        state.stage = "triage"
+        state.greeted = True
         state.next_question = "Tell me, what problem are you having today?"
         return norm, f'Say exactly: "{caretaker_intro} Tell me, what problem are you having today?"', True
 
