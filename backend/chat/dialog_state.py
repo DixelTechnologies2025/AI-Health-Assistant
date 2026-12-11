@@ -22,6 +22,9 @@ PHRASE_FIXES = [
     (r"\bone\s+(?:not|naught|nought)\s+three\b", "103"),
     (r"\bone\s+(?:not|naught|nought)\s+four\b", "104"),
     (r"\bi\s+have\s+a\s+feeling\b", "I have a fever"),
+    (r"\bi\s+have\s+if\s+you\s+are\b", "I have a fever"),
+    (r"\bvested\s+debt\b", "yesterday"),
+    (r"\bwest(?:er|ern)\s+day\b", "yesterday"),
 ]
 VOCAB = ["fever", "cough", "cold", "headache", "vomiting", "diarrhea", "pain", "yesterday", "today", "tablet",
          "medicine", "paracetamol", "stomach", "throat", "weakness", "dizzy", "breathing", "diabetes", "pressure",

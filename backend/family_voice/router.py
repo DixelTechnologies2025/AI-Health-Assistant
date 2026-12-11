@@ -150,27 +150,55 @@ async def _process_turn(
             else:
                 reply = "Choose light, warm, easy-to-digest meals like khichdi, dal soup, idli, oatmeal, or banana, and sip water or ORS regularly. Avoid spicy, fried, or heavy foods while recovering."
         elif st_fb.next_question:
-            who = f" {resolved_name}" if resolved_name else ""
+            display_name = (resolved_name or "").strip()
+            if not display_name and uid and uid.lower() != "web_guest":
+                display_name = uid.split()[0].title()
+            who = f" {display_name}" if display_name else ""
             q = st_fb.next_question
+            turn_idx = len(st_fb.asked)
             if q == "How are you feeling today?":
                 reply = f"Hi{who}! It's good to hear from you. How are you feeling today?"
             elif q.startswith("Since when"):
-                reply = f"Oh no{who}, sorry you're not feeling well. {q}"
+                reply = f"Oh no{who}, I'm sorry you're dealing with that. {q}"
             elif "temperature" in q.lower():
-                reply = f"Got it{who}. Please rest and sip some water or ORS. {q}"
+                reply = f"Got it{who}. Please take it easy and sip some water or ORS. {q}"
+            elif "reading" in q.lower():
+                reply = f"I understand{who}. Keeping track of your numbers really helps. {q}"
+            elif "which part" in q.lower():
+                reply = f"I'm sorry that's bothering you{who}. {q}"
             else:
-                tips_list = st_fb.facts.get("_tips_shown", [])
-                empathy = f"Thank you for letting me know{who}. "
-                if st_fb.topic == "fever" and "101" in str(st_fb.facts.get("temp", "")):
-                    empathy = f"A 101°F fever can definitely make you feel drained{who}. Keep sipping water or ORS and rest in a cool room. "
+                if st_fb.topic == "fever" and "101" in str(st_fb.facts.get("temp", "")) and turn_idx == 1:
+                    empathy = f"A 101°F fever can really wear you out{who}. Keep sipping water or ORS and rest in a cool room. "
+                elif "no" in norm.lower() and "sleep" in " ".join(st_fb.asked).lower() and turn_idx == 3:
+                    empathy = f"Poor sleep can definitely make a headache feel worse{who}. "
+                else:
+                    openers = [
+                        f"Got it{who}, that helps me understand better. ",
+                        f"Okay{who}, I'm glad I checked on that. ",
+                        f"Understood{who}. ",
+                    ]
+                    empathy = openers[turn_idx % len(openers)]
                 reply = f"{empathy}{q}"
-        elif st_fb.topic == "fever":
-            who = f" {resolved_name}" if resolved_name else ""
-            temp_note = f" of {st_fb.facts['temp']}" if st_fb.facts.get("temp") else ""
-            reply = f"Thank you for sharing all of that{who}. With a fever{temp_note}, focus on resting in a cool room, sipping water or ORS, eating light foods like khichdi or clear soup, and using a lukewarm sponge if you feel warm. Please see a doctor right away if it crosses 103°F, lasts over 3 days, or you feel very weak."
         else:
-            who = f" {resolved_name}" if resolved_name else ""
-            reply = f"Thank you{who}. Rest well, stay hydrated with water or ORS, and eat light meals while monitoring your symptoms. Please consult a doctor if symptoms worsen or do not improve."
+            display_name = (resolved_name or "").strip()
+            if not display_name and uid and uid.lower() != "web_guest":
+                display_name = uid.split()[0].title()
+            who = f" {display_name}" if display_name else ""
+            temp_note = f" of {st_fb.facts['temp']}" if st_fb.facts.get("temp") else ""
+            reading_note = f" ({st_fb.facts['reading']})" if st_fb.facts.get("reading") else ""
+            advice_map = {
+                "fever": f"Thank you for sharing all of that{who}. With a fever{temp_note}, rest in a cool room, drink plenty of water or ORS, eat light foods like khichdi or clear soup, and use a lukewarm sponge if you feel warm. See a doctor right away if it crosses 103°F, lasts over 3 days, or you feel very weak.",
+                "headache": f"Thank you for sharing that{who}. Since lack of sleep can trigger headaches, rest in a quiet, dim room, take a break from screens, drink a full glass of water, and place a cool cloth on your forehead. Please seek urgent medical care if the pain turns sudden and severe or comes with blurry vision or vomiting.",
+                "diabetes": f"Thank you{who}. For your diabetes{reading_note}, take your prescribed medicine on time, eat balanced meals like ragi roti, dal, and vegetables at regular intervals, and take a gentle 10-minute walk after meals. Contact your doctor if your sugar goes very high or very low.",
+                "skin_allergy": f"Thank you{who}. For your skin allergy, avoid scratching, stay away from any new soap, dust, or trigger food, apply a cool damp cloth to calm the itch, and wear loose cotton clothes. Call 108 immediately if your lips or face swell or breathing becomes hard.",
+                "stomach": f"Thank you{who}. For your gastric trouble, sip ORS or plain water slowly, stick to light meals like rice kanji, soft idli, or curd rice, and avoid spicy, oily, or sour foods. See a doctor right away if you have severe pain, blood, or cannot keep fluids down.",
+                "skin": f"Thank you{who}. Keep the affected skin clean and dry, avoid scratching or harsh soaps, and use a cool clean compress to soothe irritation. Please consult a doctor if the rash spreads quickly, oozes, or comes with a fever.",
+                "cold_cough": f"Thank you{who}. For your cough and cold, rest well, sip warm water, try steam inhalation for a blocked nose, do warm salt-water gargles for throat relief, and have warm rasam or dal soup. See a doctor if you have trouble breathing or the cough lasts over 2 weeks.",
+            }
+            reply = advice_map.get(
+                st_fb.topic or "",
+                f"Thank you{who}. Rest well, stay hydrated with water or ORS, and eat light meals while monitoring your symptoms. Please consult a doctor if symptoms worsen or do not improve.",
+            )
         topic = st_fb.topic
         is_emergency = False
 
