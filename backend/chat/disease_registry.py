@@ -453,6 +453,9 @@ def detect_category(text: str) -> DiseaseCategory | None:
         _q_low = (locals().get("query") or locals().get("text") or locals().get("message") or locals().get("user_message") or "").lower().strip(" ?!.,")
         if re.match(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)|(?:no|nope|nah|nothing|nothing\s+else|nothing\s+much|no\s+problem|no\s+issues|not\s+really|none|no\s+thanks|no\s+thank\s+you)|(?:hi+|hello+|hey+|asha|aasha|ashaa|haa+n?|ha)(?:\s+asha)?)$", _q_low):
             pass
+        _asha_greet_bypass = (locals().get("question") or locals().get("query") or locals().get("text") or locals().get("message") or "").strip()
+        if re.match(r"^(?:hi+|hello+|hey+|namaste|good\s+(?:morning|afternoon|evening)|asha|aasha|ashaa)(?:[\s,!?.]+(?:asha|aasha|ashaa|there|doctor|doc))?[\s!?.]*$", _asha_greet_bypass, re.I):
+            pass
         elif score > best_score:
             best_score = score
             best_cat = cat
