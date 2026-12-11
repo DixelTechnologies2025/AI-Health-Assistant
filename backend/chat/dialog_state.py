@@ -415,7 +415,7 @@ def prepare_turn(user_text: str, state: DialogState):
         state.next_question = ""
         who = f" {state.name}" if state.name else ""
         return norm, (
-            f'Say warmly and politely in 1–2 short lines: "You're very welcome{who}! Take good care of yourself, and feel free to come back and ask anytime—I'll always be right here to help." '
+            f'Say warmly and politely in 1–2 short lines: "You are very welcome{who}! Take good care of yourself, and feel free to come back and ask anytime—I will always be right here to help." '
             "Do NOT ask a question. Do NOT give medical tips."
         ), True
 
