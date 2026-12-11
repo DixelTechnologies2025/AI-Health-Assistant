@@ -152,7 +152,7 @@ async def _process_turn(
         elif st_fb.next_question:
             display_name = (resolved_name or "").strip()
             if not display_name and user_id and user_id.lower() != "web_guest":
-                display_name = uid.split()[0].title()
+                display_name = user_id.split()[0].title()
             who = f" {display_name}" if display_name else ""
             q = st_fb.next_question
             turn_idx = len(st_fb.asked)

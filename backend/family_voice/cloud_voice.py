@@ -55,6 +55,8 @@ _WHISPER_HALLUCINATIONS = {
 
 
 def is_whisper_hallucination(text: str) -> bool:
+    if re.search(r"\b\d{2,3}(?:\.\d)?\b", text or ""):
+        return False
     clean = re.sub(r"\s+", " ", (text or "").strip().lower())
     if not clean:
         return True
