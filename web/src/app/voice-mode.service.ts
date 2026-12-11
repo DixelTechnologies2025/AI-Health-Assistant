@@ -393,7 +393,7 @@ export class VoiceModeService {
       await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.spoken_text || turn.reply_text);
       if (isClosingTurn) {
         setTimeout(() => {
-          if (this.active()) this.stop();
+          if (this.active()) { this.exit(); }
         }, 2800);
       }
     } catch (err) {
