@@ -1434,6 +1434,21 @@ def run_pipeline(*args, **kwargs):
     """Stream natural 3-5 sentence (<=75 words) replies unified across chat & voice."""
     q_raw = args[0] if args else kwargs.get("question", "")
     q_norm = _normalize_medical_typos(q_raw or "")
+    # _top_wellbeing_greeting_priority
+    if re.match(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)[\s!?.]*$", (q_norm or "").strip(), re.I):
+        _cid = kwargs.get("conversation_id") or (args[2] if len(args) > 2 else None)
+        if _cid:
+            try:
+                _st = get_or_create_state(_cid)
+                _st.active_topic = None
+                if hasattr(_st, "pending"):
+                    _st.pending = None
+                _st.next_question = ""
+            except Exception:
+                pass
+        yield {"type": "token", "text": "That's wonderful! I'm glad to hear you're doing well. How can I help you today?"}
+        yield {"type": "done"}
+        return
     if re.match(r"^(?:hi+|hello+|hey+|namaste|good\s+(?:morning|afternoon|evening)|asha|aasha|ashaa)(?:[\s,!?.]+(?:asha|aasha|ashaa|there|doctor|doc))?[\s!?.]*$", (q_norm or "").strip(), re.I) or ( re.match(r"^(?:hi|hello|hey|good morning|good afternoon|good evening)[!.?,\s]*$", q_norm.strip(), re.I)):
         _u = (locals().get("user_name") or locals().get("display_name") or locals().get("patient_name") or "").strip()
         _who = f" {_u.split()[0].title()}" if _u and _u.lower() not in ("web_guest", "default_user") else ""
