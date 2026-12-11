@@ -1,3 +1,15 @@
+def _fix_asr_typos(text: str) -> str:
+    t = text
+    for bad, good in (
+        ("tommorow", "tomorrow"),
+        ("tomorow", "tomorrow"),
+        ("yestraday", "yesterday"),
+        ("yesanksa", "yes"),
+        ("fiware", "fever"),
+    ):
+        t = t.replace(bad, good).replace(bad.capitalize(), good.capitalize())
+    return t
+
 # conversation_state.py - Structured, disease-agnostic consultation state.
 #
 # Design:
@@ -1099,7 +1111,7 @@ _SLOT_QUESTIONS = {
     "diagnosis": "Has a doctor confirmed diabetes for {obj}, and if so, which type?",
     "detail": "Could you share one more detail — {hint}?",
     "meal_relation": "Does it feel worse on an empty stomach or after eating?",
-    "warning": "Have you noticed any other unusual symptoms along with it?",
+    "warning": "Are you having any body pain, chills, sore throat, or trouble breathing?",
     "conditions": "Does {subj} have any other health conditions, regular medicines, or allergies I should keep in mind?",
     "symptoms": "What symptom is bothering {obj} the most right now?",
 }

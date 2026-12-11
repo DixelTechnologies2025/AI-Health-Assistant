@@ -425,6 +425,9 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
     ctx = conv_context.lower()
     is_telugu = "telugu" in language_instruction.lower()
     if stage.startswith("URGENT"):
+        _u_in = (locals().get("user_message") or locals().get("query") or locals().get("text") or "").strip().lower().strip(" ?!.,")
+        if _u_in in {"yes", "yeah", "yep", "yup", "haan", "ha"}:
+            return "Which symptoms are you noticing right now — for example body pain, chills, sore throat, or trouble breathing?"
         if is_telugu:
             return "Dayachesi ventane emergency medical care (112 / 108) leda daggari hospital ki vellandi."
         return "Please seek emergency medical care (112 / 108) or visit the nearest hospital right away."
