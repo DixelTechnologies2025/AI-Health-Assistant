@@ -992,7 +992,7 @@ def _raw_run_pipeline(
 
     # 4. Update structured per-conversation patient state
     if not state.active_topic:
-            question = re.sub(r"\bwestern\s+day\b|\bvested\s+debt\b|\byester\s+day\b", "yesterday", question, flags=re.I)
+        question = re.sub(r"\bwestern\s+day\b|\bvested\s+debt\b|\byester\s+day\b", "yesterday", question, flags=re.I)
         question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*one\b", "101", question, flags=re.I)
         question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*two\b", "102", question, flags=re.I)
         question = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*three\b", "103", question, flags=re.I)
