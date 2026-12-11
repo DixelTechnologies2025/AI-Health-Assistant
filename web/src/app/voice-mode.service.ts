@@ -600,26 +600,37 @@ export class VoiceModeService {
       rec.lang = this.selectedVoiceId().startsWith('te_') ? 'te-IN' : 'en-IN';
       rec.continuous = true;
       rec.interimResults = true;
+      const wakeRegex = /\b(?:(?:hey|hi|hello|ok|okay|yo|dear)\s+)?(?:asha|aasha|ashaa|usher|asia|ash|aash|asha\s*ji)\b/i;
       rec.onresult = (event: any) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const heard = String(event.results[i][0]?.transcript || '').toLowerCase().trim();
-          if (/\b(asha|aasha|hey asha|hi asha|ash)\b/.test(heard)) {
+          if (wakeRegex.test(heard)) {
             this.stopWakeWordStandby();
             void this.activateByWakeWord(onTranscript, onTurnComplete);
             return;
           }
         }
       };
-      rec.onend = () => {
+      const restartStandby = () => {
         if (this.wakeWordActive() && !this.active()) {
           setTimeout(() => {
+            if (!this.wakeWordActive() || this.active()) return;
             try {
               rec.start();
-            } catch {}
-          }, 300);
+            } catch {
+              this.startWakeWordStandby(onTranscript, onTurnComplete);
+            }
+          }, 250);
         }
       };
-      rec.onerror = () => {};
+      rec.onend = restartStandby;
+      rec.onerror = (ev: any) => {
+        if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+          this.wakeWordActive.set(false);
+          return;
+        }
+        restartStandby();
+      };
       rec.start();
       this.wakeWordRec = rec;
       this.wakeWordActive.set(true);
