@@ -1,15 +1,3 @@
-def _fix_asr_typos(text: str) -> str:
-    t = text
-    for bad, good in (
-        ("tommorow", "tomorrow"),
-        ("tomorow", "tomorrow"),
-        ("yestraday", "yesterday"),
-        ("yesanksa", "yes"),
-        ("fiware", "fever"),
-    ):
-        t = t.replace(bad, good).replace(bad.capitalize(), good.capitalize())
-    return t
-
 # conversation_state.py - Structured, disease-agnostic consultation state.
 #
 # Design:
@@ -24,6 +12,19 @@ def _fix_asr_typos(text: str) -> str:
 #    A new disease document needs no code here.
 
 from __future__ import annotations
+
+def _fix_asr_typos(text: str) -> str:
+    t = text
+    for bad, good in (
+        ("tommorow", "tomorrow"),
+        ("tomorow", "tomorrow"),
+        ("yestraday", "yesterday"),
+        ("yesanksa", "yes"),
+        ("fiware", "fever"),
+    ):
+        t = t.replace(bad, good).replace(bad.capitalize(), good.capitalize())
+    return t
+
 
 import re
 import time
