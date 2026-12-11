@@ -514,7 +514,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
-            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _extract_context_blob(locals())))
+            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _extract_context_blob(locals()))
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
