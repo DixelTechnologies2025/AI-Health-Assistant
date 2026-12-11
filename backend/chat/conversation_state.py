@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+import re
+
 def _fix_asr_typos(text: str) -> str:
     t = text
     for bad, good in (
