@@ -15,14 +15,14 @@ def _topic_aware_closing_line(state=None, text: str = "") -> str:
         topic = (getattr(state, "active_topic", None) or getattr(state, "topic", None) or "").strip().lower()
     low = f"{topic} {text}".lower()
     if "headache" in low or "headche" in low or "migraine" in low:
-        return "Okay. Rest in a quiet, dimly lit room, drink plenty of water, and let me know if you'd like home remedies or food tips."
+        return "Okay. Rest in a quiet, dark room and drink plenty of water."
     if "cough" in low or "cold" in low or "sore throat" in low:
-        return "Okay. Get plenty of rest, drink warm fluids, and let me know if you'd like home remedies."
+        return "Okay. Get plenty of rest and drink warm fluids."
     if "stomach" in low or "gastric" in low or "acidity" in low:
-        return "Okay. Eat light, bland foods, sip water slowly, and let me know if you'd like diet or home-care tips."
+        return "Okay. Eat light, bland foods and sip water slowly."
     if "fever" in low:
         return "Okay. Rest, drink plenty of water, and monitor your temperature."
-    return "Okay. Rest, stay well hydrated, and let me know if you'd like home care or diet suggestions."
+    return "Okay. Rest, stay well hydrated, and monitor your symptoms."
 
 
 # Configure logging
@@ -496,7 +496,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
-            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), locals().get("q_norm") or locals().get("question") or locals().get("text") or "")
+            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), " ".join(str(locals().get(k) or "") for k in ("sys_ctx", "system_context", "q_norm", "question", "user_query", "text", "prompt")))
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
