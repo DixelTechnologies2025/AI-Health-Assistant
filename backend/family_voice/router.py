@@ -150,12 +150,27 @@ async def _process_turn(
             else:
                 reply = "Choose light, warm, easy-to-digest meals like khichdi, dal soup, idli, oatmeal, or banana, and sip water or ORS regularly. Avoid spicy, fried, or heavy foods while recovering."
         elif st_fb.next_question:
-            reply = st_fb.next_question
+            who = f" {resolved_name}" if resolved_name else ""
+            q = st_fb.next_question
+            if q == "How are you feeling today?":
+                reply = f"Hi{who}! It's good to hear from you. How are you feeling today?"
+            elif q.startswith("Since when"):
+                reply = f"Oh no{who}, sorry you're not feeling well. {q}"
+            elif "temperature" in q.lower():
+                reply = f"Got it{who}. Please rest and sip some water or ORS. {q}"
+            else:
+                tips_list = st_fb.facts.get("_tips_shown", [])
+                empathy = f"Thank you for letting me know{who}. "
+                if st_fb.topic == "fever" and "101" in str(st_fb.facts.get("temp", "")):
+                    empathy = f"A 101°F fever can definitely make you feel drained{who}. Keep sipping water or ORS and rest in a cool room. "
+                reply = f"{empathy}{q}"
         elif st_fb.topic == "fever":
-            temp_note = f" ({st_fb.facts['temp']})" if st_fb.facts.get("temp") else ""
-            reply = f"Since you have a fever{temp_note} and have answered all my questions, rest in a cool room, drink plenty of water or ORS, eat light foods like khichdi or soup, and use a lukewarm sponge if uncomfortable. Seek medical care right away if fever crosses 103°F, lasts beyond 3 days, or causes severe weakness."
+            who = f" {resolved_name}" if resolved_name else ""
+            temp_note = f" of {st_fb.facts['temp']}" if st_fb.facts.get("temp") else ""
+            reply = f"Thank you for sharing all of that{who}. With a fever{temp_note}, focus on resting in a cool room, sipping water or ORS, eating light foods like khichdi or clear soup, and using a lukewarm sponge if you feel warm. Please see a doctor right away if it crosses 103°F, lasts over 3 days, or you feel very weak."
         else:
-            reply = "Rest well, stay hydrated with water or ORS, and eat light meals while monitoring your symptoms. Please consult a doctor if symptoms worsen or do not improve."
+            who = f" {resolved_name}" if resolved_name else ""
+            reply = f"Thank you{who}. Rest well, stay hydrated with water or ORS, and eat light meals while monitoring your symptoms. Please consult a doctor if symptoms worsen or do not improve."
         topic = st_fb.topic
         is_emergency = False
 

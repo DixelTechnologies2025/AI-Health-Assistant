@@ -264,7 +264,10 @@ def has_health_word(text: str) -> bool:
 
 
 def _next_followup(state: DialogState) -> str:
-    for q in FOLLOWUP_Q.get(state.topic or "general", FOLLOWUP_Q["general"]) + GENERIC_Q:
+    topic_qs = FOLLOWUP_Q.get(state.topic or "general", FOLLOWUP_Q["general"])
+    if len(state.asked) >= 3:
+        return ""
+    for q in topic_qs:
         if q not in state.asked:
             state.asked.add(q)
             return q
