@@ -9,19 +9,37 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from backend.chat.llm import get_chat_model, is_content_filter_error
 from backend.models import Source
 
+def _extract_context_blob(local_vars: dict) -> str:
+    parts = []
+    for k, v in local_vars.items():
+        if k.startswith("__"):
+            continue
+        if isinstance(v, str):
+            parts.append(v)
+        elif isinstance(v, (list, tuple)):
+            for item in v:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif hasattr(item, "content") and isinstance(item.content, str):
+                    parts.append(item.content)
+        elif hasattr(v, "active_topic") or hasattr(v, "topic"):
+            parts.append(str(getattr(v, "active_topic", None) or getattr(v, "topic", None) or ""))
+    return " ".join(parts)
+
+
 def _topic_aware_closing_line(state=None, text: str = "") -> str:
     topic = ""
     if state is not None:
         topic = (getattr(state, "active_topic", None) or getattr(state, "topic", None) or "").strip().lower()
     low = f"{topic} {text}".lower()
+    if "fever" in low:
+        return "Okay. Rest, drink plenty of water, and monitor your temperature."
     if "headache" in low or "headche" in low or "migraine" in low:
         return "Okay. Rest in a quiet, dark room and drink plenty of water."
     if "cough" in low or "cold" in low or "sore throat" in low:
         return "Okay. Get plenty of rest and drink warm fluids."
     if "stomach" in low or "gastric" in low or "acidity" in low:
         return "Okay. Eat light, bland foods and sip water slowly."
-    if "fever" in low:
-        return "Okay. Rest, drink plenty of water, and monitor your temperature."
     return "Okay. Rest, stay well hydrated, and monitor your symptoms."
 
 
@@ -496,7 +514,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
-            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), " ".join(str(locals().get(k) or "") for k in ("sys_ctx", "system_context", "q_norm", "question", "user_query", "text", "prompt")))
+            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _extract_context_blob(locals())))
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
