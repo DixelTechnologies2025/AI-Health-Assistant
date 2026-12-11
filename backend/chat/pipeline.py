@@ -1181,6 +1181,10 @@ def _raw_run_pipeline(
             "ఒళ్లు నొప్పులు", "నొప్పి", "వాంతులు", "విరేచనాలు", "ఆరోగ్యం", "నీరు", "ఆహారం",
         )
     )
+    question = re.sub(r"\bhave\s*(headche|headache)\b", "have headache", question, flags=re.I)
+    question = re.sub(r"\bhave\s*(fever|fevar|cough|cold|acidity|gastric|rash|allergy|diabetes)\b", r"have \1", question, flags=re.I)
+    question = re.sub(r"\b(headche|headech|hedache)\b", "headache", question, flags=re.I)
+    question = re.sub(r"\b(yestraday|yestrday|yesterdy)\b", "yesterday", question, flags=re.I)
     if not _is_food_or_meal and not _is_telugu_health and not is_allowed_request(question, conversation, state.active_topic):
         chronic = extract_chronic_conditions(normalize_patient_text(question))
         msg = _get_out_of_scope_response(chronic if chronic else None)
