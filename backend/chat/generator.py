@@ -31,13 +31,11 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
     """When LLM fails or hits 429 rate-limit, extract up to 2 relevant lines from retrieved .docx context."""
     if not blob:
         return ""
-    # Extract question keywords
     q_m = re.search(r"question:\s*(.+)", blob, re.I)
     q_text = (q_m.group(1) if q_m else blob).lower()
     stop = {"what", "when", "where", "which", "should", "could", "would", "have", "with", "from", "that", "this", "some", "any", "for", "the", "and", "are", "can", "you", "tell", "give", "suggest", "please", "pls"}
     q_words = [w for w in re.findall(r"[a-z]{3,}", q_text) if w not in stop]
 
-    # Collect candidate sentences/bullets from context chunks (skip prompt instructions & metadata)
     candidates = []
     for raw_line in blob.splitlines():
         line = raw_line.strip().lstrip("-•*0123456789.) ").strip()
@@ -566,11 +564,11 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
             return "Meeru vishranti teesukoni saripada neeru taagandi; lakshanalu ekkuvaite doctor ni kalavandi. Meeku konni home remedies cheppana?"
         if "fever" in ctx:
             _ctx_blob = _extract_context_blob(locals())
-    if "cold water" not in _ctx_blob.lower():
-        _rag_fb = _extract_rag_fallback_bullets(_ctx_blob)
-        if _rag_fb:
-            return _rag_fb
-    return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _ctx_blob)
+            if "cold water" not in _ctx_blob.lower():
+                _rag_fb = _extract_rag_fallback_bullets(_ctx_blob)
+                if _rag_fb:
+                    return _rag_fb
+            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _ctx_blob)
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
