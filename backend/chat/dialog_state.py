@@ -1,6 +1,7 @@
-﻿"""
-dialog_state.py - CarePulse conversation flow (voice + chat), any disease.
 """
+dialog_state.py - CarePulse conversation flow (voice + chat), 1-line answers, 1 question at a time.
+"""
+from datetime import datetime, timezone, timedelta
 import difflib
 import re
 import unicodedata
@@ -25,13 +26,19 @@ PHRASE_FIXES = [
     (r"\bi\s+have\s+if\s+you\s+are\b", "I have a fever"),
     (r"\bvested\s+debt\b", "yesterday"),
     (r"\bwest(?:er|ern)\s+day\b", "yesterday"),
+    (r"\bbody\s+pants\b", "body pains"),
+    (r"\btoday'?s\s+ago\b", "2 days ago"),
+    (r"\btu\s+ne\s+sais\s+que\b", "2 days ago"),
+    (r"\bhome\s+revenues\b", "home remedies"),
 ]
 VOCAB = ["fever", "cough", "cold", "headache", "vomiting", "diarrhea", "pain", "yesterday", "today", "tablet",
          "medicine", "paracetamol", "stomach", "throat", "weakness", "dizzy", "breathing", "diabetes", "pressure",
          "sugar", "thyroid", "asthma", "allergy", "infection", "cholesterol", "constipation", "acidity", "itching"]
 GREETING = re.compile(r"^(hi+|hey+|hello+|helo|hai|hae|hallo|namaste|good (morning|evening|afternoon))\W*$", re.I)
 GOODBYE = re.compile(r"^(?:(?:ok(?:ay)?|alright|thanks?(?: you)?|thank you(?: so much)?|fine|got it)[,\s]+)?(?:bye+|good ?bye|good ?night|see you|take care)\W*$", re.I)
-SMALLTALK = re.compile(r"^(ok(ay)?|thanks?( you)?|thank you( so much)?|alright|fine|got it|cool)\W*$", re.I)
+SMALLTALK = re.compile(r"^(ok(ay)?|alright|fine|got it|cool)\W*$", re.I)
+YES_RE = re.compile(r"^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|tell me|share|alright|haan|ha)\b", re.I)
+NO_RE = re.compile(r"^(?:no|nope|nah|not now|don'?t|skip|nothing|no thanks|no thank you)\b", re.I)
 FOLLOWUP = re.compile(r"\b(it|this|that|these|those|why|how long|how many|can i|should i|will it|is it|does it|safe|normal|worry|serious)\b", re.I)
 NEGATED = re.compile(r"\b(no|not|without|don't|dont|nothing|never)\b", re.I)
 WANTS_FOOD = re.compile(r"\b(food|foods|eat|eating|diet|meal|meals|breakfast|lunch|dinner|snack|snacks|tiffin)\b", re.I)
@@ -45,9 +52,9 @@ HEALTH_WORDS = set(VOCAB) | {
     "sick", "ill", "bp", "food", "eat", "diet", "body", "head", "chest", "rash", "skin", "sleep", "doctor", "hospital",
     "pregnant", "pregnancy", "temperature", "weight", "hungry", "meal", "breakfast", "lunch", "dinner", "snack",
     "remedy", "tired", "hurts", "itch", "swelling", "migraine", "kidney", "liver", "heart", "cancer", "tb", "typhoid",
-    "dengue", "malaria", "covid", "anemia", "anaemia", "pcos", "arthritis", "joint", "back", "knee", "eye", "ear",
+    "dengue", "malaria", "covid", "anemia", "anaemia", "pcos", "arthritis", "joint", "back", "knee", "eye", "eyes", "ear",
     "tooth", "urine", "acne", "pimple", "eczema", "anxiety", "stress", "bleeding", "burning", "gas", "bloating",
-    "nausea", "period", "periods", "cramps", "pill", "injury", "wound", "swollen", "dizziness",
+    "nausea", "period", "periods", "cramps", "pill", "injury", "wound", "swollen", "dizziness", "blurry", "vision",
 }
 
 
@@ -79,93 +86,168 @@ TOPIC_KEYS = {
     "skin_allergy": ["skin allergy", "allergy", "allergic", "hives", "urticaria", "allergic rash"],
     "stomach": ["stomach", "gastric", "gastritis", "acidity", "gas", "vomit", "vomiting", "diarrhea",
                 "loose motion", "constipation", "nausea", "indigestion", "bloating", "heartburn"],
+    "eye_problem": ["eye problem", "eye pain", "red eye", "itchy eye", "watery eye", "blurry vision",
+                    "eye strain", "burning eye", "conjunctivitis", "my eye", "eyes hurt", "eyes are red"],
     "skin": ["skin", "skin disease", "rash", "itch", "itching", "eczema", "acne", "pimple", "fungal",
              "ringworm", "psoriasis", "dermatitis"],
     "cold_cough": ["cold", "cough", "runny nose", "sneez", "sore throat", "jalubu", "daggu", "phlegm"],
 }
 LABEL = {
     "cold_cough": "cough and cold",
-    "stomach": "gastric trouble",
+    "stomach": "gastric problem",
     "skin_allergy": "skin allergy",
+    "eye_problem": "eye problem",
     "skin": "skin problem",
 }
 
-SLOT_ASK = {"since": "Since when do you have it?", "temp": "Do you know your temperature?",
-            "reading": "What was your last sugar reading?", "where": "Which part of the body is it on?"}
+SLOT_ASK = {
+    "since": "Since when do you have it?",
+    "temp": "What is your temperature?",
+    "reading": "What was your last sugar reading?",
+    "where": "Which part of the body is it on?",
+    "assoc": "Are you having any other symptoms with it?",
+    "detail": "Can you describe the main symptom briefly?",
+}
 SLOT_ASK_BY_TOPIC = {
     ("fever", "since"): "Since when do you have the fever?",
+    ("fever", "temp"): "What is your temperature right now?",
+    ("fever", "assoc"): "Are you having any body pain, chills, or sore throat?",
     ("headache", "since"): "Since when do you have the headache?",
+    ("headache", "detail"): "Is the pain on one side, forehead, or all over?",
+    ("headache", "assoc"): "Do you have any nausea, eye strain, or light sensitivity?",
     ("diabetes", "reading"): "What was your last sugar reading, fasting or after food?",
+    ("diabetes", "assoc"): "Are you feeling very thirsty, tired, or dizzy?",
     ("stomach", "since"): "Since when do you have this gastric problem?",
+    ("stomach", "detail"): "Is it mostly acidity, gas, stomach pain, or loose motion?",
+    ("stomach", "assoc"): "Did it start after spicy or outside food, or do you have nausea?",
     ("skin_allergy", "where"): "Which part of the body has the skin allergy?",
+    ("skin_allergy", "since"): "Since when do you have it?",
+    ("skin_allergy", "assoc"): "Is it itching or swelling, or did you use a new soap or food?",
+    ("eye_problem", "since"): "Since when do you have this eye problem?",
+    ("eye_problem", "detail"): "Are your eyes red, watery, itchy, painful, or blurry?",
+    ("eye_problem", "assoc"): "Did you have heavy screen time, dust exposure, or discharge?",
     ("skin", "where"): "Which part of the skin is affected?",
+    ("skin", "since"): "Since when do you have it?",
+    ("skin", "assoc"): "Is it itching, burning, or spreading?",
     ("cold_cough", "since"): "Since when do you have the cough or cold?",
+    ("cold_cough", "detail"): "Is the cough dry or with phlegm?",
+    ("cold_cough", "assoc"): "Do you also have fever or throat pain?",
 }
 REQUIRED = {
-    "fever": ["since", "temp"],
-    "diabetes": ["reading"],
-    "headache": ["since"],
-    "skin_allergy": ["where", "since"],
-    "stomach": ["since"],
-    "skin": ["where", "since"],
-    "cold_cough": ["since"],
-    "general": ["since"],
+    "fever": ["since", "temp", "assoc"],
+    "diabetes": ["reading", "assoc"],
+    "headache": ["since", "detail", "assoc"],
+    "skin_allergy": ["where", "since", "assoc"],
+    "stomach": ["since", "detail", "assoc"],
+    "eye_problem": ["since", "detail", "assoc"],
+    "skin": ["where", "since", "assoc"],
+    "cold_cough": ["since", "detail", "assoc"],
+    "general": ["since", "assoc"],
 }
 FOOD_REQUIRED = {"fever": ["temp"]}
 
-TIPS = {
-    "fever": ["Please rest and drink plenty of water or ORS.", "Wear light cotton clothes and keep the room cool.",
-              "A cool, damp cloth on your forehead can help.", "Soft food like rice kanji, idli or dal soup is good now.",
-              "See a doctor if the fever goes above 103 or stays more than 3 days."],
-    "diabetes": ["Take your medicine exactly as your doctor said.", "Try to eat at the same times every day.",
-                 "A 10 minute walk after meals really helps.", "Ragi or jowar roti with vegetables and dal is a good meal.",
-                 "Call your doctor if your sugar is very high or very low."],
-    "headache": ["Rest in a quiet, dim room for a while.", "Drink a full glass of water.",
-                 "Take a break from your phone and screens.", "A cool cloth on your forehead can help.",
-                 "Go to a doctor at once if the pain is sudden and very strong, or with weakness or blurry vision."],
-    "skin_allergy": ["Avoid scratching and stay away from any new soap, food, or dust trigger.",
-                     "A cool, damp cloth on the area can calm itching and redness.",
-                     "Wear loose, soft cotton clothes so the skin can breathe.",
-                     "Call 108 or go to a hospital at once if your lips or face swell or breathing becomes hard."],
-    "stomach": ["Sip ORS or clean water slowly and often.", "Eat light food like rice kanji, soft idli, or curd rice.",
-                "Avoid oily, spicy, sour, and heavy food for now.",
-                "See a doctor if you see blood, have strong stomach pain, or cannot keep water down."],
-    "skin": ["Please try not to scratch it.", "A cool, clean cloth can calm the itching.",
-             "Keep the skin clean and dry, and avoid harsh soaps.",
-             "See a doctor if it spreads fast, oozes, or comes with fever."],
-    "cold_cough": ["Please rest and sip warm water often.", "Steam inhalation can ease a blocked nose.",
-                   "A warm salt-water gargle helps a sore throat.", "Warm soup or rasam will feel good now.",
-                   "See a doctor if you have breathing trouble, chest pain, or the cough lasts over 2 weeks."],
-    "general": ["Please rest and drink enough water.", "Eat light, simple food.",
-                "See a doctor if it gets worse or lasts more than 3 days."],
+PROBLEM_SUMMARY = {
+    "fever": "This sounds like an acute viral or mild infectious fever.",
+    "diabetes": "This points to a blood sugar fluctuation that needs steady routine care.",
+    "headache": "This sounds like a tension or strain-related headache.",
+    "skin_allergy": "This looks like a localized contact or allergic skin reaction.",
+    "stomach": "This sounds like acute gastritis or indigestion.",
+    "eye_problem": "This sounds like mild eye irritation or strain.",
+    "skin": "This looks like a localized skin irritation.",
+    "cold_cough": "This sounds like a common upper respiratory cold and cough.",
+    "general": "This sounds like a mild acute health issue that needs rest and monitoring.",
 }
-FOLLOWUP_Q = {
-    "fever": ["Are you having any body pain or chills?", "Did you take any medicine today?",
-              "Are you drinking enough water?", "Do you feel hungry now?"],
-    "diabetes": ["Which medicine do you take?", "Did you eat on time today?", "Do you feel very thirsty or tired?"],
-    "headache": ["Is the pain on one side or all over?", "Did you sleep well last night?",
-                 "Did you eat on time today?", "Any vomiting or blurry vision?"],
-    "skin_allergy": ["Did you try any new food, medicine, or soap?", "Is it itching or swelling?", "Is it spreading?"],
-    "stomach": ["Any acidity, gas, vomiting, or loose motion?", "What did you eat last?", "Are you able to drink water?"],
-    "skin": ["Is it itching or burning a lot?", "How long has it been there?", "Is it spreading?"],
-    "cold_cough": ["Is it a dry cough or with phlegm?", "Do you have fever also?", "Is your throat paining?"],
-    "general": ["Is it getting better or worse?", "Did you take any medicine?", "Are you able to eat and sleep?"],
+
+SOLUTION_TEXT = {
+    "fever": "Rest in a cool room, sip water or ORS often, and use a lukewarm sponge; see a doctor if fever crosses 103F or lasts over 3 days.",
+    "diabetes": "Take your prescribed medicine on time, keep regular meal intervals, and take a 10-minute walk after meals; call a doctor if sugar swings sharply.",
+    "headache": "Rest in a quiet, dim room away from screens and drink a full glass of water; seek urgent care if pain is sudden and severe or blurs vision.",
+    "skin_allergy": "Avoid scratching, stop any new soap or trigger food, and wear loose cotton clothes; call 108 immediately if lips or face swell.",
+    "stomach": "Sip ORS or warm water slowly, eat small light meals, and avoid spicy or oily food; see a doctor if severe pain or vomiting persists.",
+    "eye_problem": "Rest your eyes from screens, gently rinse with clean cool water, and avoid rubbing; see an eye doctor if vision blurs or pain worsens.",
+    "skin": "Keep the area clean, dry, and unscratched, and avoid harsh soaps; see a doctor if it spreads fast or oozes.",
+    "cold_cough": "Rest well, sip warm water throughout the day, and avoid cold drinks; see a doctor if breathing feels hard or cough lasts over 2 weeks.",
+    "general": "Rest well, stay hydrated with water or ORS, and monitor your symptoms; see a doctor if they worsen.",
 }
-GENERIC_Q = ["How are you feeling now?", "Would you like a food idea?", "Want a simple home remedy?",
-             "Is anything else troubling you?"]
+
+TIME_FOOD_BY_TOPIC = {
+    "fever": {
+        "morning": "For this morning, have warm soft idli with light sambar or plain oats.",
+        "afternoon": "For this afternoon, have warm moong dal khichdi with a little ghee.",
+        "evening": "For this evening, sip warm vegetable or moong dal soup.",
+        "night": "For tonight, keep dinner light with warm rice kanji or soft khichdi.",
+    },
+    "stomach": {
+        "morning": "For this morning, have plain soft idli or lightly toasted bread with a ripe banana.",
+        "afternoon": "For this afternoon, have plain curd rice or soft moong dal khichdi.",
+        "evening": "For this evening, have a small bowl of plain poha or light rice kanji.",
+        "night": "For tonight, keep dinner very light with warm rice kanji or soft khichdi.",
+    },
+    "cold_cough": {
+        "morning": "For this morning, have warm ragi porridge or soft idli with pepper rasam.",
+        "afternoon": "For this afternoon, have warm rice with pepper rasam or dal soup.",
+        "evening": "For this evening, sip warm vegetable or chicken clear soup.",
+        "night": "For tonight, have warm moong dal khichdi and avoid cold foods.",
+    },
+    "headache": {
+        "morning": "For this morning, have warm oats or idli so your blood sugar stays steady.",
+        "afternoon": "For this afternoon, have balanced dal, rice, and cooked vegetables without skipping lunch.",
+        "evening": "For this evening, have a handful of soaked almonds with a banana.",
+        "night": "For tonight, have light chapati with dal or khichdi well before sleep.",
+    },
+    "diabetes": {
+        "morning": "For this morning, have vegetable oats or 2 ragi idlis with sambar.",
+        "afternoon": "For this afternoon, have 1–2 jowar or ragi rotis with dal and green vegetables.",
+        "evening": "For this evening, have roasted chana or cucumber slices instead of sugary snacks.",
+        "night": "For tonight, have light phulka with palak dal or sautéed vegetables.",
+    },
+    "skin_allergy": {
+        "morning": "For this morning, have plain oats or idli and avoid eggs, prawns, or new foods.",
+        "afternoon": "For this afternoon, have simple home-cooked rice, moong dal, and bottle gourd.",
+        "evening": "For this evening, have fresh coconut water or a sweet apple.",
+        "night": "For tonight, have light khichdi with plain curd and avoid spicy or fermented food.",
+    },
+    "eye_problem": {
+        "morning": "For this morning, have carrot-loaded upma or poha for vitamin A support.",
+        "afternoon": "For this afternoon, have dal, rice, and leafy greens like spinach or drumstick leaves.",
+        "evening": "For this evening, have a fresh papaya bowl or a glass of water.",
+        "night": "For tonight, have light chapati with dal and cooked carrots.",
+    },
+    "general": {
+        "morning": "For this morning, have warm soft idli or plain oats.",
+        "afternoon": "For this afternoon, have warm moong dal khichdi or curd rice.",
+        "evening": "For this evening, sip warm clear soup or have a banana.",
+        "night": "For tonight, keep dinner light with warm khichdi or soft rice.",
+    },
+}
+
+SINGLE_REMEDY = {
+    "fever": "One simple remedy: place a cool, damp cotton cloth on your forehead for 10 minutes to bring down heat comfortably.",
+    "diabetes": "One simple remedy: soak 1 teaspoon of fenugreek (methi) seeds overnight and drink the water in the morning.",
+    "headache": "One simple remedy: place a cool damp cloth on your forehead and rest your eyes in a dark room for 15 minutes.",
+    "skin_allergy": "One simple remedy: hold a clean, cool damp cloth gently over the itchy skin for 10 minutes to calm redness.",
+    "stomach": "One simple remedy: sip warm water boiled with half a teaspoon of crushed jeera (cumin) after meals.",
+    "eye_problem": "One simple remedy: close your eyes and rest a clean, cool damp cotton pad over your eyelids for 10 minutes.",
+    "skin": "One simple remedy: apply a thin layer of pure soothing aloe vera gel on clean, dry skin.",
+    "cold_cough": "One simple remedy: inhale plain warm steam for 5 minutes or gargle with warm salt water.",
+    "general": "One simple remedy: sip warm water slowly and rest quietly for 20 minutes.",
+}
+
+TIPS = {k: [v] for k, v in SOLUTION_TEXT.items()}
+FOLLOWUP_Q = {k: [] for k in SOLUTION_TEXT}
+GENERIC_Q = []
 
 
-def register_doc_topics(file_names: list[str]):
-    return  # Strict 7-disease scope enforced
-    """Teach the flow the diseases in your ChromaDB documents, e.g. 'Thyroid_Guide.docx' -> topic 'thyroid'."""
-    for fn in file_names:
-        base = re.sub(r"\.(docx?|pdf|txt)$", "", fn, flags=re.I)
-        base = re.sub(r"[_\-]+", " ", base)
-        base = re.sub(r"\b(report|guide|notes?|document|info|information|faq|handbook|diet|plan)\b", "", base, flags=re.I)
-        name = re.sub(r"\s+", " ", base).strip().lower()
-        if len(name) >= 3 and not any(name in keys for keys in TOPIC_KEYS.values()):
-            TOPIC_KEYS.setdefault(name.replace(" ", "_"), [name])
-            HEALTH_WORDS.update(name.split())
+def _time_slot_ist() -> str:
+    ist = timezone(timedelta(hours=5, minutes=30))
+    hr = datetime.now(ist).hour
+    if 5 <= hr < 12:
+        return "morning"
+    if 12 <= hr < 16:
+        return "afternoon"
+    if 16 <= hr < 20:
+        return "evening"
+    return "night"
 
 
 @dataclass
@@ -173,7 +255,9 @@ class DialogState:
     name: str | None = None
     greeted: bool = False
     topic: str | None = None
+    last_topic: str | None = None
     pending: str | None = None
+    stage: str = "triage"  # triage -> confirm_solution -> confirm_food -> confirm_remedy -> done
     facts: dict = field(default_factory=dict)
     extras: list = field(default_factory=list)
     advised: bool = False
@@ -187,8 +271,7 @@ class DialogState:
 
 
 _STATES: dict[str, DialogState] = {}
-
-
+_LAST_USER_TOPIC: dict[str, str] = {}
 
 PATIENT_REL_PATTERNS = [
     ("mother", re.compile(r"\b(my\s+mother|my\s+mom|amma)\b", re.I)),
@@ -214,6 +297,8 @@ def get_state(session_id: str, name: str | None = None) -> DialogState:
     st = _STATES.setdefault(session_id, DialogState())
     if name:
         st.name = name.split()[0].title()
+        if not st.last_topic and st.name.lower() in _LAST_USER_TOPIC:
+            st.last_topic = _LAST_USER_TOPIC[st.name.lower()]
     return st
 
 
@@ -251,9 +336,9 @@ def extract_facts(text: str, state: DialogState):
         f["since"] = m.group(1).lower()
     if state.topic in ("skin", "skin_allergy") and (m := _WHERE.search(text)):
         f["where"] = m.group(1).lower()
-    if state.pending and state.pending not in f and len(text.split()) <= 10:
-        if state.pending == "where":
-            f["where"] = text.strip(" .")
+    if state.pending and state.pending not in f and len(text.split()) <= 14:
+        if state.pending in ("where", "detail", "assoc"):
+            f[state.pending] = text.strip(" .")
         elif re.search(r"\b(don'?t know|not sure|no idea|didn'?t check|haven'?t (checked|measured)|not checked)\b", text, re.I):
             f[state.pending] = "not known"
 
@@ -266,27 +351,19 @@ def has_health_word(text: str) -> bool:
     return any(w in HEALTH_WORDS for w in re.findall(r"[a-z]+", text.lower()))
 
 
-def _next_followup(state: DialogState) -> str:
-    topic_qs = FOLLOWUP_Q.get(state.topic or "general", FOLLOWUP_Q["general"])
-    total_asked = len(state.asked) + len(state.ask_count)
-    if total_asked >= 3 or len(state.asked) >= 1:
-        return ""
-    for q in topic_qs:
-        if q not in state.asked:
-            state.asked.add(q)
-            return q
-    return ""
+def register_doc_topics(file_names: list[str]):
+    return
 
 
 def _format_note(instr: str, question: str = "") -> str:
     q_part = (
-        f'End with one brief, gentle question along the lines of "{question}" (keep total questions across the whole chat to 3 or 4 max).'
+        f'End with this exact single question: "{question}"'
         if question
-        else "Do NOT ask another question; conclude warmly so the user feels calm and supported."
+        else "Do NOT ask any question."
     )
     return (
-        "STYLE: Respond quickly, warmly, and calmly like a caring family doctor friend so the user never panics. "
-        f"First {instr}. {q_part} No bullet points, no markdown, no scary jargon."
+        "STYLE: Reply in 1–2 short, warm, natural lines (under 28 words before the question). "
+        f"First {instr}. {q_part} No bullet points, no markdown, no long lists."
     )
 
 
@@ -297,7 +374,9 @@ def _fix_voice_homophones(text: str) -> str:
     t = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*two\b", "102", t, flags=re.I)
     t = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*three\b", "103", t, flags=re.I)
     t = re.sub(r"\bone\s*[,\-]?\s*(?:not|naught|nought|knot)\s*[,\-]?\s*four\b", "104", t, flags=re.I)
-    t = re.sub(r"\bhome\s+(?:reminisc\w*|remid\w*|remad\w*|remedi\w*)\b", "home remedies", t, flags=re.I)
+    t = re.sub(r"\bbody\s+pants\b", "body pains", t, flags=re.I)
+    t = re.sub(r"\btoday'?s\s+ago\b|\btu\s+ne\s+sais\s+que\b", "2 days ago", t, flags=re.I)
+    t = re.sub(r"\bhome\s+(?:reminisc\w*|remid\w*|remad\w*|remedi\w*|revenues?)\b", "home remedies", t, flags=re.I)
     return t
 
 
@@ -313,14 +392,22 @@ def prepare_turn(user_text: str, state: DialogState):
         state.next_question = UNCLEAR_REPLY
         return norm, f'The words were not clear. Only say: "{UNCLEAR_REPLY}"', True
 
-    if (is_greeting(norm) or norm.strip(' ,.!?-_').lower() in {'asha','aasha','ashaa','hi asha','hello asha','hey asha','ok asha','okay asha','namaste asha','assistant','hi assistant'}) or re.match(r"^(?:hi|hello|hey|ok(?:ay)?|namaste)?[\s,]*(?:asha|aasha|ashaa|assistant)[\s,!?.]*$", norm, re.I):
+    if (
+        is_greeting(norm)
+        or norm.strip(" ,.!?-_").lower() in {"asha", "aasha", "ashaa", "hi asha", "hello asha", "hey asha", "ok asha", "okay asha", "namaste asha", "assistant", "hi assistant"}
+        or re.match(r"^(?:hi|hello|hey|ok(?:ay)?|namaste)?[\s,]*(?:asha|aasha|ashaa|assistant)[\s,!?.]*$", norm, re.I)
+    ):
         if state.greeted or state.topic:
-            q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) \
-                or (_next_followup(state) if state.topic else "How are you feeling today?")
+            q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) or "How are you feeling right now?"
             state.next_question = q
-            return norm, _format_note('reassure them warmly with "I\'m right here"', q), True
+            return norm, _format_note('reassure them warmly with "I'm right here"', q), True
         state.greeted = True
         hello = f"Hi {state.name}!" if state.name else "Hi!"
+        if state.last_topic:
+            prev_label = LABEL.get(state.last_topic, state.last_topic.replace("_", " "))
+            q = f"How is your {prev_label} feeling now, and do you have any other health problem today?"
+            state.next_question = q
+            return norm, f'Say warmly in 1–2 short lines: "{hello} Welcome back! {q}"', True
         state.next_question = "How are you feeling today?"
         return norm, f'Say exactly: "{hello} How are you feeling today?"', True
 
@@ -328,22 +415,30 @@ def prepare_turn(user_text: str, state: DialogState):
         state.next_question = ""
         who = f" {state.name}" if state.name else ""
         return norm, (
-            f'FORMAT: reply in 1 short warm sentence (under 14 words), like '
-            f'"You\'re welcome{who}! Take care and rest well. Bye!" '
+            f'Say warmly and politely in 1–2 short lines: "You're very welcome{who}! Take good care of yourself, and feel free to come back and ask anytime—I'll always be right here to help." '
             "Do NOT ask a question. Do NOT give medical tips."
         ), True
 
-    if SMALLTALK.match(norm):
-        q = "How are you feeling now?"
-        state.next_question = q
-        return norm, _format_note("reply warmly in two or three words", q), True
-
     new_topic = detect_topic(norm)
-    in_scope = (bool(new_topic) or has_health_word(norm) or state.pending is not None
-                or ASKS_NAME.search(norm) is not None
-                or WANTS_LAST_SUMMARY.search(norm) is not None
-                or (state.topic is not None and len(norm.split()) <= 8 and not QUESTION_WORD.search(norm))
-                or (state.topic is not None and (bool(FOLLOWUP.search(norm)) or bool(re.search(r"\d", norm)))))
+    is_yes = bool(YES_RE.match(norm)) and len(norm.split()) <= 5
+    is_no = bool(NO_RE.match(norm)) and len(norm.split()) <= 6
+    wants_food = bool(WANTS_FOOD.search(norm))
+    wants_remedy = bool(WANTS_REMEDY.search(norm))
+    asks_name = bool(ASKS_NAME.search(norm))
+
+    in_scope = (
+        bool(new_topic)
+        or has_health_word(norm)
+        or state.pending is not None
+        or state.stage in ("confirm_solution", "confirm_food", "confirm_remedy")
+        or is_yes
+        or is_no
+        or SMALLTALK.match(norm) is not None
+        or asks_name
+        or WANTS_LAST_SUMMARY.search(norm) is not None
+        or (state.topic is not None and len(norm.split()) <= 8 and not QUESTION_WORD.search(norm))
+        or (state.topic is not None and (bool(FOLLOWUP.search(norm)) or bool(re.search(r"\d", norm))))
+    )
     if not in_scope:
         q = "How are you feeling today?"
         state.next_question = q
@@ -351,32 +446,30 @@ def prepare_turn(user_text: str, state: DialogState):
 
     answered, first_mention, extra_label = state.pending, False, None
     if new_topic and new_topic != state.topic and not (state.pending and NEGATED.search(norm)):
-        if state.topic and not state.advised:
+        if state.topic and state.stage == "triage":
             if new_topic not in state.extras:
                 state.extras.append(new_topic)
             extra_label = LABEL.get(new_topic, new_topic.replace("_", " "))
         else:
             state.topic, state.pending, state.facts, state.advised = new_topic, None, {}, False
+            state.stage = "triage"
             state.extras, state.tip_index, state.asked, state.ask_count = [], 0, set(), {}
             state.food_flow, state.context, answered, first_mention = False, "", None, True
+            state.last_topic = new_topic
+            if state.name:
+                _LAST_USER_TOPIC[state.name.lower()] = new_topic
     elif state.topic is None:
-        state.topic, state.facts, first_mention = "general", {}, True
-    state.context = (state.context + " " + norm)[-400:]
+        state.topic, state.facts, first_mention, state.stage = "general", {}, True, "triage"
 
+    state.context = (state.context + " " + norm)[-400:]
     extract_facts(norm, state)
     answering = bool(answered and answered in state.facts)
-    wants_food = bool(WANTS_FOOD.search(norm)) and not answering
-    wants_remedy = bool(WANTS_REMEDY.search(norm)) and not answering
-    asks_name = bool(ASKS_NAME.search(norm))
-    if wants_food and state.topic and not state.advised:
-        state.food_flow = True
+    if answering:
+        wants_food = False
+        wants_remedy = False
 
-    required = (FOOD_REQUIRED.get(state.topic, []) if (state.food_flow and not state.advised)
-                else REQUIRED.get(state.topic, ["since"]))
-    missing = next((s for s in required if s not in state.facts), None)
-    if missing and state.ask_count.get(missing, 0) >= 1:
-        state.facts[missing] = "not known"
-        missing = next((s for s in required if s not in state.facts), None)
+    if wants_food and state.topic and state.stage == "triage":
+        state.food_flow = True
 
     notes: list[str] = []
     if norm.lower() != (user_text or "").lower().strip():
@@ -386,59 +479,126 @@ def prepare_turn(user_text: str, state: DialogState):
     if state.facts:
         notes.append("Already known (never ask again): " + "; ".join(f"{k}: {v}" for k, v in state.facts.items()))
 
-    if missing:
-        q = SLOT_ASK_BY_TOPIC.get((state.topic, missing), SLOT_ASK[missing])
-        state.pending = missing
-        state.ask_count[missing] = state.ask_count.get(missing, 0) + 1
-        if asks_name:
-            instr = f"say their name is {state.name}" if state.name else "say you don't know their name yet"
-        elif extra_label:
-            instr = f"show care for the {extra_label} too, in a few words"
-        elif first_mention:
-            instr = 'say a few caring words, like "Oh no, sorry to hear that" (vary the words)'
-        elif answered and answered in state.facts:
-            instr = "thank them in two or three words"
-        elif state.ask_count[missing] > 1:
-            instr = "say a few gentle words and ask again in different words"
-        else:
-            instr = "say a few caring words"
+    # Direct explicit request for food or home remedy at any post-triage point
+    if wants_food and not answering:
+        topic_key = state.topic or "general"
+        meal = TIME_FOOD_BY_TOPIC.get(topic_key, TIME_FOOD_BY_TOPIC["general"])[_time_slot_ist()]
+        state.advice_now = True
+        state.advised = True
+        state.stage = "confirm_remedy"
+        q = "Would you like one simple home remedy as well?"
         state.next_question = q
-        notes.append(_format_note(instr, q))
+        notes.append(_format_note(f'give ONLY this single time-based food suggestion: "{meal}" (do not add extra foods)', q))
         return norm, "\n".join(notes), True
 
-    state.pending = None
-    tips = TIPS.get(state.topic, TIPS["general"])
-    if asks_name:
-        q = _next_followup(state)
-        instr = f"say their name is {state.name}" if state.name else "say you don't know their name yet"
-    elif wants_food or wants_remedy:
+    if wants_remedy and not answering:
+        topic_key = state.topic or "general"
+        rem = SINGLE_REMEDY.get(topic_key, SINGLE_REMEDY["general"])
         state.advice_now = True
-        state.food_flow = False
         state.advised = True
-        q = _next_followup(state)
-        instr = ("name 2 simple Indian foods for this time of day directly in one short sentence without stating the clock time"
-                 if wants_food else "give 1 safe home remedy directly in one short sentence")
+        state.stage = "done"
+        q = "Is there anything else troubling you?"
+        state.next_question = q
+        notes.append(_format_note(f'give ONLY this 1 home remedy: "{rem}" (do not add multiple remedies)', q))
+        return norm, "\n".join(notes), True
+
+    # Stage 1: Triage (2-3 questions, 1 at a time)
+    if state.stage == "triage":
+        required = (FOOD_REQUIRED.get(state.topic, []) if state.food_flow else REQUIRED.get(state.topic, ["since", "assoc"]))
+        missing = next((s for s in required if s not in state.facts), None)
+        if missing and state.ask_count.get(missing, 0) >= 1:
+            state.facts[missing] = "not known"
+            missing = next((s for s in required if s not in state.facts), None)
+
+        if missing:
+            q = SLOT_ASK_BY_TOPIC.get((state.topic, missing), SLOT_ASK[missing])
+            state.pending = missing
+            state.ask_count[missing] = state.ask_count.get(missing, 0) + 1
+            if asks_name:
+                instr = f"say their name is {state.name}" if state.name else "say you don't know their name yet"
+            elif extra_label:
+                instr = f"acknowledge the {extra_label} gently in a few words"
+            elif first_mention:
+                instr = 'express brief warmth like "Oh no, I'm sorry you're dealing with that"'
+            elif answering:
+                instr = "acknowledge briefly in two words"
+            else:
+                instr = "reply gently in a few words"
+            state.next_question = q
+            notes.append(_format_note(instr, q))
+            return norm, "\n".join(notes), True
+
+        # Triage complete -> identify problem in 1 line and ask permission for solution
+        state.pending = None
+        state.stage = "confirm_solution"
+        topic_key = state.topic or "general"
+        prob = PROBLEM_SUMMARY.get(topic_key, PROBLEM_SUMMARY["general"])
+        q = "Would you like me to share the solution?"
+        state.next_question = q
+        notes.append(_format_note(f'state the likely problem clearly in 1 line: "{prob}"', q))
+        return norm, "\n".join(notes), True
+
+    # Stage 2: Permission gate for solution
+    if state.stage == "confirm_solution":
+        topic_key = state.topic or "general"
+        if is_no:
+            state.stage = "confirm_food"
+            q = "No problem. Would you like a time-based food suggestion instead?"
+            state.next_question = q
+            notes.append(_format_note("respect their choice politely in 2 words without giving medical steps", q))
+            return norm, "\n".join(notes), True
+        # Default / Yes -> deliver concise solution, then offer time-based food
+        sol = SOLUTION_TEXT.get(topic_key, SOLUTION_TEXT["general"])
+        state.advice_now = True
+        state.advised = True
+        state.stage = "confirm_food"
+        q = "Would you like a time-based food suggestion?"
+        state.next_question = q
+        notes.append(_format_note(f'share this concise solution: "{sol}"', q))
+        return norm, "\n".join(notes), True
+
+    # Stage 3: Permission gate for time-based food suggestion
+    if state.stage == "confirm_food":
+        topic_key = state.topic or "general"
+        if is_no:
+            state.stage = "confirm_remedy"
+            q = "Okay, no food suggestions. Would you like one simple home remedy?"
+            state.next_question = q
+            notes.append(_format_note("acknowledge politely in 2 words without listing foods", q))
+            return norm, "\n".join(notes), True
+        meal = TIME_FOOD_BY_TOPIC.get(topic_key, TIME_FOOD_BY_TOPIC["general"])[_time_slot_ist()]
+        state.advice_now = True
+        state.stage = "confirm_remedy"
+        q = "Would you like one simple home remedy as well?"
+        state.next_question = q
+        notes.append(_format_note(f'give ONLY this 1 time-based food suggestion: "{meal}"', q))
+        return norm, "\n".join(notes), True
+
+    # Stage 4: Permission gate for 1 home remedy
+    if state.stage == "confirm_remedy":
+        topic_key = state.topic or "general"
+        state.stage = "done"
+        if is_no:
+            q = "Alright! Is there any other health problem I can help you with?"
+            state.next_question = q
+            notes.append(_format_note("acknowledge warmly in 2 words without giving remedies", q))
+            return norm, "\n".join(notes), True
+        rem = SINGLE_REMEDY.get(topic_key, SINGLE_REMEDY["general"])
+        state.advice_now = True
+        q = "Is there anything else troubling you?"
+        state.next_question = q
+        notes.append(_format_note(f'give ONLY this 1 home remedy: "{rem}"', q))
+        return norm, "\n".join(notes), True
+
+    # Stage 5: Done / general follow-up
+    if asks_name:
+        instr = f"say their name is {state.name}" if state.name else "say you don't know their name yet"
     elif WANTS_WHY.search(norm):
-        q = _next_followup(state)
-        instr = "explain in one short sentence what it may be, and say you can't be sure"
-    elif state.tip_index < len(tips):
-        tip = tips[state.tip_index]
-        state.tip_index += 1
-        state.advised = True
-        state.food_flow = False
-        q = _next_followup(state)
-        lead = ""
-        if extra_label:
-            lead = f"first reassure them warmly about the {extra_label} too, then "
-        elif answered and answered in state.facts:
-            lead = "reassure them calmly so they don't panic, then "
-        instr = (
-            f'{lead}give practical care starting with "{tip}", plus 1 simple Indian food idea, '
-            "1 safe home remedy, and clear warning signs for when to consult a doctor"
-        )
+        topic_key = state.topic or "general"
+        instr = f'explain briefly: "{PROBLEM_SUMMARY.get(topic_key, PROBLEM_SUMMARY["general"])}"'
     else:
-        q = ""
-        instr = "respond directly and warmly to what they just said, keeping the conversation natural and supportive"
+        instr = "answer their question directly in 1–2 short, warm lines without repeating previous tips"
+    q = "Is there anything else I can help you with?"
     state.next_question = q
     notes.append(_format_note(instr, q))
     return norm, "\n".join(notes), True
