@@ -176,8 +176,8 @@ async def _process_turn(
             rem = SINGLE_REMEDY.get(tkey, SINGLE_REMEDY["general"])
             reply = f"{rem} {q}".strip()
         elif q:
-            if q == "How are you feeling today?":
-                reply = f"Hi{who}! How are you feeling today?"
+            if q in ("How are you feeling today?", "Tell me, what problem are you having today?"):
+                reply = f"Hi{who}, I'm right here. Tell me, what problem are you having today?"
             elif q.startswith("Since when"):
                 reply = f"Oh no{who}, I am sorry you are dealing with that. {q}"
             elif "temperature" in q.lower():

@@ -34,7 +34,7 @@ PHRASE_FIXES = [
 VOCAB = ["fever", "cough", "cold", "headache", "vomiting", "diarrhea", "pain", "yesterday", "today", "tablet",
          "medicine", "paracetamol", "stomach", "throat", "weakness", "dizzy", "breathing", "diabetes", "pressure",
          "sugar", "thyroid", "asthma", "allergy", "infection", "cholesterol", "constipation", "acidity", "itching"]
-GREETING = re.compile(r"^(hi+|hey+|hello+|helo|hai|hae|hallo|namaste|good (morning|evening|afternoon))\W*$", re.I)
+GREETING = re.compile(r"^(hi+|hey+|hello+|helo|hai|hae|hallo|haa+n?|ha|namaste|good (morning|evening|afternoon))\W*$", re.I)
 GOODBYE = re.compile(r"^(?:(?:ok(?:ay)?|alright|thanks?(?: you)?|thank you(?: so much)?|fine|got it)[,\s]+)?(?:bye+|good ?bye|good ?night|see you|take care)\W*$", re.I)
 SMALLTALK = re.compile(r"^(ok(ay)?|alright|fine|got it|cool)\W*$", re.I)
 YES_RE = re.compile(r"^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|tell me|share|alright|haan|ha)\b", re.I)
@@ -428,14 +428,13 @@ def prepare_turn(user_text: str, state: DialogState):
             state.next_question = q
             return norm, _format_note('reassure them warmly with "I am right here"', q), True
         state.greeted = True
-        hello = f"Hi {state.name}!" if state.name else "Hi!"
-        if state.last_topic:
-            prev_label = LABEL.get(state.last_topic, state.last_topic.replace("_", " "))
-            q = f"How is your {prev_label} feeling now, and do you have any other health problem today?"
+        caretaker_intro = f"Hi {state.name}, I'm right here." if state.name else "Hi, I'm right here."
+        if state.topic and state.stage != "done":
+            q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) or "Tell me, what problem are you having today?"
             state.next_question = q
-            return norm, f'Say warmly in 1–2 short lines: "{hello} Welcome back! {q}"', True
-        state.next_question = "How are you feeling today?"
-        return norm, f'Say exactly: "{hello} How are you feeling today?"', True
+            return norm, f'Say warmly in 1-2 short lines: "{caretaker_intro} {q}"', True
+        state.next_question = "Tell me, what problem are you having today?"
+        return norm, f'Say exactly: "{caretaker_intro} Tell me, what problem are you having today?"', True
 
     if GOODBYE.match(norm) or re.match(r"^(?:ok(?:ay)?\s+)?(?:thank\s*you|thanks|thx|dhanyavadalu)(?:\s+(?:so\s+much|very\s+much|asha|doctor|bye|goodbye))?[.!\s]*$", norm, re.I):
         state.next_question = ""
