@@ -458,11 +458,21 @@ export class VoiceModeService {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = hasTelugu ? 'te-IN' : 'en-US';
-    utter.onend = () => {
+    const maxWait = Math.min(18000, Math.max(4500, text.length * 85));
+    const watchdog = setTimeout(() => {
+      if (this.active() && this.state() === 'speaking') {
+        window.speechSynthesis.cancel();
+        this.startListening();
+      }
+    }, maxWait);
+    const resume = () => {
+      clearTimeout(watchdog);
       if (this.active() && this.state() === 'speaking') {
         this.startListening();
       }
     };
+    utter.onend = resume;
+    utter.onerror = resume;
     window.speechSynthesis.speak(utter);
   }
 

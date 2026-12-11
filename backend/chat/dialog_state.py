@@ -268,7 +268,8 @@ def has_health_word(text: str) -> bool:
 
 def _next_followup(state: DialogState) -> str:
     topic_qs = FOLLOWUP_Q.get(state.topic or "general", FOLLOWUP_Q["general"])
-    if len(state.asked) >= 3:
+    total_asked = len(state.asked) + len(state.ask_count)
+    if total_asked >= 3 or len(state.asked) >= 1:
         return ""
     for q in topic_qs:
         if q not in state.asked:
@@ -279,14 +280,13 @@ def _next_followup(state: DialogState) -> str:
 
 def _format_note(instr: str, question: str = "") -> str:
     q_part = (
-        f'If it feels natural, end with one easy question along the lines of "{question}" '
-        "(rephrase naturally so it never sounds scripted)."
+        f'End with one brief, gentle question along the lines of "{question}" (keep total questions across the whole chat to 3 or 4 max).'
         if question
-        else "End naturally without forcing a question."
+        else "Do NOT ask another question; conclude warmly so the user feels calm and supported."
     )
     return (
-        "STYLE: Speak like a warm, attentive friend in 2 to 3 natural sentences (around 30 to 45 words). "
-        f"First {instr}. {q_part} No bullet points, no markdown, no medical jargon."
+        "STYLE: Respond quickly, warmly, and calmly like a caring family doctor friend so the user never panics. "
+        f"First {instr}. {q_part} No bullet points, no markdown, no scary jargon."
     )
 
 
@@ -314,11 +314,11 @@ def prepare_turn(user_text: str, state: DialogState):
         return norm, f'The words were not clear. Only say: "{UNCLEAR_REPLY}"', True
 
     if is_greeting(norm):
-        if state.greeted:
+        if state.greeted or state.topic:
             q = SLOT_ASK_BY_TOPIC.get((state.topic, state.pending), SLOT_ASK.get(state.pending or "", "")) \
-                or "How are you feeling today?"
+                or (_next_followup(state) if state.topic else "How are you feeling today?")
             state.next_question = q
-            return norm, _format_note('say "I\'m here" warmly', q), True
+            return norm, _format_note('reassure them warmly with "I\'m right here"', q), True
         state.greeted = True
         hello = f"Hi {state.name}!" if state.name else "Hi!"
         state.next_question = "How are you feeling today?"
@@ -428,10 +428,13 @@ def prepare_turn(user_text: str, state: DialogState):
         q = _next_followup(state)
         lead = ""
         if extra_label:
-            lead = f"first a few words of care for the {extra_label} too, then "
+            lead = f"first reassure them warmly about the {extra_label} too, then "
         elif answered and answered in state.facts:
-            lead = "thank them in two words, then "
-        instr = f'{lead}give this one tip in simple words: "{tip}"'
+            lead = "reassure them calmly so they don't panic, then "
+        instr = (
+            f'{lead}give practical care starting with "{tip}", plus 1 simple Indian food idea, '
+            "1 safe home remedy, and clear warning signs for when to consult a doctor"
+        )
     else:
         q = ""
         instr = "respond directly and warmly to what they just said, keeping the conversation natural and supportive"
