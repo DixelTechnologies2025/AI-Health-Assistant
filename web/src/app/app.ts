@@ -212,6 +212,14 @@ export class App {
     this.restoreFromStorage();
     this.restoreAuthSession();
     if (typeof window !== 'undefined') {
+      this.voiceMode.onWakeActivated = () => this.voicePageOpen.set(true);
+      this.voiceMode.onAutoClosed = () => {
+        this.voicePageOpen.set(false);
+        this.voiceMode.startWakeWordStandby(
+          () => {},
+          (turn) => this.handleWakeWordTurn(turn),
+        );
+      };
       const autoStarted = this.voiceMode.checkAutoStartFromUrl(
         () => {},
         (turn) => this.handleWakeWordTurn(turn),

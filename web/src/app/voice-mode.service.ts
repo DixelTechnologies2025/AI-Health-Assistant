@@ -69,6 +69,8 @@ export class VoiceModeService {
   private speechStartAt = 0;
   private onTranscriptCb?: (text: string) => void;
   private onTurnCompleteCb?: (turn: FamilyVoiceTurnResponse) => void;
+  onWakeActivated?: () => void;
+  onAutoClosed?: () => void;
   private familySessionId = `fv_${Date.now()}`;
 
   async start(
@@ -389,12 +391,16 @@ export class VoiceModeService {
       ]);
       this.onTranscriptCb?.(text);
       this.onTurnCompleteCb?.(turn);
-      const isClosingTurn = /^(?:ok(?:ay)?\s+)?(?:thank\s*you|thanks|thx|bye|goodbye|see\s+you|take\s+care)\b/i.test(text.trim());
+      const cleanedTurn = text.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      const isClosingTurn = cleanedTurn.split(' ').length <= 6 && /\b(?:thank\s*you|thanks|thx|bye|goodbye|see\s+you|take\s+care|dhanyavadalu)\b/.test(cleanedTurn);
       await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.spoken_text || turn.reply_text);
       if (isClosingTurn) {
         setTimeout(() => {
-          if (this.active()) { this.exit(); }
-        }, 2800);
+          if (this.active()) {
+            this.exit();
+            this.onAutoClosed?.();
+          }
+        }, 2600);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Voice request failed';
@@ -672,10 +678,11 @@ export class VoiceModeService {
     const now = Date.now();
     if (this.active() || now - this.lastWakeActivateAt < 4000) return;
     this.lastWakeActivateAt = now;
+    this.onWakeActivated?.();
     await this.start(onTranscript, onTurnComplete);
     if (this.state() === 'listening') {
       const { userName } = this.getUserContext();
-      const greet = userName ? `Yes ${userName}, Hi, I am listening. What is the problem?` : 'Hi, Hi, I am listening. What is the problem? What is the problem?';
+      const greet = userName ? `Hi ${userName}, I am listening. What is the problem?` : 'Hi, I am listening. What is the problem?';
       await this.speak(greet);
     }
   }
