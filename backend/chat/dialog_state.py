@@ -519,7 +519,7 @@ def prepare_turn(user_text: str, state: DialogState):
             elif extra_label:
                 instr = f"acknowledge the {extra_label} gently in a few words"
             elif first_mention:
-                instr = 'express brief warmth like "Oh no, I'm sorry you're dealing with that"'
+                instr = 'express brief warmth like "Oh no, I am sorry you are dealing with that"'
             elif answering:
                 instr = "acknowledge briefly in two words"
             else:
