@@ -75,7 +75,7 @@ def _keep_concise_reply(text: str, max_words: int = 18) -> str:
     return res
 
 def _normalize_medical_typos(text: str) -> str:
-    text = re.sub(r"\b(?:remedis|redemis|remidies|remedies)\b", "home remedies", text or "", flags=re.I)
+    text = re.sub(r"\b(?:remdis|remdies|remedis|redemis|remidies|remedies)\b", "home remedies", text or "", flags=re.I)
     text = _fix_stt_phonetics(text)
     """Correct common spelling and voice-transcription typos without altering valid words."""
     tokens = re.findall(r"[A-Za-z]+|[^A-Za-z]+", text)
