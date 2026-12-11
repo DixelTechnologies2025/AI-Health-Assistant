@@ -1,4 +1,3 @@
-from backend.chat.greeting_engine import match_conversational_greeting
 # disease_registry.py - Modular disease category registry for active & future clinical domains.
 #
 # Design:
@@ -13,6 +12,7 @@ from backend.chat.greeting_engine import match_conversational_greeting
 #    A new disease document needs no code here.
 
 from __future__ import annotations
+from backend.chat.greeting_engine import match_conversational_greeting
 
 import re
 from dataclasses import dataclass, field

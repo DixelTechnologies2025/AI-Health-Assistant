@@ -127,6 +127,128 @@ def match_conversational_greeting(
     if re.match(r"^are\s+you\s+there\s+again$", low):
         return "Yes, I'm still here. How can I help?", False
 
+    # --- Category 9: Thank you and appreciation tests ---
+    if re.match(r"^thank\s+you\s+so\s+much$", low):
+        return "Anytime! I'm glad I could help.", False
+    if re.match(r"^thank\s+you\s+for\s+helping(?:\s+me)?$", low):
+        return "You're always welcome.", False
+    if re.match(r"^thank\s+you$", low):
+        return "You're very welcome! Take care.", False
+    if re.match(r"^thanks\s+dear$", low):
+        return "You're welcome! Take care of yourself.", False
+    if re.match(r"^thanks\s+a\s+lot$", low):
+        return "Happy to help!", False
+    if re.match(r"^thanks\s+mom$", low):
+        return "You're welcome, dear. Take care.", False
+    if re.match(r"^(?:thanks|thank\s+u|thx|ty)(?:\s+asha)?$", low):
+        return "You're welcome!", False
+    if re.match(r"^that'?s\s+helpful$", low):
+        return "I'm glad that helped!", False
+    if re.match(r"^very\s+helpful$", low):
+        return "That's lovely to hear!", False
+    if re.match(r"^you\s+helped\s+me\s+a\s+lot$", low):
+        return "I'm happy I could help.", False
+    if re.match(r"^i\s+appreciate\s+(?:your\s+)?help$", low):
+        return "That means a lot. Take care!", False
+    if re.match(r"^you'?re\s+the\s+best$", low):
+        return "That's so kind of you!", False
+    if re.match(r"^love\s+your\s+help$", low):
+        return "I'm glad I could be here for you.", False
+    if re.match(r"^god\s+bless\s+you$", low):
+        return "Thank you! Wishing you well too.", False
+
+    # --- Category 10: You're welcome responses ---
+    if re.match(r"^welcome$", low):
+        return "Thank you!", False
+    if re.match(r"^(?:you'?re|you\s+are)\s+welcome$", low):
+        return "That's kind of you.", False
+    if re.match(r"^no\s+problem$", low):
+        return "Glad to help!", False
+    if re.match(r"^(?:it'?s|it\s+is)\s+okay$", low):
+        return "Alright, take care.", False
+    if re.match(r"^don'?t\s+mention\s+it$", low):
+        return "You're very kind!", False
+    if re.match(r"^anytime$", low):
+        return "Thank you!", False
+    if re.match(r"^my\s+pleasure$", low):
+        return "I'm glad we talked.", False
+
+    # --- Category 11: Apologies and forgiveness ---
+    if re.match(r"^sorry\s+for\s+disturbing(?:\s+you)?$", low):
+        return "You're not disturbing me. I'm here to help.", False
+    if re.match(r"^sorry,?\s+i\s+made\s+a\s+mistake$", low):
+        return "That's okay. It happens!", False
+    if re.match(r"^sorry$", low):
+        return "It's okay. What's on your mind?", False
+    if re.match(r"^(?:i'?m|i\s+am|iam)\s+sorry$", low):
+        return "No worries.", False
+    if re.match(r"^(?:please\s+)?forgive\s+me$", low):
+        return "It's alright. Let's move forward.", False
+    if re.match(r"^my\s+mistake$", low):
+        return "No problem.", False
+    if re.match(r"^i\s+didn'?t\s+mean\s+that$", low):
+        return "That's okay. I understand.", False
+    if re.match(r"^are\s+you\s+angry(?:\s+with\s+me)?$", low):
+        return "Not at all. I'm here to help.", False
+
+    # --- Category 12: Compliments and affection ---
+    if re.match(r"^(?:you'?re|you\s+are)\s+so\s+kind$", low):
+        return "That's sweet of you to say!", False
+    if re.match(r"^(?:you'?re|you\s+are)\s+amazing$", low):
+        return "Thank you! That's very kind.", False
+    if re.match(r"^(?:you'?re|you\s+are)\s+intelligent$", low):
+        return "Thank you! I'm glad I could help.", False
+    if re.match(r"^i\s+like\s+you$", low):
+        return "That's sweet! I'm happy to chat with you.", False
+    if re.match(r"^(?:you'?re|you\s+are)\s+like\s+my\s+mother$", low):
+        return "That's a lovely compliment. I'm glad you feel comfortable talking with me.", False
+    if re.match(r"^i\s+missed\s+you$", low):
+        return "Welcome back! It's nice to chat again.", False
+    if re.match(r"^(?:you'?re|you\s+are)\s+my\s+best\s+friend$", low):
+        return "I'm glad you feel comfortable sharing things with me.", False
+    if re.match(r"^(?:you'?re|you\s+are)\s+caring$", low):
+        return "Thank you! I always aim to respond with care.", False
+    if re.match(r"^i\s+love\s+you$", low):
+        return "That's very sweet of you!", False
+
+    # --- Category 13: Goodbye and closing conversations ---
+    if re.match(r"^(?:ok(?:ay)?\s+)?bye(?:\s+asha)?$", low):
+        return "Bye! Take care.", True
+    if re.match(r"^goodbye(?:\s+asha)?$", low):
+        return "Goodbye! Stay well.", True
+    if re.match(r"^see\s+you\s+later$", low):
+        return "See you later!", True
+    if re.match(r"^talk\s+to\s+you\s+tomorrow$", low):
+        return "Sure! Have a good day.", True
+    if re.match(r"^good\s+night(?:\s+asha)?$", low):
+        return "Good night! Sleep well.", True
+    if re.match(r"^take\s+care$", low):
+        return "You too! Take care.", True
+    if re.match(r"^see\s+you\s+soon$", low):
+        return "See you soon!", True
+    if re.match(r"^(?:i'?m|i\s+am|iam)\s+going\s+to\s+sleep$", low):
+        return "Sleep well. Rest peacefully.", True
+    if re.match(r"^that'?s\s+all\s+for\s+today$", low):
+        return "Alright. Take care and have a restful day.", True
+
+    # --- Category 14: Funny and playful interactions ---
+    if re.match(r"^(?:you'?re|you\s+are)\s+funny$", low):
+        return "Glad I made you smile!", False
+    if re.match(r"^make\s+me\s+laugh$", low):
+        return "I'll try! Why did the computer go to the doctor? It had a virus!", False
+    if re.match(r"^are\s+you\s+sleeping$", low):
+        return "Not sleeping! I'm here whenever you need me.", False
+    if re.match(r"^wake\s+up$", low):
+        return "I'm here! What's happening?", False
+    if re.match(r"^(?:you'?re|you\s+are)\s+lazy$", low):
+        return "Haha, I'll try to keep up!", False
+    if re.match(r"^(?:i'?m|i\s+am|iam)\s+joking$", low):
+        return "Haha, you got me!", False
+    if re.match(r"^just\s+kidding$", low):
+        return "I see!", False
+    if re.match(r"^don'?t\s+be\s+serious$", low):
+        return "Okay, let's keep it light!", False
+
     # --- Category 7/1: Combined greeting + question ("Hi, can you hear me?", "Hiiii, how are you?", "Good morning, how are you doing today?") ---
     if re.match(r"^(?:hi+|hello+|hey+)(?:,\s*|\s+)can\s+you\s+hear\s+me$", low):
         return "Yes, I'm listening and can hear you clearly. Go ahead.", False
