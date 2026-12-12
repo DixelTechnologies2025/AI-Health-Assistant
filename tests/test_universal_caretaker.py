@@ -204,3 +204,22 @@ def test_assessment_summary_condition_specific_doctor_and_emergency_bypass():
 
     emerg = generator._extract_rag_fallback_bullets("question: I have severe chest pain\nactive_topic: chest")
     assert "112" in emerg or "emergency" in emerg.lower()
+def test_no_on_conditions_slot_and_headache_food_remedi_typo():
+    """16. 'no' clears conditions slot; 'suggest food' ignores doc kidney mention; 'home remedi' matches headache remedy."""
+    from backend.chat.conversation_state import get_or_create_state, update_state_from_turn
+    import uuid
+
+    st = get_or_create_state(f"cond_no_{uuid.uuid4()}")
+    update_state_from_turn(st, "I have headache", [])
+    st.pending_slot = "conditions"
+    update_state_from_turn(st, "no", [])
+    assert st.pending_slot != "conditions"
+
+    out_food = generator._safe_api_fallback(
+        "NUTRITION",
+        "question: suggest food\nactive_topic: headache\nIndian_Nutrition_Guide: kidney patients should limit fluids.",
+    )
+    assert "khichdi" not in out_food.lower()
+
+    out_rem = generator._extract_rag_fallback_bullets("question: home remedi\nactive_topic: headache")
+    assert "quiet, dimly lit room" in out_rem.lower()

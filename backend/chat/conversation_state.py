@@ -1590,4 +1590,18 @@ def update_state_from_turn(state, text: str, *args, **kwargs):
         )
     ):
         state.active_topic = "fever"
+    # Clear conditions pending_slot on explicit negative reply
+    if state.pending_slot == "conditions" and re.fullmatch(
+        r"\s*(no|nope|none|nothing|nil|nah|no\s+conditions|no\s+allergies)\s*[.!?]*\s*",
+        (text or "").lower(),
+    ):
+        if hasattr(state, "conditions_checked"):
+            state.conditions_checked = True
+        if hasattr(state, "asked_slots") and isinstance(state.asked_slots, set):
+            state.asked_slots.add("conditions")
+        if hasattr(state, "asked_questions") and isinstance(state.asked_questions, list) and "conditions" not in state.asked_questions:
+            state.asked_questions.append("conditions")
+        state.pending_slot = None
     return res
+
+

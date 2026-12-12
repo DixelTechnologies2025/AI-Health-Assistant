@@ -733,7 +733,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
             return "Moong dal khichdi, aratipandu, mariyu majjiga teesukondi."
         if "diarrhea" in ctx or "vomiting" in ctx or "dehydration" in ctx:
             return "- Sip ORS and plain water often.\n- Try soft rice or curd if your stomach feels okay."
-        if "kidney" in ctx:
+        if "kidney" in patient_scope:
             return "- Eat soft rice and moong dal khichdi.\n- Drink plain water within your doctor's limit.\n- Avoid bananas and coconut water."
         if "diabetes" in ctx:
             return "- Eat a small portion of idli with sambar.\n- Add plain curd and cucumber.\n- Avoid sugary drinks."
@@ -743,8 +743,11 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
             return "- Drink warm vegetable soup or ginger tea.\n- Eat soft khichdi."
         if "gastric" in ctx or "acidity" in ctx:
             return "- Eat plain curd, bananas, or soft moong dal khichdi."
+        _ds_food = _disease_specific_fallback("food", ctx)
+        if _ds_food:
+            return _ds_food
         return "- Eat moong dal khichdi or bananas.\n- Drink plain buttermilk."
-    if stage == "FOLLOW_UP" and "home remedies" in ctx:
+    if stage == "FOLLOW_UP" and any(k in ctx for k in ("home remedies", "home remedy", "remedi", "remedy")):
         if is_telugu:
             return "Prashantanga vishranti teesukondi mariyu saripada neeru taagandi. Meeku food suggestions kavalante cheppandi?"
         if "fever" in ctx:
@@ -753,6 +756,9 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
             return "- Take a warm shower or use a cool-mist humidifier.\n- Sip warm water for your throat.\nWould you like food suggestions?"
         if "gastric" in ctx or "acidity" in ctx:
             return "- Sit upright after meals.\n- Sip plain water slowly.\nWould you like food suggestions?"
+        _ds_rem = _disease_specific_fallback("remedy", ctx)
+        if _ds_rem:
+            return _ds_rem
         return "- Rest in a quiet room.\n- Put a cool cloth on your forehead.\nWould you like food suggestions?"
     if stage == "COMPLETE_GUIDANCE":
         if is_telugu:
