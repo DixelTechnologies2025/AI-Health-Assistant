@@ -169,7 +169,7 @@ async def _process_turn(
 
     last_bot = ""
     if hist and isinstance(hist[-1], dict) and hist[-1].get("role") == "assistant":
-        last_bot = str(hist[-1].get("content") or "").lower()
+        last_bot = str(hist[-1].get("text") or hist[-1].get("content") or "").lower()
 
     direct_reply = None
     m_set_name = _re.search(r"\b(?:my name is|call me|i am|i'm)\s+([A-Za-z]{2,25})\b", clean_in, _re.I)
