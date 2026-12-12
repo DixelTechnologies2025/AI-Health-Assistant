@@ -67,11 +67,32 @@ async def answer_health_question(user_id: str, question: str, history: list[dict
 
 async def load_account_memory(user_id: str) -> str:
     def _load() -> str:
+        lines: list[str] = []
+        if user_id and not user_id.startswith("guest"):
+            try:
+                with _mem_connect() as conn:
+                    cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+                    sel = ["username"] + ([c for c in ("name", "full_name", "age") if c in cols])
+                    row = conn.execute(f"SELECT {', '.join(sel)} FROM users WHERE id = ?", (user_id,)).fetchone()
+                    if row:
+                        raw_name = (row["name"] if "name" in cols and row["name"] else
+                                    row["full_name"] if "full_name" in cols and row["full_name"] else
+                                    row["username"])
+                        if raw_name:
+                            first = str(raw_name).split("@")[0].replace(".", " ").replace("_", " ").strip().split()[0].title()
+                            lines.append(f"- User's first name: {first}")
+                        if "age" in cols and row["age"]:
+                            lines.append(f"- User's age: {row['age']}")
+            except Exception:
+                pass
+
+        st = get_state(f"voice:{user_id}")
+        if st.topic or st.facts:
+            fact_str = ", ".join(f"{k}={v}" for k, v in st.facts.items() if v)
+            lines.append(f"- Current session symptoms: topic={st.topic or 'general'}" + (f" ({fact_str})" if fact_str else ""))
+
         records = get_user_history(user_id, limit=6)
-        if not records:
-            return ""
-        lines = []
-        for r in records:
+        for r in records or []:
             conds = ", ".join(r.get("conditions") or [])
             notes = "; ".join(r.get("notes") or [])
             if conds or notes:
@@ -812,6 +833,35 @@ async def handle_tool_call(ws: WebSocket, live, sess: VoiceSession, tool_call):
             await ws.send_json({"type": "safety", "level": "emergency"})
             responses.append(types.FunctionResponse(
                 id=fc.id, name=fc.name, response={"answer": EMERGENCY_REPLY}))
+            continue
+
+        low_raw = raw.lower().strip()
+        if any(k in low_raw for k in ("my name", "who am i")):
+            uname = sess.dialog.name or await load_user_name(sess.user_id)
+            if uname:
+                sess.dialog.name = uname.split()[0].title()
+                answer = f"Yes, your name is {sess.dialog.name}. How can I help you right now?"
+            else:
+                answer = "I do not have your name saved yet. What should I call you?"
+            responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"answer": answer}))
+            continue
+
+        if any(k in low_raw for k in ("my age", "how old am i")):
+            age_val = sess.dialog.facts.get("age")
+            if age_val:
+                answer = f"You told me you are {age_val} years old. Is there anything else I can help you with?"
+            else:
+                answer = "I do not have your age saved yet. How old are you?"
+            responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"answer": answer}))
+            continue
+
+        if any(k in low_raw for k in ("my symptoms", "what symptoms", "what problem do i have")):
+            if sess.dialog.topic or sess.dialog.facts:
+                details = ", ".join(f"{k}: {v}" for k, v in sess.dialog.facts.items() if v)
+                answer = f"You mentioned {sess.dialog.topic or 'your symptoms'}" + (f" ({details})." if details else ".") + " How are you feeling now?"
+            else:
+                answer = "You have not shared any symptoms yet. How are you feeling today?"
+            responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"answer": answer}))
             continue
 
         norm, dialog_notes, in_scope = prepare_turn(raw, sess.dialog)
