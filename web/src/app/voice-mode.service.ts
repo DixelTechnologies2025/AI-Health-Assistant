@@ -290,17 +290,27 @@ export class VoiceModeService {
 
   private getUserContext(): { userId: string; userName: string } {
     try {
+      let profileName = '';
+      try {
+        const profRaw = localStorage.getItem('ai_health_profile_v1');
+        if (profRaw) {
+          const prof = JSON.parse(profRaw);
+          profileName = String(prof?.name || prof?.fullName || prof?.username || '').trim();
+        }
+      } catch {}
       const raw =
         localStorage.getItem('carepulse_auth_username') ||
         localStorage.getItem('carepulse_auth_user') ||
         '';
       const clean = raw.trim();
-      if (!clean) return { userId: 'web_guest', userName: '' };
+      if (!clean) {
+        return { userId: profileName || 'web_guest', userName: profileName };
+      }
       if (clean.startsWith('{')) {
         const obj = JSON.parse(clean);
         const name = String(obj.username || obj.name || obj.email || '').split('@')[0].trim();
         const id = String(obj.id || obj.user_id || name || 'web_guest');
-        return { userId: id, userName: name };
+        return { userId: id, userName: name || profileName };
       }
       const first = clean.split('@')[0].replace(/[._]+/g, ' ').trim();
       return { userId: clean, userName: first };
