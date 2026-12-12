@@ -171,6 +171,25 @@ async def _process_turn(
     if hist and isinstance(hist[-1], dict) and hist[-1].get("role") == "assistant":
         last_bot = str(hist[-1].get("text") or hist[-1].get("content") or "").lower()
 
+    # Normalize common Whisper spoken-temperature transcripts (e.g., "one not one decrease" -> "101°F")
+    _spoken_temp_map = {
+        "ninety eight": "98", "ninety nine": "99",
+        "hundred": "100", "one hundred": "100",
+        "one not one": "101", "one oh one": "101", "one zero one": "101", "hundred and one": "101", "one hundred one": "101",
+        "one not two": "102", "one oh two": "102", "one zero two": "102", "hundred and two": "102", "one hundred two": "102",
+        "one not three": "103", "one oh three": "103", "one zero three": "103", "hundred and three": "103", "one hundred three": "103",
+        "one not four": "104", "one oh four": "104", "one zero four": "104", "hundred and four": "104", "one hundred four": "104",
+        "one not five": "105", "one oh five": "105", "one zero five": "105",
+    }
+    for _phrase, _deg in _spoken_temp_map.items():
+        if _phrase in low_in:
+            st_now.facts["temperature"] = f"{_deg}°F"
+            break
+    else:
+        _m_temp = _re.search(r"\b(9[7-9](?:\.\d)?|10[0-6](?:\.\d)?)\b", clean_in)
+        if _m_temp and any(w in low_in for w in ("fever", "temp", "degree", "decrease", "fahrenheit", "f")):
+            st_now.facts["temperature"] = f"{_m_temp.group(1)}°F"
+
     direct_reply = None
     m_set_name = _re.search(r"\b(?:my name is|call me|i am|i'm)\s+([A-Za-z]{2,25})\b", clean_in, _re.I)
     m_set_age = _re.search(r"\b(?:my age is|i am|i'm)\s+(\d{1,3})(?:\s*(?:years?|yrs?)\s*old)?\b", clean_in, _re.I)
@@ -206,6 +225,13 @@ async def _process_turn(
             direct_reply = f"You are {age_val} years old{who_str}. Is there anything else I can help you with?"
         else:
             direct_reply = "I do not have your age saved yet. How old are you?"
+    elif any(k in low_in for k in ("my temperature", "my fever temperature", "what is my temp", "know my temp", "remember my temp")):
+        temp_val = st_now.facts.get("temperature") or st_now.facts.get("temp")
+        who_str = f", {st_now.name}" if st_now.name else ""
+        if temp_val:
+            direct_reply = f"Yes{who_str}, you mentioned your fever temperature is {temp_val}. How are you feeling now?"
+        else:
+            direct_reply = f"I do not have your fever temperature saved yet{who_str}. What is your temperature right now?"
     elif any(k in low_in for k in ("my symptoms", "what symptoms", "what problem do i have", "remember my symptoms")):
         if st_now.topic or st_now.facts:
             details = ", ".join(f"{k}: {v}" for k, v in st_now.facts.items() if v and k != "age")
