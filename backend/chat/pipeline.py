@@ -1240,11 +1240,43 @@ def _raw_run_pipeline(
         _prof_str = ", ".join(f"{k.title()}: {v}" for k, v in _profile_info.items() if k in ("name", "age", "gender"))
         if _prof_str:
             consultation_state_prompt += f"\n[USER PROFILE]: {_prof_str}\n"
+    _direct_stage_reply = None
     try:
-        from backend.chat.dialog_state import get_state as _get_dialog_state, prepare_turn as _prepare_dialog_turn
+        from backend.chat.dialog_state import (
+            get_state as _get_dialog_state,
+            prepare_turn as _prepare_dialog_turn,
+            SOLUTION_TEXT as _DS_SOL,
+            TIME_FOOD_BY_TOPIC as _DS_FOOD,
+            SINGLE_REMEDY as _DS_REM,
+            _time_slot_ist as _ds_slot,
+            NO_RE as _DS_NO_RE,
+        )
         _first_name = (_profile_info.get("name") or "").split()[0] if _profile_info.get("name") else None
         _d_state = _get_dialog_state(conversation_id, name=_first_name)
+        _prev_d_stage = getattr(_d_state, "stage", None)
         _norm_q, _d_notes, _d_in_scope = _prepare_dialog_turn(question, _d_state)
+        if _d_in_scope and _prev_d_stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
+            _tkey = _d_state.topic or "general"
+            _is_no = bool(_DS_NO_RE.match((_norm_q or question or "").strip()))
+            _next_q = (_d_state.next_question or "").strip()
+            if _prev_d_stage == "confirm_solution":
+                if _is_no:
+                    _direct_stage_reply = _next_q or "No problem. Would you like a time-based food suggestion instead?"
+                else:
+                    _sol = _DS_SOL.get(_tkey, _DS_SOL["general"])
+                    _direct_stage_reply = f"{_sol} {_next_q}".strip()
+            elif _prev_d_stage == "confirm_food":
+                if _is_no:
+                    _direct_stage_reply = _next_q or "Okay, no food suggestions. Would you like one simple home remedy?"
+                else:
+                    _meal = _DS_FOOD.get(_tkey, _DS_FOOD["general"])[_ds_slot()]
+                    _direct_stage_reply = f"{_meal} {_next_q}".strip()
+            elif _prev_d_stage == "confirm_remedy":
+                if _is_no:
+                    _direct_stage_reply = _next_q or "No problem! Take care and rest well. Let me know anytime if you need help with any health concern."
+                else:
+                    _rem = _DS_REM.get(_tkey, _DS_REM["general"])
+                    _direct_stage_reply = f"{_rem} {_next_q}".strip()
         if _d_in_scope and _d_notes:
             _d_notes = (
                 _d_notes
@@ -1256,6 +1288,10 @@ def _raw_run_pipeline(
             consultation_state_prompt += f"\n[CONVERSATION FLOW & TONE]:\n{_d_notes}\n"
     except Exception:
         pass
+    if _direct_stage_reply:
+        yield {"type": "token", "text": _direct_stage_reply}
+        yield {"type": "sources", "sources": []}
+        return
     if _meal_notes:
         consultation_state_prompt += f"\n[IST MEAL & REMEDY GUIDANCE - FOLLOW THIS]:\n{_meal_notes}\n"
 
