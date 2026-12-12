@@ -83,8 +83,27 @@ def _load_memory_summary(user_id: str) -> str:
     if not user_id or user_id.startswith("default") or user_id.startswith("guest"):
         return ""
     try:
-        records = get_user_history(user_id, limit=5)
         lines = []
+        try:
+            with _mem_connect() as conn:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+                sel = [c for c in ("username", "name", "full_name", "age") if c in cols]
+                if sel:
+                    urow = conn.execute(f"SELECT {', '.join(sel)} FROM users WHERE id = ?", (user_id,)).fetchone()
+                    if urow:
+                        raw_n = (
+                            (urow["name"] if "name" in cols and urow["name"] else "")
+                            or (urow["full_name"] if "full_name" in cols and urow["full_name"] else "")
+                            or (urow["username"] if "username" in cols and urow["username"] else "")
+                        )
+                        if raw_n:
+                            first = str(raw_n).split("@")[0].replace(".", " ").replace("_", " ").strip().split()[0].title()
+                            lines.append(f"- Name: {first}")
+                        if "age" in cols and urow["age"]:
+                            lines.append(f"- Age: {urow['age']}")
+        except Exception:
+            pass
+        records = get_user_history(user_id, limit=5)
         for r in records:
             conds = ", ".join(r.get("conditions") or [])
             notes = "; ".join(r.get("notes") or [])
@@ -148,8 +167,34 @@ async def _process_turn(
     if age_from_mem and not st_now.facts.get("age"):
         st_now.facts["age"] = age_from_mem
 
+    last_bot = ""
+    if hist and isinstance(hist[-1], dict) and hist[-1].get("role") == "assistant":
+        last_bot = str(hist[-1].get("content") or "").lower()
+
     direct_reply = None
-    if any(k in low_in for k in ("my name", "who am i", "know my name")):
+    m_set_name = _re.search(r"\b(?:my name is|call me|i am|i'm)\s+([A-Za-z]{2,25})\b", clean_in, _re.I)
+    m_set_age = _re.search(r"\b(?:my age is|i am|i'm)\s+(\d{1,3})(?:\s*(?:years?|yrs?)\s*old)?\b", clean_in, _re.I)
+
+    if "what should i call you" in last_bot:
+        cand = m_set_name.group(1) if m_set_name else clean_in.strip(" ?!.,")
+        words = [w for w in _re.findall(r"[A-Za-z]+", cand) if w.lower() not in ("my", "name", "is", "call", "me", "i", "am")]
+        if words:
+            st_now.name = words[0].title()
+            direct_reply = f"Nice to meet you, {st_now.name}! I will remember your name. How are you feeling today?"
+    elif "how old are you" in last_bot:
+        m_num = _re.search(r"\b(\d{1,3})\b", clean_in)
+        if m_num:
+            st_now.facts["age"] = m_num.group(1)
+            who_str = f", {st_now.name}" if st_now.name else ""
+            direct_reply = f"Got it, I will remember that you are {m_num.group(1)} years old{who_str}. How can I help you today?"
+    elif m_set_name and not any(w in low_in for w in ("fine", "good", "well", "sick", "ill", "okay", "ok", "fever", "headache", "cold", "cough", "pain", "tired")):
+        st_now.name = m_set_name.group(1).title()
+        direct_reply = f"Got it, {st_now.name}! I will remember your name. How can I help you today?"
+    elif m_set_age:
+        st_now.facts["age"] = m_set_age.group(1)
+        who_str = f", {st_now.name}" if st_now.name else ""
+        direct_reply = f"Got it, I will remember that you are {m_set_age.group(1)} years old{who_str}. How can I help you today?"
+    elif any(k in low_in for k in ("my name", "who am i", "know my name")):
         if st_now.name:
             direct_reply = f"Yes, your name is {st_now.name}. How can I help you right now?"
         else:
