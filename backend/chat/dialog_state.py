@@ -670,7 +670,7 @@ def prepare_turn(user_text: str, state: DialogState):
         topic_key = state.topic or "general"
         state.stage = "done"
         if is_no:
-            q = "Alright! Is there any other health problem I can help you with?"
+            q = "No problem! Take care and rest well. Let me know anytime if you need help with any health concern."
             state.next_question = q
             notes.append(_format_note("acknowledge warmly in 2 words without giving remedies", q))
             return norm, "\n".join(notes), True

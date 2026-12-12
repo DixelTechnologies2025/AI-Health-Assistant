@@ -1246,6 +1246,13 @@ def _raw_run_pipeline(
         _d_state = _get_dialog_state(conversation_id, name=_first_name)
         _norm_q, _d_notes, _d_in_scope = _prepare_dialog_turn(question, _d_state)
         if _d_in_scope and _d_notes:
+            _d_notes = (
+                _d_notes
+                + "\nSTYLE RULES (ALL DISEASES): "
+                "1) Do NOT start with 'Hi <name>' or greet again after the opening greeting. "
+                "2) While asking intake questions (first 2-3 questions), do NOT give premature home tips (like tea/honey)—only empathize briefly and ask the question. "
+                "3) After intake, state the likely problem clearly based on their symptoms (e.g., mild fever, tension headache, mild acidity) in complete sentences—never cut off mid-sentence."
+            )
             consultation_state_prompt += f"\n[CONVERSATION FLOW & TONE]:\n{_d_notes}\n"
     except Exception:
         pass
@@ -1390,7 +1397,9 @@ def _raw_run_pipeline(
         cache_vec = None
         cache_topic = state.active_topic or ""
         user_turn_count = sum(1 for m in history if (m.get("role") if isinstance(m, dict) else getattr(m, "type", "")) in ("user", "human", "assistant", "ai"))
-        reason = cacheable_reason(question, stage=str(consultation_state_prompt or ""), state=state, history_len=user_turn_count)
+        _q_words = (question or "").strip().split()
+        _is_short_stateful = len(_q_words) <= 4 or bool(locals().get("_d_in_scope"))
+        reason = "short_or_stateful" if _is_short_stateful else cacheable_reason(question, stage=str(consultation_state_prompt or ""), state=state, history_len=user_turn_count)
         if reason == "ok":
             try:
                 cache_vec = compute_text_embedding(question)
