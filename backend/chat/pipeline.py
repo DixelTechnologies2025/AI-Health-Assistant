@@ -1450,6 +1450,30 @@ def run_pipeline(*args, **kwargs):
         yield {"type": "token", "text": _g_reply}
         yield {"type": "done"}
         return
+    # _off_topic_health_only_guardrail
+    _ot_low = (q_norm or q_raw or "").strip().lower()
+    _ot_health_words = (
+        "fever", "pain", "ache", "cough", "cold", "flu", "headache", "stomach", "gastric",
+        "skin", "rash", "allergy", "doctor", "medicine", "tablet", "pill", "symptom",
+        "health", "sick", "ill", "nausea", "vomit", "dizzy", "tired", "weak", "throat",
+        "breathing", "chest", "bp", "blood pressure", "sugar", "diabetes", "sleep",
+        "diet", "eat", "food", "remedy", "temperature", "temp", "infection", "injury",
+    )
+    _ot_pattern = re.compile(
+        r"\b(joke|jokes|funny|riddle|poem|poetry|story|song|sing|lyric|movie|film|"
+        r"cricket|football|ipl|score|match|politics|election|president|prime minister|"
+        r"weather|forecast|stock market|crypto|bitcoin|python code|java code|javascript|"
+        r"write code|program|homework|math problem|solve equation|capital of|who won|"
+        r"tell me a fact|trivia|game|chess|pubg|bgmi)\b",
+        re.I,
+    )
+    if _ot_low and _ot_pattern.search(_ot_low) and not any(w in _ot_low for w in _ot_health_words):
+        yield {
+            "type": "token",
+            "text": "I am CarePulse, your health assistant, so I can only help with health, symptoms, diet, and home care questions. How are you feeling today?",
+        }
+        yield {"type": "done"}
+        return
     # _top_wellbeing_greeting_priority
     if re.match(r"^(?:yeah,?\s*|yes,?\s*|ok(?:ay)?,?\s*)?(?:i\s*am|iam|i'm|im|doing|feeling|everything\s+is|all)\s+(?:very\s+|pretty\s+|quite\s+)?(?:well|good|fine|great|okay|ok|better|healthy|alright)[\s!?.]*$", (q_norm or "").strip(), re.I):
         _cid = kwargs.get("conversation_id") or (args[2] if len(args) > 2 else None)

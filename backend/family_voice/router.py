@@ -254,6 +254,24 @@ async def _process_turn(
                 "Choose light, fresh, easy-to-digest foods like khichdi, warm soup, soft idli, or fruits, "
                 "and drink plenty of water. Avoid heavy, oily, or very spicy foods until you feel better."
             )
+    elif _re.search(
+        r"\b(joke|jokes|funny|riddle|poem|poetry|story|song|sing|lyric|movie|film|"
+        r"cricket|football|ipl|score|match|politics|election|president|prime minister|"
+        r"weather|forecast|stock market|crypto|bitcoin|python code|java code|javascript|"
+        r"write code|program|homework|math problem|solve equation|capital of|who won|"
+        r"tell me a fact|trivia|game|chess|pubg|bgmi)\b",
+        low_in,
+    ) and not any(
+        w in low_in for w in (
+            "fever", "pain", "ache", "cough", "cold", "headache", "stomach", "gastric",
+            "skin", "rash", "allergy", "doctor", "medicine", "symptom", "health", "sick",
+            "diet", "eat", "food", "remedy", "temperature", "temp",
+        )
+    ):
+        direct_reply = (
+            "I am CarePulse, your health assistant, so I can only help with health, symptoms, "
+            "diet, and home care questions. How are you feeling today?"
+        )
     elif any(k in low_in for k in ("my temperature", "my fever temperature", "what is my temp", "know my temp", "remember my temp")):
         temp_val = st_now.facts.get("temperature") or st_now.facts.get("temp")
         who_str = f", {st_now.name}" if st_now.name else ""
