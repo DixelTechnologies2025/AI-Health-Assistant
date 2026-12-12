@@ -223,3 +223,39 @@ def test_no_on_conditions_slot_and_headache_food_remedi_typo():
 
     out_rem = generator._extract_rag_fallback_bullets("question: home remedi\nactive_topic: headache")
     assert "quiet, dimly lit room" in out_rem.lower()
+def test_fever_voice_no_unsupported_diagnosis_no_auto_ors_and_asr_ambiguity():
+    """17. Fever voice flow: no unsupported diagnosis, no auto ORS for plain fever, single comfort remedy, ASR ambiguity handling."""
+    from backend.chat.conversation_state import classify_asr_short_reply
+    from backend.chat.universal_prompt import UNIVERSAL_CARETAKER_PROMPT
+
+    # 1 & 2. Fever without other symptoms -> no viral/bacterial/infectious diagnosis, cause not yet clear
+    out_fever = generator._extract_rag_fallback_bullets("question: Mild\nactive_topic: fever")
+    low = out_fever.lower()
+    assert "viral" not in low
+    assert "bacterial" not in low
+    assert "infectious fever" not in low
+    assert "no clear cause" in low or "not yet clear" in low
+    assert "doctor" in low
+
+    # 3. Fever safety guidance in prompt covers warning signs beyond 103F / 3 days
+    p_low = UNIVERSAL_CARETAKER_PROMPT.lower()
+    assert "not use 103" in p_low or "warning signs" in p_low
+    assert "earlier medical assessment" in p_low
+
+    # 4. Plain fever food/remedy fallbacks do not automatically push ORS
+    fb_food = generator._safe_api_fallback("NUTRITION_PLAN", "active_topic: fever")
+    assert "ors" not in fb_food.lower()
+    assert "khichdi" in fb_food.lower() or "soup" in fb_food.lower()
+
+    # 6. Single home remedy explains comfort and is not a cure
+    fb_rem = generator._safe_api_fallback("FOLLOW_UP", "active_topic: fever; home remedies")
+    assert "ors" not in fb_rem.lower()
+    assert "comfort" in fb_rem.lower()
+    assert "not a cure" in fb_rem.lower()
+
+    # 7. Speech-recognition short-answer ambiguity classification
+    assert classify_asr_short_reply("SQ") == "ambiguous_asr"
+    assert classify_asr_short_reply("Yes, you") == "ambiguous_asr"
+    assert classify_asr_short_reply("please") == "ambiguous_asr"
+    assert classify_asr_short_reply("maybe") == "uncertain"
+    assert classify_asr_short_reply("no") == "negative"

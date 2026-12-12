@@ -151,7 +151,7 @@ def _detect_topic_key(low_blob: str) -> str:
 
 _DISEASE_ASSESSMENT_SUMMARY = {
     "headache": "Headaches often stem from stress or dehydration. See a doctor if worsening or sudden.",
-    "fever": "Often from mild infection or fatigue. See a doctor for persistent or high fever.",
+    "fever": "Fever alone has no clear cause yet. Rest, hydrate, and see a doctor if worsening.",
     "cough": "Often from throat irritation. Seek urgent care for breathing trouble or persistent cough.",
     "gastric": "Often from acidity or spicy food. See a doctor for severe stomach pain.",
     "diabetes": "Often from meal timing or stress. Consult your doctor for unstable blood sugar.",
@@ -738,7 +738,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if "diabetes" in ctx:
             return "- Eat a small portion of idli with sambar.\n- Add plain curd and cucumber.\n- Avoid sugary drinks."
         if "fever" in ctx:
-            return "- Eat soft khichdi or clear vegetable soup.\n- Drink plenty of plain water or ORS."
+            return "- Eat soft khichdi or clear vegetable soup.\n- Sip plain water regularly."
         if "cough" in ctx:
             return "- Drink warm vegetable soup or ginger tea.\n- Eat soft khichdi."
         if "gastric" in ctx or "acidity" in ctx:
@@ -751,7 +751,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
         if is_telugu:
             return "Prashantanga vishranti teesukondi mariyu saripada neeru taagandi. Meeku food suggestions kavalante cheppandi?"
         if "fever" in ctx:
-            return "- Take plenty of rest.\n- Drink water or ORS often.\nWould you like food suggestions?"
+            return "- Place a lukewarm damp cloth on your forehead for comfort (it is not a cure).\nWould you like food suggestions?"
         if "cough" in ctx:
             return "- Take a warm shower or use a cool-mist humidifier.\n- Sip warm water for your throat.\nWould you like food suggestions?"
         if "gastric" in ctx or "acidity" in ctx:

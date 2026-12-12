@@ -1604,4 +1604,16 @@ def update_state_from_turn(state, text: str, *args, **kwargs):
         state.pending_slot = None
     return res
 
-
+def classify_asr_short_reply(text: str) -> str:
+    """Classify short/ambiguous speech-recognition replies without misinterpreting them as symptoms."""
+    cleaned = re.sub(r"[^a-z\s]", " ", (text or "").lower()).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if cleaned in {"sq", "yes you", "please", "pls", "um", "uh"}:
+        return "ambiguous_asr"
+    if cleaned in {"maybe", "not sure", "unsure", "i think so"}:
+        return "uncertain"
+    if cleaned in {"no", "nope", "none", "nothing", "nah"}:
+        return "negative"
+    if cleaned in {"yes", "yeah", "yep", "ok", "okay"}:
+        return "affirmative"
+    return "content"

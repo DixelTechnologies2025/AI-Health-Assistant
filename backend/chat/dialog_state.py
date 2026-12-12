@@ -147,7 +147,7 @@ REQUIRED = {
 FOOD_REQUIRED = {"fever": ["temp"]}
 
 PROBLEM_SUMMARY = {
-    "fever": "This sounds like an acute viral or mild infectious fever.",
+    "fever": "With fever alone, the cause is not yet clear.",
     "diabetes": "This points to a blood sugar fluctuation that needs steady routine care.",
     "headache": "This sounds like a tension or strain-related headache.",
     "skin_allergy": "This looks like a localized contact or allergic skin reaction.",
