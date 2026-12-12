@@ -122,3 +122,18 @@ def test_existing_medical_safety_no_diagnosis_regression():
     )
     assert "viral" not in out.lower()
     assert "bacterial" not in out.lower()
+def test_rag_fallback_blocks_internal_state_metadata():
+    """10. RAG fallback must never leak internal triage state lines."""
+    blob = (
+        "question: Mild\n"
+        "active_topic: headache\n"
+        "Already known (never ask again): since: since yesterday; detail: backside; assoc: Mild.\n"
+        "Complaint - headache: duration: yesterday, location: backside, severity: mild.\n"
+        "- Rest in a quiet, dim room and drink plain water.\n"
+    )
+    out = generator._extract_rag_fallback_bullets(blob)
+    low = out.lower()
+    assert "already known" not in low
+    assert "never ask again" not in low
+    assert "complaint -" not in low
+    assert "quiet, dim room" in low

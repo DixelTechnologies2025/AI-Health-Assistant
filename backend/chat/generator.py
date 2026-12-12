@@ -51,9 +51,11 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
         if any(skip in low_l for skip in (
             "consultation stage:", "active_topic:", "question:", "conditions:",
             "complaint -", "duration:", "location:", "severity:", "temperature:",
+            "already known", "never ask again", "since:", "detail:", "assoc:",
+            "pending_slot", "triage", "context:", "history:", "state:",
             "system:", "assistant:", "user:", "strictly", "do not", "must ",
             "instruction", "rules:", "safety", "prompt", ".docx", ".md", "page "
-        )):
+        )) or (";" in line and line.count(":") >= 2):
             continue
         score = sum(2 for w in q_words if w in low_l)
         if any(k in q_text for k in ("food", "eat", "diet", "drink")) and any(k in low_l for k in ("eat", "food", "diet", "drink", "water", "avoid", "meal", "fruit", "vegetable", "khichdi", "ors", "curd")):
