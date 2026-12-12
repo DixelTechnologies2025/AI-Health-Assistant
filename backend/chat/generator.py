@@ -28,6 +28,89 @@ def _extract_context_blob(local_vars: dict) -> str:
     return " ".join(parts)
 
 
+def _time_of_day_meal_slot() -> str:
+    """Return morning, afternoon, or evening based on local hour."""
+    import datetime as _dt
+    hour = _dt.datetime.now().hour
+    if 5 <= hour < 12:
+        return "morning"
+    if 12 <= hour < 17:
+        return "afternoon"
+    return "evening"
+
+
+_DISEASE_TIME_FOOD = {
+    "fever": {
+        "morning": "For this morning, try a small warm bowl of soft moong dal khichdi—it is light on the stomach and easy to digest.",
+        "afternoon": "For lunch, try soft curd rice with a pinch of salt—it is gentle and helps keep you comfortable.",
+        "evening": "For dinner, try a warm bowl of plain vegetable or moong dal soup—it is light and hydrating.",
+    },
+    "headache": {
+        "morning": "For this morning, try a bowl of warm oats with a few soaked almonds to keep your blood sugar steady.",
+        "afternoon": "For lunch, try a light meal of steamed rice with spinach dal so you do not skip meals.",
+        "evening": "For dinner, try a small portion of whole-wheat roti with light bottle-gourd sabzi and plain water.",
+    },
+    "cough": {
+        "morning": "For this morning, try warm ragi porridge—it is soothing on the throat and easy to swallow.",
+        "afternoon": "For lunch, try warm rasam rice, which feels gentle on an irritated throat.",
+        "evening": "For dinner, try a warm bowl of clear ginger-pepper vegetable broth.",
+    },
+    "gastric": {
+        "morning": "For this morning, try a ripe banana or plain idli to stay gentle on your stomach.",
+        "afternoon": "For lunch, try plain buttermilk with soft steamed rice and avoid spicy or oily dishes.",
+        "evening": "For dinner, try a small bowl of plain sabudana khichdi at least two hours before lying down.",
+    },
+    "diabetes": {
+        "morning": "For this morning, try a vegetable besan chilla for steady energy without a sharp sugar spike.",
+        "afternoon": "For lunch, try one multigrain roti with dal and a bowl of cucumber salad.",
+        "evening": "For dinner, try a light bowl of sautéed paneer and green vegetables.",
+    },
+    "skin": {
+        "morning": "For this morning, try plain idli with mild coconut chutney and avoid known trigger foods.",
+        "afternoon": "For lunch, try simple dal-rice with cucumber to keep your meal mild and hydrating.",
+        "evening": "For dinner, try light vegetable pulao with minimal spices.",
+    },
+}
+
+_DISEASE_ONE_REMEDY = {
+    "fever": "Place a clean cloth soaked in lukewarm (not ice-cold) water on your forehead for 10–15 minutes to help ease discomfort. It may help you feel more comfortable, though it does not treat the underlying cause.",
+    "headache": "Rest in a quiet, dimly lit room with a cool, damp cloth over your forehead or the back of your neck for 15 minutes. It may help ease tension, though it does not cure the underlying cause.",
+    "cough": "Inhale warm steam from a bowl of hot water for 5–10 minutes (keeping your face at a safe distance) to soothe your throat and airways. It provides comfort, though it does not cure the underlying cause.",
+    "gastric": "Sit upright and sip warm jeera (cumin) water slowly after meals to help ease mild bloating or acidity. It may provide comfort, though it does not treat the underlying cause.",
+    "diabetes": "Take a gentle 10–15 minute walk after your meal if you feel well enough, which can support steady blood sugar alongside your prescribed care. It is a supportive habit and does not replace medical treatment.",
+    "skin": "Apply a cool, damp cotton cloth over the itchy area for 10 minutes without scratching to calm the skin. It may ease irritation, though it does not treat the underlying cause.",
+}
+
+
+def _disease_specific_fallback(q_text: str, low_blob: str) -> str:
+    """Return a single time-based food or a single properly explained home remedy tailored to the active disease."""
+    topic = "fever"
+    for key, kws in (
+        ("headache", ("headache", "migraine", "head pain")),
+        ("cough", ("cough", "cold", "sore throat")),
+        ("gastric", ("gastric", "acidity", "stomach", "diarr", "vomit")),
+        ("diabetes", ("diabetes", "blood sugar", "glucose")),
+        ("skin", ("skin", "rash", "allergy", "itch")),
+        ("fever", ("fever", "temperature")),
+    ):
+        if any(k in low_blob for k in kws):
+            topic = key
+            break
+
+    if any(k in q_text for k in ("remed", "home care", "home tip")):
+        return _DISEASE_ONE_REMEDY[topic]
+    if any(k in q_text for k in ("food", "eat", "diet", "breakfast", "lunch", "dinner", "meal")):
+        slot = _time_of_day_meal_slot()
+        if "morning" in q_text or "breakfast" in q_text:
+            slot = "morning"
+        elif "afternoon" in q_text or "lunch" in q_text:
+            slot = "afternoon"
+        elif "evening" in q_text or "night" in q_text or "dinner" in q_text:
+            slot = "evening"
+        return _DISEASE_TIME_FOOD[topic][slot]
+    return ""
+
+
 def _extract_rag_fallback_bullets(blob: str) -> str:
     """When LLM fails or hits 429 rate-limit, extract relevant lines from retrieved .docx context."""
     if not blob:
@@ -35,6 +118,11 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
     q_m = re.search(r"question:\s*(.+)", blob, re.I)
     q_text = (q_m.group(1) if q_m else blob).lower()
     low_blob = blob.lower()
+    # Respect kidney/heart fluid restrictions first; otherwise use disease-specific 1-food / 1-remedy
+    if not any(c in low_blob for c in ("kidney", "renal", "heart", "cardiac")):
+        _ds = _disease_specific_fallback(q_text, low_blob)
+        if _ds:
+            return _ds
     wants_one_remedy = bool(re.search(r"\b(one|1|single)\b.*\b(remed|tip|home)", q_text)) or (
         "home remedy" in q_text and "remedies" not in q_text
     )

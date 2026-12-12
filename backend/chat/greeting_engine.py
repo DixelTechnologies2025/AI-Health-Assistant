@@ -107,6 +107,8 @@ def match_conversational_greeting(
     _topic_lbl = _active_topic_label(state)
     _topic_ctx = f" about your {_topic_lbl}" if _topic_lbl else ""
 
+    if re.search(r"^(no\s+)?(pls|please)?\s*stop(\s+now)?$", _clean_neg) or re.search(r"\bno\s+(pls|please)\s+stop\b", _clean_neg):
+        return f"Of course. I will stop asking questions. Let me know anytime if you need help{_topic_ctx}.", False
     if re.search(r"\b(stop|no\s+more|don'?t|dont|quit|enough)\b.*\b(asking|ask|questions?)\b", _clean_neg):
         return f"Of course. I won't ask more questions. I'll share what I can{_topic_ctx} based on what you've already told me.", False
     if re.search(r"\b(useless|not\s+helpful|isnt\s+helpful|isn'?t\s+helpful|not\s+helping|isnt\s+helping|isn'?t\s+helping|waste\s+of\s+time|bad\s+answer|wrong\s+answer|don'?t\s+like\s+this|dont\s+like\s+this)\b", _clean_neg):

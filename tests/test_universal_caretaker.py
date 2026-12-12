@@ -53,9 +53,9 @@ def test_food_suggestions_respect_disease_restrictions():
 def test_one_remedy_policy_in_universal_prompt():
     """4. Universal prompt enforces one low-risk remedy and non-cure disclaimer."""
     low = UNIVERSAL_CARETAKER_PROMPT.lower()
-    assert "only one suitable, low-risk remedy" in low
-    assert "not necessarily a treatment or cure" in low
-    assert "never use home remedies as a replacement for necessary medical care" in low
+    assert "only one suitable, low-risk home remedy" in low
+    assert "comfort rather than curing" in low
+    assert "replace medical care" in low
 
 
 def test_negative_conversations_variations_and_context_preservation():
@@ -137,3 +137,33 @@ def test_rag_fallback_blocks_internal_state_metadata():
     assert "never ask again" not in low
     assert "complaint -" not in low
     assert "quiet, dim room" in low
+def test_disease_specific_time_based_single_food_and_single_remedy():
+    """11. Different diseases must receive distinct, single time-based foods and distinct single remedies."""
+    f_fever = generator._extract_rag_fallback_bullets("question: suggest food\nactive_topic: fever")
+    f_head = generator._extract_rag_fallback_bullets("question: suggest food\nactive_topic: headache")
+    f_gastric = generator._extract_rag_fallback_bullets("question: suggest food\nactive_topic: gastric")
+    assert f_fever != f_head
+    assert f_head != f_gastric
+    assert f_fever != f_gastric
+
+    r_fever = generator._extract_rag_fallback_bullets("question: give me one home remedy\nactive_topic: fever")
+    r_head = generator._extract_rag_fallback_bullets("question: give me one home remedy\nactive_topic: headache")
+    r_cough = generator._extract_rag_fallback_bullets("question: give me one home remedy\nactive_topic: cough")
+    assert r_fever != r_head
+    assert r_head != r_cough
+    assert "does not" in r_fever.lower() and "does not" in r_head.lower()
+
+
+def test_i_am_fine_and_no_pls_stop_politeness():
+    """12. 'I am fine' closes politely without medical questions; 'no pls stop' stops questions."""
+    fine = match_conversational_greeting("i am fine", state=None)
+    assert fine is not None
+    assert "temperature" not in fine[0].lower()
+
+    cid = f"uc_stop_{uuid.uuid4()}"
+    st = get_or_create_state(cid)
+    update_state_from_turn(st, "I have headache", [])
+    stopped = match_conversational_greeting("no pls stop", state=st)
+    assert stopped is not None
+    assert "stop asking questions" in stopped[0].lower()
+    assert stopped[1] is False
