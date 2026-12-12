@@ -175,7 +175,7 @@ async def _process_turn(
     _spoken_temp_map = {
         "ninety eight": "98", "ninety nine": "99",
         "hundred": "100", "one hundred": "100",
-        "one not one": "101", "one oh one": "101", "one zero one": "101", "hundred and one": "101", "one hundred one": "101",
+        "one not one": "101", "one at one": "101", "one oh one": "101", "one zero one": "101", "hundred and one": "101", "one hundred one": "101",
         "one not two": "102", "one oh two": "102", "one zero two": "102", "hundred and two": "102", "one hundred two": "102",
         "one not three": "103", "one oh three": "103", "one zero three": "103", "hundred and three": "103", "one hundred three": "103",
         "one not four": "104", "one oh four": "104", "one zero four": "104", "hundred and four": "104", "one hundred four": "104",
@@ -225,6 +225,25 @@ async def _process_turn(
             direct_reply = f"You are {age_val} years old{who_str}. Is there anything else I can help you with?"
         else:
             direct_reply = "I do not have your age saved yet. How old are you?"
+    elif any(k in low_in for k in (
+        "what to eat", "what can i eat", "what should i eat", "what i am eat",
+        "what i am eating", "what i am meet", "what can i have to eat",
+        "what food", "which food", "food for fever", "diet for fever",
+    )):
+        temp_val = st_now.facts.get("temperature") or st_now.facts.get("temp")
+        who_str = f" {st_now.name}" if st_now.name else ""
+        if "fever" in low_in or temp_val or getattr(st_now, "topic", "") == "fever":
+            t_note = f" with a {temp_val} fever" if temp_val else " with a fever"
+            direct_reply = (
+                f"For{who_str}{t_note}, eat light, warm, easy-to-digest foods like moong dal khichdi, "
+                "warm vegetable or dal soup, soft idli, or rice gruel, and sip plenty of warm water or ORS. "
+                "Avoid oily, spicy, or heavy foods. Would you like a simple home remedy too?"
+            )
+        else:
+            direct_reply = (
+                f"Go for light, warm, easy-to-digest meals like khichdi, dal soup, soft idli, or steamed vegetables, "
+                "and stay well hydrated with warm water. Are you having any other symptoms?"
+            )
     elif any(k in low_in for k in ("my temperature", "my fever temperature", "what is my temp", "know my temp", "remember my temp")):
         temp_val = st_now.facts.get("temperature") or st_now.facts.get("temp")
         who_str = f", {st_now.name}" if st_now.name else ""
