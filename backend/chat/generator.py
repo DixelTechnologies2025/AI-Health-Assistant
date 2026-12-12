@@ -149,6 +149,28 @@ def _detect_topic_key(low_blob: str) -> str:
     return ""
 
 
+_DISEASE_ASSESSMENT_SUMMARY = {
+    "headache": "Headaches often stem from stress or dehydration. See a doctor if worsening or sudden.",
+    "fever": "Often from mild infection or fatigue. See a doctor for persistent or high fever.",
+    "cough": "Often from throat irritation. Seek urgent care for breathing trouble or persistent cough.",
+    "gastric": "Often from acidity or spicy food. See a doctor for severe stomach pain.",
+    "diabetes": "Often from meal timing or stress. Consult your doctor for unstable blood sugar.",
+    "skin": "Often from mild allergy or heat. See a doctor if the rash spreads.",
+}
+
+
+def _disease_assessment_summary(blob: str) -> str:
+    """Return common triggers + doctor advice + food/remedy offer for the active disease."""
+    key = _detect_topic_key((blob or "").lower())
+    if key in _DISEASE_ASSESSMENT_SUMMARY:
+        return _DISEASE_ASSESSMENT_SUMMARY[key]
+    return (
+        "Based on your symptoms, rest and hydration are good first steps. "
+        "Please see a doctor if your symptoms worsen or do not improve. "
+        "Would you like a time-based food suggestion or a home remedy?"
+    )
+
+
 def _disease_triage_closing(blob: str) -> str:
     """Return a concise (<=15 words) condition-specific closing that offers food or home remedy."""
     key = _detect_topic_key((blob or "").lower())
@@ -164,6 +186,8 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
     q_m = re.search(r"question:\s*(.+)", blob, re.I)
     q_text = (q_m.group(1) if q_m else blob).lower()
     low_blob = blob.lower()
+    if any(k in q_text for k in ("severe chest pain", "chest pain", "difficulty breathing", "trouble breathing", "shortness of breath", "fainting")):
+        return "This may be a medical emergency. Seek immediate medical care or call 112 / 108 now."
     # Respect kidney/heart fluid restrictions only if present in user question or conditions: line
     _cond_m = re.search(r"conditions:\s*(.+)", low_blob)
     _user_cond_text = q_text + " " + (_cond_m.group(1) if _cond_m else "")
@@ -206,7 +230,7 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
             candidates.append((score, line))
 
     if not candidates:
-        return _disease_triage_closing(blob)
+        return _disease_assessment_summary(blob)
     candidates.sort(key=lambda x: x[0], reverse=True)
     limit = 1 if wants_one_remedy else 2
     picked = []

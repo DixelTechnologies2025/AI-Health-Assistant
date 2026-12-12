@@ -168,12 +168,13 @@ def test_i_am_fine_and_no_pls_stop_politeness():
     assert "stop asking questions" in stopped[0].lower()
     assert stopped[1] is False
 def test_headache_closing_is_not_fever_default():
-    """13. Headache triage closing must not mention temperature and must offer food/remedy."""
+    """13. Headache closing must not mention temperature and must give headache-specific doctor guidance without pushing food."""
     out = generator._extract_rag_fallback_bullets("question: Mild\nactive_topic: headache")
     low = out.lower()
     assert "temperature" not in low
     assert "headache" in low
-    assert "food" in low and "remedy" in low
+    assert "worsening" in low or "doctor" in low
+    assert "food" not in low
 def test_food_and_remedy_ignore_doc_heart_mention_and_block_patient_name_leak():
     """14. Mentions of heart/kidney in retrieved docs must not bypass 1-food/1-remedy; patient name prompt must never leak."""
     blob_food = (
@@ -190,3 +191,16 @@ def test_food_and_remedy_ignore_doc_heart_mention_and_block_patient_name_leak():
     out_rem = generator._extract_rag_fallback_bullets(blob_rem)
     assert "patient name" not in out_rem.lower()
     assert "quiet, dimly lit room" in out_rem.lower()
+def test_assessment_summary_condition_specific_doctor_and_emergency_bypass():
+    """15. Doctor guidance is condition-specific without auto-offering food; severe chest pain triggers immediate emergency care."""
+    outputs = {}
+    for topic in ("headache", "fever", "cough", "gastric", "diabetes", "skin"):
+        out = generator._extract_rag_fallback_bullets(f"question: Mild\nactive_topic: {topic}")
+        low = out.lower()
+        assert "doctor" in low or "urgent care" in low
+        assert "want food" not in low
+        outputs[topic] = out
+    assert len(set(outputs.values())) == 6
+
+    emerg = generator._extract_rag_fallback_bullets("question: I have severe chest pain\nactive_topic: chest")
+    assert "112" in emerg or "emergency" in emerg.lower()
