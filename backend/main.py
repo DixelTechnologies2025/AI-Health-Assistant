@@ -1051,7 +1051,12 @@ async def _process_chat_message(
                 answer = EMERGENCY_REPLY
             else:
                 dialog = get_state(active_conversation_id)
-                norm, dialog_notes, in_scope = prepare_turn(question, dialog)
+                cleaned_q = (
+                    question.replace("yestraday", "yesterday")
+                    .replace("Yestraday", "Yesterday")
+                    .replace("ahave", "have")
+                )
+                norm, dialog_notes, in_scope = prepare_turn(cleaned_q, dialog)
                 if not in_scope:
                     answer = f"{OFF_SCOPE_REPLY} {dialog.next_question}".strip()
                 else:
@@ -1062,13 +1067,13 @@ async def _process_chat_message(
                                 norm,
                                 memory="",
                                 extra_notes=dialog_notes,
-                                voice=False,
-                                fallback_q="",
-                                short=False,
+                                voice=True,
+                                fallback_q=dialog.next_question or "",
+                                short=True,
                             ),
                             timeout=12,
                         )
-                        answer = simplify_reply(answer, voice=False)
+                        answer = simplify_reply(answer, voice=True)
                     except Exception:
                         # Fallback to structured pipeline if chat_reply fails
                         fb_parts: list[str] = []
