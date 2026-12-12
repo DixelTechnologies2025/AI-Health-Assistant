@@ -29,12 +29,17 @@ def _extract_context_blob(local_vars: dict) -> str:
 
 
 def _extract_rag_fallback_bullets(blob: str) -> str:
-    """When LLM fails or hits 429 rate-limit, extract up to 2 relevant lines from retrieved .docx context."""
+    """When LLM fails or hits 429 rate-limit, extract relevant lines from retrieved .docx context."""
     if not blob:
         return ""
     q_m = re.search(r"question:\s*(.+)", blob, re.I)
     q_text = (q_m.group(1) if q_m else blob).lower()
-    stop = {"what", "when", "where", "which", "should", "could", "would", "have", "with", "from", "that", "this", "some", "any", "for", "the", "and", "are", "can", "you", "tell", "give", "suggest", "please", "pls"}
+    low_blob = blob.lower()
+    wants_one_remedy = bool(re.search(r"\b(one|1|single)\b.*\b(remed|tip|home)", q_text)) or (
+        "home remedy" in q_text and "remedies" not in q_text
+    )
+
+    stop = {"what", "when", "where", "which", "should", "could", "would", "have", "with", "from", "that", "this", "some", "any", "for", "the", "and", "are", "can", "you", "tell", "give", "suggest", "please", "pls", "one", "home", "remedy"}
     q_words = [w for w in re.findall(r"[a-z]{3,}", q_text) if w not in stop]
 
     candidates = []
@@ -45,15 +50,18 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
         low_l = line.lower()
         if any(skip in low_l for skip in (
             "consultation stage:", "active_topic:", "question:", "conditions:",
+            "complaint -", "duration:", "location:", "severity:", "temperature:",
             "system:", "assistant:", "user:", "strictly", "do not", "must ",
             "instruction", "rules:", "safety", "prompt", ".docx", ".md", "page "
         )):
             continue
         score = sum(2 for w in q_words if w in low_l)
-        if any(k in q_text for k in ("food", "eat", "diet", "drink")) and any(k in low_l for k in ("eat", "food", "diet", "drink", "water", "avoid", "meal", "fruit", "vegetable", "khichdi", "ors")):
+        if any(k in q_text for k in ("food", "eat", "diet", "drink")) and any(k in low_l for k in ("eat", "food", "diet", "drink", "water", "avoid", "meal", "fruit", "vegetable", "khichdi", "ors", "curd")):
             score += 4
-        if any(k in q_text for k in ("remed", "care", "home", "relief", "manage", "treat")) and any(k in low_l for k in ("rest", "water", "compress", "wash", "moistur", "avoid", "warm", "steam", "sleep", "hydrate")):
+        if any(k in q_text for k in ("remed", "care", "home", "relief", "manage", "treat", "solution")) and any(k in low_l for k in ("rest", "water", "compress", "cloth", "quiet", "dark", "screen", "wash", "moistur", "avoid", "warm", "steam", "sleep", "hydrate")):
             score += 4
+        if "headache" in low_blob and any(k in low_l for k in ("quiet", "dark", "compress", "screen", "bright", "headache", "migraine", "forehead")):
+            score += 5
         if any(k in q_text for k in ("doctor", "hospital", "emergency", "serious", "warning")) and any(k in low_l for k in ("doctor", "medical", "hospital", "emergency", "seek", "severe", "persist")):
             score += 4
         if score > 0:
@@ -62,6 +70,7 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
     if not candidates:
         return ""
     candidates.sort(key=lambda x: x[0], reverse=True)
+    limit = 1 if wants_one_remedy else 2
     picked = []
     seen = set()
     for _, sent in candidates:
@@ -71,10 +80,13 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
         seen.add(norm_s)
         if not sent.endswith((".", "!", "?")):
             sent += "."
-        picked.append(f"- {sent}")
-        if len(picked) == 2:
+        picked.append(sent if wants_one_remedy else f"- {sent}")
+        if len(picked) == limit:
             break
-    return " ".join(picked)
+    out = " ".join(picked)
+    if wants_one_remedy and "not treat" not in out.lower() and "cure" not in out.lower():
+        out += " It may help you feel more comfortable, though it does not treat the underlying cause."
+    return out
 
 
 def _topic_aware_closing_line(state=None, text: str = "") -> str:
