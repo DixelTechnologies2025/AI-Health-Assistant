@@ -164,8 +164,10 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
     q_m = re.search(r"question:\s*(.+)", blob, re.I)
     q_text = (q_m.group(1) if q_m else blob).lower()
     low_blob = blob.lower()
-    # Respect kidney/heart fluid restrictions first; otherwise use disease-specific 1-food / 1-remedy
-    if not any(c in low_blob for c in ("kidney", "renal", "heart", "cardiac")):
+    # Respect kidney/heart fluid restrictions only if present in user question or conditions: line
+    _cond_m = re.search(r"conditions:\s*(.+)", low_blob)
+    _user_cond_text = q_text + " " + (_cond_m.group(1) if _cond_m else "")
+    if not any(c in _user_cond_text for c in ("kidney", "renal", "heart", "cardiac")):
         _ds = _disease_specific_fallback(q_text, low_blob)
         if _ds:
             return _ds
@@ -185,7 +187,7 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
         if any(skip in low_l for skip in (
             "consultation stage:", "active_topic:", "question:", "conditions:",
             "complaint -", "duration:", "location:", "severity:", "temperature:",
-            "already known", "never ask again", "since:", "detail:", "assoc:",
+            "already known", "never ask again", "since:", "detail:", "assoc:", "patient name", "address them", "first name",
             "pending_slot", "triage", "context:", "history:", "state:",
             "system:", "assistant:", "user:", "strictly", "do not", "must ",
             "instruction", "rules:", "safety", "prompt", ".docx", ".md", "page "

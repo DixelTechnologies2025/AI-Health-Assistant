@@ -174,3 +174,19 @@ def test_headache_closing_is_not_fever_default():
     assert "temperature" not in low
     assert "headache" in low
     assert "food" in low and "remedy" in low
+def test_food_and_remedy_ignore_doc_heart_mention_and_block_patient_name_leak():
+    """14. Mentions of heart/kidney in retrieved docs must not bypass 1-food/1-remedy; patient name prompt must never leak."""
+    blob_food = (
+        "question: food\n"
+        "active_topic: headache\n"
+        "Patient name is Srikanth. Address them warmly by their first name (Srikanth) naturally.\n"
+        "General nutrition note: people with heart or kidney disease should follow doctor limits.\n"
+    )
+    out_food = generator._extract_rag_fallback_bullets(blob_food)
+    assert "ors" not in out_food.lower()
+    assert "patient name" not in out_food.lower()
+
+    blob_rem = blob_food.replace("question: food", "question: remedy", 1)
+    out_rem = generator._extract_rag_fallback_bullets(blob_rem)
+    assert "patient name" not in out_rem.lower()
+    assert "quiet, dimly lit room" in out_rem.lower()
