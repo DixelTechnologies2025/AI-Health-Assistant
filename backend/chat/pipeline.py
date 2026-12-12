@@ -1241,6 +1241,7 @@ def _raw_run_pipeline(
         if _prof_str:
             consultation_state_prompt += f"\n[USER PROFILE]: {_prof_str}\n"
     _direct_stage_reply = None
+    _is_intake_now = stage.startswith("INTAKE_") or stage == "SKIN_PHOTO_REQUEST"
     try:
         from backend.chat.dialog_state import (
             get_state as _get_dialog_state,
@@ -1255,28 +1256,37 @@ def _raw_run_pipeline(
         _d_state = _get_dialog_state(conversation_id, name=_first_name)
         _prev_d_stage = getattr(_d_state, "stage", None)
         _norm_q, _d_notes, _d_in_scope = _prepare_dialog_turn(question, _d_state)
-        if _d_in_scope and _prev_d_stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
-            _tkey = _d_state.topic or "general"
+        if _is_intake_now:
+            # Keep dialog_state in triage while intake questions are still being asked
+            if getattr(_d_state, "stage", None) in ("confirm_solution", "confirm_food", "confirm_remedy"):
+                _d_state.stage = "triage"
+        elif _d_in_scope and _prev_d_stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
+            _tkey = _d_state.topic or state.active_topic or "general"
             _is_no = bool(_DS_NO_RE.match((_norm_q or question or "").strip()))
             _next_q = (_d_state.next_question or "").strip()
             if _prev_d_stage == "confirm_solution":
                 if _is_no:
-                    _direct_stage_reply = _next_q or "No problem. Would you like a time-based food suggestion instead?"
+                    _d_state.stage = "confirm_food"
+                    _direct_stage_reply = "No problem. Would you like a time-based food suggestion instead?"
                 else:
+                    _d_state.stage = "confirm_food"
                     _sol = _DS_SOL.get(_tkey, _DS_SOL["general"])
-                    _direct_stage_reply = f"{_sol} {_next_q}".strip()
+                    _direct_stage_reply = f"{_sol} Would you like a time-based food suggestion?"
             elif _prev_d_stage == "confirm_food":
                 if _is_no:
-                    _direct_stage_reply = _next_q or "Okay, no food suggestions. Would you like one simple home remedy?"
+                    _d_state.stage = "confirm_remedy"
+                    _direct_stage_reply = "Okay, no food suggestions. Would you like one simple home remedy?"
                 else:
+                    _d_state.stage = "confirm_remedy"
                     _meal = _DS_FOOD.get(_tkey, _DS_FOOD["general"])[_ds_slot()]
-                    _direct_stage_reply = f"{_meal} {_next_q}".strip()
+                    _direct_stage_reply = f"{_meal} Would you like one simple home remedy as well?"
             elif _prev_d_stage == "confirm_remedy":
+                _d_state.stage = "done"
                 if _is_no:
-                    _direct_stage_reply = _next_q or "No problem! Take care and rest well. Let me know anytime if you need help with any health concern."
+                    _direct_stage_reply = "No problem! Take care and rest well. Let me know anytime if you need help with any health concern."
                 else:
                     _rem = _DS_REM.get(_tkey, _DS_REM["general"])
-                    _direct_stage_reply = f"{_rem} {_next_q}".strip()
+                    _direct_stage_reply = f"{_rem} Is there anything else troubling you?"
         if _d_in_scope and _d_notes:
             _d_notes = (
                 _d_notes
