@@ -228,21 +228,31 @@ async def _process_turn(
     elif any(k in low_in for k in (
         "what to eat", "what can i eat", "what should i eat", "what i am eat",
         "what i am eating", "what i am meet", "what can i have to eat",
-        "what food", "which food", "food for fever", "diet for fever",
+        "what food", "which food", "food for", "diet for",
     )):
-        temp_val = st_now.facts.get("temperature") or st_now.facts.get("temp")
-        who_str = f" {st_now.name}" if st_now.name else ""
-        if "fever" in low_in or temp_val or getattr(st_now, "topic", "") == "fever":
-            t_note = f" with a {temp_val} fever" if temp_val else " with a fever"
-            direct_reply = (
-                f"For{who_str}{t_note}, eat light, warm, easy-to-digest foods like moong dal khichdi, "
-                "warm vegetable or dal soup, soft idli, or rice gruel, and sip plenty of warm water or ORS. "
-                "Avoid oily, spicy, or heavy foods. Would you like a simple home remedy too?"
+        from backend.chat.human_style import chat_reply as _hs_chat_reply
+        who_note = f"User name: {st_now.name}. " if st_now.name else ""
+        food_notes = (
+            f"{who_note}The user is asking what to eat for their current symptom or condition. "
+            "Focus strictly on the exact symptom or disease mentioned in their latest message "
+            "(for example: headache, fever, cough, cold, gastric problem, stomach pain, skin allergy, etc.). "
+            "Do NOT repeat previous fever advice if they are now asking about a different symptom. "
+            "Give 2-3 practical, light Indian food and hydration suggestions and 1 thing to avoid, in 2-3 short spoken sentences."
+        )
+        try:
+            direct_reply = await _hs_chat_reply(
+                [],
+                clean_in,
+                rag_context="",
+                memory="",
+                extra_notes=food_notes,
+                voice=True,
+                short=False,
             )
-        else:
+        except Exception:
             direct_reply = (
-                f"Go for light, warm, easy-to-digest meals like khichdi, dal soup, soft idli, or steamed vegetables, "
-                "and stay well hydrated with warm water. Are you having any other symptoms?"
+                "Choose light, fresh, easy-to-digest foods like khichdi, warm soup, soft idli, or fruits, "
+                "and drink plenty of water. Avoid heavy, oily, or very spicy foods until you feel better."
             )
     elif any(k in low_in for k in ("my temperature", "my fever temperature", "what is my temp", "know my temp", "remember my temp")):
         temp_val = st_now.facts.get("temperature") or st_now.facts.get("temp")
