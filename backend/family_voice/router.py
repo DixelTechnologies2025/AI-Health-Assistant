@@ -127,77 +127,125 @@ async def _process_turn(
     LAST_USAGE["completion_tokens"] = 0
     LAST_USAGE["total_tokens"] = 0
     last_sess = await asyncio.to_thread(get_recent_chat_session, user_id, session_id)
-    try:
-        clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
-            raw_text=clean_in,
-            session_id=session_id,
-            history=hist,
-            user_name=resolved_name,
-            memory=memory,
-            language=language,
-            last_session=last_sess,
-        )
-    except Exception:
-        from backend.chat.dialog_state import (
-            PROBLEM_SUMMARY,
-            SINGLE_REMEDY,
-            SOLUTION_TEXT,
-            TIME_FOOD_BY_TOPIC,
-            _time_slot_ist,
-        )
-        st_fb = get_state(f"fv:{session_id}", name=resolved_name or None)
-        clean_text = clean_in
-        low = clean_in.lower().strip(" .!?")
-        display_name = (resolved_name or "").strip()
-        if not display_name and user_id and user_id.lower() not in ("web_guest", "default_user"):
-            display_name = user_id.split()[0].title()
-        who = f" {display_name}" if display_name else ""
-        tkey = st_fb.topic or "general"
-        q = st_fb.next_question
 
-        if any(w in low for w in ("bye", "goodbye", "see you", "thank you", "thanks", "dhanyavadalu")):
-            reply = f"You are very welcome{who}! Take good care of yourself, and feel free to come back and ask anytime."
-        elif not st_fb.topic and any(w in low for w in ("doing well", "i'm well", "i am well", "i'm good", "i am good", "i'm fine", "i am fine", "feeling good", "feeling well", "all good")):
-            reply = f"That is wonderful to hear{who}! I am glad you are feeling well. Let me know anytime if you need help with symptoms, food ideas, or home remedies."
-        elif low in ("no", "nope", "nah", "nothing", "nothing else", "no problem", "no issues", "not really", "none", "all good") and (not st_fb.topic or st_fb.stage == "done"):
-            reply = f"Got it{who}! Take care and let me know anytime if you need help."
-        elif st_fb.stage == "confirm_solution" and q:
-            prob = PROBLEM_SUMMARY.get(tkey, PROBLEM_SUMMARY["general"])
-            reply = f"{prob} {q}"
-        elif st_fb.stage == "confirm_food" and q:
-            if low in ("no", "nope", "nah", "no thanks", "skip"):
-                reply = f"No problem{who}. {q}" if not q.lower().startswith("no problem") else q
-            else:
-                sol = SOLUTION_TEXT.get(tkey, SOLUTION_TEXT["general"])
-                reply = f"{sol} {q}"
-        elif st_fb.stage == "confirm_remedy" and q:
-            if low in ("no", "nope", "nah", "no thanks", "skip"):
-                reply = f"Okay{who}. {q}"
-            else:
-                meal = TIME_FOOD_BY_TOPIC.get(tkey, TIME_FOOD_BY_TOPIC["general"])[_time_slot_ist()]
-                reply = f"{meal} {q}"
-        elif st_fb.stage == "done" and low in ("no", "nope", "nah", "nothing", "nothing else", "none"):
-            reply = f"Okay{who}, take good care of yourself! Reach out anytime you need help."
-        elif st_fb.stage == "done" and st_fb.advice_now:
-            rem = SINGLE_REMEDY.get(tkey, SINGLE_REMEDY["general"])
-            reply = f"{rem} {q}".strip()
-        elif q:
-            if q in ("How are you feeling today?", "Tell me, what problem are you having today?"):
-                reply = f"Hi{who}, I'm right here. Tell me, what problem are you having today?"
-            elif q.startswith("Since when"):
-                reply = f"Oh no{who}, I am sorry you are dealing with that. {q}"
-            elif "temperature" in q.lower():
-                reply = f"Got it{who}. {q}"
-            elif "101" in str(st_fb.facts.get("temp", "")) and tkey == "fever" and st_fb.stage == "triage":
-                reply = f"A 101F fever can wear you out{who}. {q}"
-            else:
-                reply = f"Got it{who}. {q}"
+    # Ensure name & age are extracted from memory if not already resolved
+    import re as _re
+    if not resolved_name and memory:
+        m_name = _re.search(r"(?:name\s*[:=]\s*|first name\s*[:=]\s*)([A-Za-z][A-Za-z\s]{1,30})", memory, _re.I)
+        if m_name:
+            resolved_name = m_name.group(1).strip().split()[0].title()
+    age_from_mem = None
+    if memory:
+        m_age = _re.search(r"\bage\s*[:=]\s*(\d{1,3})\b", memory, _re.I)
+        if m_age:
+            age_from_mem = m_age.group(1)
+
+    # Direct recall for name, age, and current session symptoms (prevents dialog_state from treating them as symptoms)
+    low_in = clean_in.lower().strip(" ?!.,")
+    st_now = get_state(f"fv:{session_id}", name=resolved_name or None)
+    if resolved_name and not st_now.name:
+        st_now.name = resolved_name.split()[0].title()
+    if age_from_mem and not st_now.facts.get("age"):
+        st_now.facts["age"] = age_from_mem
+
+    direct_reply = None
+    if any(k in low_in for k in ("my name", "who am i", "know my name")):
+        if st_now.name:
+            direct_reply = f"Yes, your name is {st_now.name}. How can I help you right now?"
         else:
-            reply = f"Thank you{who}. Rest well and stay hydrated. Is there anything else I can help you with?"
-        topic = st_fb.topic
+            direct_reply = "I do not have your name saved yet. What should I call you?"
+    elif any(k in low_in for k in ("my age", "how old am i")) or low_in == "age":
+        age_val = st_now.facts.get("age") or age_from_mem
+        if age_val:
+            who_str = f", {st_now.name}" if st_now.name else ""
+            direct_reply = f"You are {age_val} years old{who_str}. Is there anything else I can help you with?"
+        else:
+            direct_reply = "I do not have your age saved yet. How old are you?"
+    elif any(k in low_in for k in ("my symptoms", "what symptoms", "what problem do i have", "remember my symptoms")):
+        if st_now.topic or st_now.facts:
+            details = ", ".join(f"{k}: {v}" for k, v in st_now.facts.items() if v and k != "age")
+            direct_reply = f"You mentioned {st_now.topic or 'your symptoms'}" + (f" ({details})." if details else ".") + " How are you feeling now?"
+        else:
+            direct_reply = "You have not shared any symptoms yet. How are you feeling today?"
+
+    if direct_reply is not None:
+        clean_text = clean_in
+        reply = direct_reply
+        topic = st_now.topic
         is_emergency = False
-    if clean_text:
-        hist.append({"role": "user", "text": clean_text})
+    else:
+      try:
+
+          clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
+              raw_text=clean_in,
+              session_id=session_id,
+              history=hist,
+              user_name=resolved_name,
+              memory=memory,
+              language=language,
+              last_session=last_sess,
+          )
+      except Exception:
+          from backend.chat.dialog_state import (
+              PROBLEM_SUMMARY,
+              SINGLE_REMEDY,
+              SOLUTION_TEXT,
+              TIME_FOOD_BY_TOPIC,
+              _time_slot_ist,
+          )
+          st_fb = get_state(f"fv:{session_id}", name=resolved_name or None)
+          clean_text = clean_in
+          low = clean_in.lower().strip(" .!?")
+          display_name = (resolved_name or "").strip()
+          if not display_name and user_id and user_id.lower() not in ("web_guest", "default_user"):
+              display_name = user_id.split()[0].title()
+          who = f" {display_name}" if display_name else ""
+          tkey = st_fb.topic or "general"
+          q = st_fb.next_question
+
+          if any(w in low for w in ("bye", "goodbye", "see you", "thank you", "thanks", "dhanyavadalu")):
+              reply = f"You are very welcome{who}! Take good care of yourself, and feel free to come back and ask anytime."
+          elif not st_fb.topic and any(w in low for w in ("doing well", "i'm well", "i am well", "i'm good", "i am good", "i'm fine", "i am fine", "feeling good", "feeling well", "all good")):
+              reply = f"That is wonderful to hear{who}! I am glad you are feeling well. Let me know anytime if you need help with symptoms, food ideas, or home remedies."
+          elif low in ("no", "nope", "nah", "nothing", "nothing else", "no problem", "no issues", "not really", "none", "all good") and (not st_fb.topic or st_fb.stage == "done"):
+              reply = f"Got it{who}! Take care and let me know anytime if you need help."
+          elif st_fb.stage == "confirm_solution" and q:
+              prob = PROBLEM_SUMMARY.get(tkey, PROBLEM_SUMMARY["general"])
+              reply = f"{prob} {q}"
+          elif st_fb.stage == "confirm_food" and q:
+              if low in ("no", "nope", "nah", "no thanks", "skip"):
+                  reply = f"No problem{who}. {q}" if not q.lower().startswith("no problem") else q
+              else:
+                  sol = SOLUTION_TEXT.get(tkey, SOLUTION_TEXT["general"])
+                  reply = f"{sol} {q}"
+          elif st_fb.stage == "confirm_remedy" and q:
+              if low in ("no", "nope", "nah", "no thanks", "skip"):
+                  reply = f"Okay{who}. {q}"
+              else:
+                  meal = TIME_FOOD_BY_TOPIC.get(tkey, TIME_FOOD_BY_TOPIC["general"])[_time_slot_ist()]
+                  reply = f"{meal} {q}"
+          elif st_fb.stage == "done" and low in ("no", "nope", "nah", "nothing", "nothing else", "none"):
+              reply = f"Okay{who}, take good care of yourself! Reach out anytime you need help."
+          elif st_fb.stage == "done" and st_fb.advice_now:
+              rem = SINGLE_REMEDY.get(tkey, SINGLE_REMEDY["general"])
+              reply = f"{rem} {q}".strip()
+          elif q:
+              if q in ("How are you feeling today?", "Tell me, what problem are you having today?"):
+                  reply = f"Hi{who}, I'm right here. Tell me, what problem are you having today?"
+              elif q.startswith("Since when"):
+                  reply = f"Oh no{who}, I am sorry you are dealing with that. {q}"
+              elif "temperature" in q.lower():
+                  reply = f"Got it{who}. {q}"
+              elif "101" in str(st_fb.facts.get("temp", "")) and tkey == "fever" and st_fb.stage == "triage":
+                  reply = f"A 101F fever can wear you out{who}. {q}"
+              else:
+                  reply = f"Got it{who}. {q}"
+          else:
+              reply = f"Thank you{who}. Rest well and stay hydrated. Is there anything else I can help you with?"
+          topic = st_fb.topic
+          is_emergency = False
+      if clean_text:
+          hist.append({"role": "user", "text": clean_text})
     hist.append({"role": "assistant", "text": reply})
 
     st = get_state(f"fv:{session_id}")
