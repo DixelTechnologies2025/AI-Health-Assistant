@@ -1041,28 +1041,67 @@ async def _process_chat_message(
     start_time = time.perf_counter()
 
     try:
-        event_stream = (
-            run_agent(question, session_history, conversation_id=active_conversation_id)
-            if mode == "agent"
-            else run_pipeline(question, session_history, conversation_id=active_conversation_id)
-        )
+        if mode != "agent":
+            from backend.chat.dialog_state import get_state, prepare_turn, OFF_SCOPE_REPLY
+            from backend.chat.human_style import chat_reply, simplify_reply
+            from backend.chat.pipeline import detect_emergency_symptoms
+            from backend.family_voice.safety import EMERGENCY_SCRIPT as EMERGENCY_REPLY
 
-        for event in event_stream:
-            event_type = event.get("type")
+            if detect_emergency_symptoms(question):
+                answer = EMERGENCY_REPLY
+            else:
+                dialog = get_state(active_conversation_id)
+                norm, dialog_notes, in_scope = prepare_turn(question, dialog)
+                if not in_scope:
+                    answer = f"{OFF_SCOPE_REPLY} {dialog.next_question}".strip()
+                else:
+                    try:
+                        answer = await asyncio.wait_for(
+                            chat_reply(
+                                session_history,
+                                norm,
+                                memory="",
+                                extra_notes=dialog_notes,
+                                voice=False,
+                                fallback_q="",
+                                short=False,
+                            ),
+                            timeout=12,
+                        )
+                        answer = simplify_reply(answer, voice=False)
+                    except Exception:
+                        # Fallback to structured pipeline if chat_reply fails
+                        fb_parts: list[str] = []
+                        for ev in run_pipeline(question, session_history, conversation_id=active_conversation_id):
+                            if ev.get("type") == "token":
+                                fb_parts.append(str(ev.get("text", "")))
+                            elif ev.get("type") == "blocked":
+                                fb_parts.append(str(ev.get("message", "")))
+                        answer = simplify_reply("".join(fb_parts).strip(), voice=False)
 
-            if event_type == "token":
-                assistant_reply_parts.append(str(event.get("text", "")))
-            elif event_type == "blocked":
-                log_status = f"blocked:{event.get('category', 'guardrail')}"
-                assistant_reply_parts.append(str(event.get("message", "")))
-            elif event_type == "usage":
-                input_tokens = event.get("input_tokens")
-                output_tokens = event.get("output_tokens")
-                continue
+            assistant_reply_parts.append(answer)
+            await websocket.send_text(json.dumps({"type": "token", "text": answer}))
+            await websocket.send_text(json.dumps({"type": "done"}))
+            await asyncio.sleep(0)
+        else:
+            event_stream = run_agent(question, session_history, conversation_id=active_conversation_id)
 
-            # Send event to client
-            await websocket.send_text(json.dumps(event))
-            await asyncio.sleep(0)  # Yield control
+            for event in event_stream:
+                event_type = event.get("type")
+
+                if event_type == "token":
+                    assistant_reply_parts.append(str(event.get("text", "")))
+                elif event_type == "blocked":
+                    log_status = f"blocked:{event.get('category', 'guardrail')}"
+                    assistant_reply_parts.append(str(event.get("message", "")))
+                elif event_type == "usage":
+                    input_tokens = event.get("input_tokens")
+                    output_tokens = event.get("output_tokens")
+                    continue
+
+                # Send event to client
+                await websocket.send_text(json.dumps(event))
+                await asyncio.sleep(0)  # Yield control
 
         # Update history
         history.append({"role": "user", "content": question})
