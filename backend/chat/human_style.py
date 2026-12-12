@@ -82,10 +82,83 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
     return msgs
 
 
+_gemini_client = None
+_GEMINI_MODELS = list(dict.fromkeys([
+    os.getenv("GEMINI_CHAT_MODEL", "gemini-2.5-flash"),
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+]))
+
+
+def _get_gemini():
+    global _gemini_client
+    if _gemini_client is None:
+        from google import genai
+        _gemini_client = genai.Client(api_key=os.environ["GEMINI_API_KEY"].strip())
+    return _gemini_client
+
+
+async def _gemini_chat_reply(msgs: list[dict], max_tokens: int) -> str:
+    import asyncio
+    from google.genai import types
+
+    system_parts = [m["content"] for m in msgs if m.get("role") == "system" and m.get("content")]
+    system_instruction = "\n\n".join(system_parts)
+
+    contents = []
+    for m in msgs:
+        role = m.get("role")
+        text = str(m.get("content") or m.get("text") or "").strip()
+        if not text or role == "system":
+            continue
+        g_role = "model" if role == "assistant" else "user"
+        contents.append(types.Content(role=g_role, parts=[types.Part.from_text(text=text)]))
+
+    cfg = types.GenerateContentConfig(
+        system_instruction=system_instruction or None,
+        temperature=0.7,
+        top_p=0.9,
+        max_output_tokens=max_tokens,
+    )
+
+    client = _get_gemini()
+    last_exc = None
+    for model_name in _GEMINI_MODELS:
+        try:
+            resp = await asyncio.to_thread(
+                client.models.generate_content,
+                model=model_name,
+                contents=contents,
+                config=cfg,
+            )
+            um = getattr(resp, "usage_metadata", None)
+            if um is not None:
+                LAST_USAGE["prompt_tokens"] = int(getattr(um, "prompt_token_count", 0) or 0)
+                LAST_USAGE["completion_tokens"] = int(getattr(um, "candidates_token_count", 0) or 0)
+                LAST_USAGE["total_tokens"] = int(getattr(um, "total_token_count", 0) or 0)
+            text = (getattr(resp, "text", None) or "").strip()
+            if text:
+                return text
+        except Exception as exc:
+            last_exc = exc
+            continue
+    raise last_exc or RuntimeError("All Gemini models failed")
+
+
 async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False,
                      fallback_q="", short=True) -> str:
     msgs = build_messages(history, user_text, rag_context, memory, extra_notes)
     tokens = 650
+
+    if os.getenv("GEMINI_API_KEY", "").strip():
+        try:
+            text = await _gemini_chat_reply(msgs, tokens)
+            if short:
+                return enforce_short_reply(text, fallback_q)
+            return simplify_reply(text, voice=voice)
+        except Exception:
+            if not os.getenv("GROQ_API_KEY", "").strip():
+                raise
     resp = None
     last_exc = None
     for model_name in _FALLBACK_MODELS:
