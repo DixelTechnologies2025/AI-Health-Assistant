@@ -167,3 +167,10 @@ def test_i_am_fine_and_no_pls_stop_politeness():
     assert stopped is not None
     assert "stop asking questions" in stopped[0].lower()
     assert stopped[1] is False
+def test_headache_closing_is_not_fever_default():
+    """13. Headache triage closing must not mention temperature and must offer food/remedy."""
+    out = generator._extract_rag_fallback_bullets("question: Mild\nactive_topic: headache")
+    low = out.lower()
+    assert "temperature" not in low
+    assert "headache" in low
+    assert "food" in low and "remedy" in low

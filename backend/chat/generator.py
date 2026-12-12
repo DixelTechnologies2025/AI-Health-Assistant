@@ -111,6 +111,52 @@ def _disease_specific_fallback(q_text: str, low_blob: str) -> str:
     return ""
 
 
+_DISEASE_TRIAGE_CLOSING = {
+    "headache": "For headache, rest in a quiet, dim room and hydrate. Want food or remedy?",
+    "fever": "Rest, drink water, and monitor your temperature. Want a food or home remedy?",
+    "cough": "Rest, sip warm water, and avoid cold drinks. Want a food or home remedy?",
+    "gastric": "Eat light, avoid spicy foods, and sip water. Want a food or home remedy?",
+    "diabetes": "Monitor your blood sugar and stay hydrated. Want a food or home tip?",
+    "skin": "Keep the skin clean and avoid scratching. Want a food or home remedy?",
+}
+
+
+def _detect_topic_key(low_blob: str) -> str:
+    """Detect disease key, prioritizing explicit active_topic before free-text keywords."""
+    m = re.search(r"active_topic:\s*([a-z_ -]+)", low_blob)
+    if m:
+        at = m.group(1).strip()
+        for key, kws in (
+            ("headache", ("headache", "migraine")),
+            ("fever", ("fever",)),
+            ("cough", ("cough", "cold", "throat")),
+            ("gastric", ("gastric", "acidity", "stomach")),
+            ("diabetes", ("diabetes", "sugar")),
+            ("skin", ("skin", "rash", "allergy")),
+        ):
+            if any(k in at for k in kws):
+                return key
+    for key, kws in (
+        ("headache", ("headache", "migraine", "head pain")),
+        ("fever", ("fever", "temperature")),
+        ("cough", ("cough", "common cold", "sore throat")),
+        ("gastric", ("gastric", "acidity", "stomach", "diarr", "vomit")),
+        ("diabetes", ("diabetes", "blood sugar", "glucose")),
+        ("skin", ("skin", "rash", "allergy", "itch")),
+    ):
+        if any(k in low_blob for k in kws):
+            return key
+    return ""
+
+
+def _disease_triage_closing(blob: str) -> str:
+    """Return a concise (<=15 words) condition-specific closing that offers food or home remedy."""
+    key = _detect_topic_key((blob or "").lower())
+    if key in _DISEASE_TRIAGE_CLOSING:
+        return _DISEASE_TRIAGE_CLOSING[key]
+    return "Rest well and stay hydrated. Want a food or home remedy?"
+
+
 def _extract_rag_fallback_bullets(blob: str) -> str:
     """When LLM fails or hits 429 rate-limit, extract relevant lines from retrieved .docx context."""
     if not blob:
@@ -158,7 +204,7 @@ def _extract_rag_fallback_bullets(blob: str) -> str:
             candidates.append((score, line))
 
     if not candidates:
-        return ""
+        return _disease_triage_closing(blob)
     candidates.sort(key=lambda x: x[0], reverse=True)
     limit = 1 if wants_one_remedy else 2
     picked = []
@@ -185,7 +231,7 @@ def _topic_aware_closing_line(state=None, text: str = "") -> str:
         topic = (getattr(state, "active_topic", None) or getattr(state, "topic", None) or "").strip().lower()
     low = f"{topic} {text}".lower()
     if "fever" in low:
-        return "Okay. Rest, drink plenty of water, and monitor your temperature."
+        return _disease_triage_closing(blob if "blob" in locals() else str(locals()))
     if "headache" in low or "headche" in low or "migraine" in low:
         return "Okay. Rest in a quiet, dark room and drink plenty of water."
     if "cough" in low or "cold" in low or "sore throat" in low:
