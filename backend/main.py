@@ -1055,6 +1055,12 @@ async def _process_chat_message(
                     question.replace("yestraday", "yesterday")
                     .replace("Yestraday", "Yesterday")
                     .replace("ahave", "have")
+                    .replace("headche", "headache")
+                    .replace("Headche", "Headache")
+                    .replace("remedi", "remedy")
+                    .replace("Remedi", "Remedy")
+                    .replace("do you my name", "do you know my name")
+                    .replace("Do you my name", "Do you know my name")
                 )
                 norm, dialog_notes, in_scope = prepare_turn(cleaned_q, dialog)
                 if not in_scope:

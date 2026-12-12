@@ -71,7 +71,11 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
         system += ("\n\nTRUSTED MEDICAL NOTES (use these facts, say them in simple words, "
                    f"do not copy the text):\n{rag_context}")
     if extra_notes:
-        system += f"\n\nFOOD AND HOME REMEDY NOTES (pick 2 or 3 items only):\n{extra_notes}"
+        system += (
+            "\n\nCONVERSATION STAGE & GUIDANCE (follow these instructions strictly; "
+            "do not invent extra questions, do not switch topics, and never echo raw tags like [USER PROFILE]):\n"
+            f"{extra_notes}"
+        )
     msgs = [{"role": "system", "content": system}]
     msgs += list(history)[-max_turns * 2:]
     msgs.append({"role": "user", "content": user_text})
