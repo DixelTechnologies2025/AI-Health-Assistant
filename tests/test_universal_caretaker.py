@@ -1,0 +1,124 @@
+"""Targeted tests for Universal AI Healthcare Caretaker integration and safety."""
+import uuid
+from backend.chat import generator
+from backend.chat.universal_prompt import UNIVERSAL_CARETAKER_PROMPT
+from backend.chat.greeting_engine import match_conversational_greeting
+from backend.chat.conversation_state import get_or_create_state, update_state_from_turn
+from backend.chat.pipeline import run_pipeline
+
+
+def test_universal_prompt_integrated_in_all_llm_templates():
+    """1. Universal prompt must be present in SYSTEM_PROMPT and all active ChatPromptTemplates."""
+    marker = "You are CarePulse AI, a friendly, caring and intelligent healthcare support assistant."
+    assert marker in UNIVERSAL_CARETAKER_PROMPT
+    assert marker in generator.SYSTEM_PROMPT
+    for name in ("prompt", "guidance_prompt", "followup_prompt", "nutrition_prompt", "urgent_prompt", "intake_prompt"):
+        tpl = getattr(generator, name, None)
+        assert tpl is not None, f"Missing template {name}"
+        first_msg = tpl.messages[0]
+        assert marker in first_msg.prompt.template, f"Universal prompt missing in {name}"
+
+
+def test_fever_and_other_disease_conversations():
+    """2. Fever and headache conversations route to tailored triage/closings."""
+    cid_f = f"uc_fever_{uuid.uuid4()}"
+    out_f = "".join(e["text"] for e in run_pipeline("I have fever", [], conversation_id=cid_f) if e.get("type") == "token")
+    assert "fever" in out_f.lower()
+
+    cid_h = f"uc_head_{uuid.uuid4()}"
+    out_h = "".join(e["text"] for e in run_pipeline("i have headche", [], conversation_id=cid_h) if e.get("type") == "token")
+    assert "headache" in out_h.lower()
+
+    headache_close = generator._topic_aware_closing_line(None, "active_topic: headache")
+    assert "temperature" not in headache_close.lower()
+    assert "quiet" in headache_close.lower() or "water" in headache_close.lower()
+
+
+def test_food_suggestions_respect_disease_restrictions():
+    """3. Food and hydration suggestions respect kidney and heart restrictions."""
+    r_kidney = generator._safe_api_fallback(
+        "COMPLETE_GUIDANCE",
+        "question: How much water should I drink?\nconditions: kidney disease\nactive_topic: fever",
+    )
+    assert "kidney function" in r_kidney.lower()
+    assert "prescribed limit" in r_kidney.lower()
+
+    r_heart = generator._safe_api_fallback(
+        "COMPLETE_GUIDANCE",
+        "question: Should I drink more water?\nconditions: heart condition\nactive_topic: fever",
+    )
+    assert "fluid limit" in r_heart.lower()
+
+
+def test_one_remedy_policy_in_universal_prompt():
+    """4. Universal prompt enforces one low-risk remedy and non-cure disclaimer."""
+    low = UNIVERSAL_CARETAKER_PROMPT.lower()
+    assert "only one suitable, low-risk remedy" in low
+    assert "not necessarily a treatment or cure" in low
+    assert "never use home remedies as a replacement for necessary medical care" in low
+
+
+def test_negative_conversations_variations_and_context_preservation():
+    """5. Negative/frustrated messages handle typos & punctuation and preserve active state."""
+    cid = f"uc_neg_{uuid.uuid4()}"
+    st = get_or_create_state(cid)
+    update_state_from_turn(st, "I have fever", [])
+    update_state_from_turn(st, "Since yesterday", [])
+
+    for msg in (
+        "Your suggestions are useless!",
+        "this isnt helping at all...",
+        "pls stop asking me questions!",
+        "u keep repeating yourself",
+        "you dont understand me!",
+    ):
+        res = match_conversational_greeting(msg, state=st)
+        assert res is not None, f"Failed to match negative message: {msg}"
+        reply, should_reset = res
+        assert should_reset is False
+        assert st.active_topic == "fever"
+        assert "fever" in reply.lower()
+        assert "repeat" not in reply.lower() or "repeating" in reply.lower()
+
+
+def test_greetings_and_thanks_do_not_trigger_medical_triage():
+    """6. Greetings, thanks, and apologies stay social and do not start medical triage."""
+    for msg in ("Hi", "Thank you!", "Good night"):
+        res = match_conversational_greeting(msg, state=None)
+        assert res is not None
+        reply, _ = res
+        assert "temperature" not in reply.lower()
+        assert "when did" not in reply.lower()
+
+
+def test_conversation_continuity_short_answers():
+    """7. Short 'Yes' during active pending temperature slot continues triage instead of small talk."""
+    cid = f"uc_cont_{uuid.uuid4()}"
+    st = get_or_create_state(cid)
+    update_state_from_turn(st, "Fever", [])
+    update_state_from_turn(st, "Since yesterday", [])
+    st.pending_slot = "temperature"
+
+    reply = "".join(e["text"] for e in run_pipeline("Yes", [], conversation_id=cid) if e.get("type") == "token")
+    assert "temperature" in reply.lower()
+
+
+def test_emergency_safety_immediate_guidance():
+    """8. Emergency symptoms trigger immediate emergency care guidance."""
+    cid = f"uc_emerg_{uuid.uuid4()}"
+    events = list(run_pipeline("I have severe chest pain and difficulty breathing", [], conversation_id=cid))
+    blocked = [e for e in events if e.get("type") == "blocked" and e.get("category") == "emergency"]
+    assert blocked, f"Expected emergency blocked event, got: {events}"
+    low = (blocked[0].get("message") or "").lower()
+    assert any(k in low for k in ("emergency", "112", "108", "hospital", "immediate"))
+
+
+def test_existing_medical_safety_no_diagnosis_regression():
+    """9. Existing medical safety rules still block diagnostic claims."""
+    out = generator.validate_and_enforce_reply(
+        "Your fever could be due to a common viral infection.",
+        "COMPLETE_GUIDANCE",
+        "active_topic: fever",
+    )
+    assert "viral" not in out.lower()
+    assert "bacterial" not in out.lower()

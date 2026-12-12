@@ -8,6 +8,7 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from backend.chat.llm import get_chat_model, is_content_filter_error
 from backend.models import Source
+from backend.chat.universal_prompt import UNIVERSAL_CARETAKER_PROMPT
 
 def _extract_context_blob(local_vars: dict) -> str:
     parts = []
@@ -502,6 +503,26 @@ def _hydration_or_fluid_guard(question: str, conv_context: str) -> str | None:
     if any(w in ctx for w in ("heart", "fluid limit", "fluid restrict", "dialysis")):
         return "Follow your doctor's fluid limit for your condition."
     return "Drink regularly throughout the day. Fluid needs vary with activity, climate and health conditions."
+
+
+def _apply_universal_prompt_to_templates() -> None:
+    """Prepend UNIVERSAL_CARETAKER_PROMPT to SYSTEM_PROMPT and all ChatPromptTemplate system messages."""
+    global SYSTEM_PROMPT
+    if "UNIVERSAL_CARETAKER_PROMPT" not in SYSTEM_PROMPT and "You are CarePulse AI, a friendly, caring" not in SYSTEM_PROMPT:
+        SYSTEM_PROMPT = UNIVERSAL_CARETAKER_PROMPT + "\n\n" + SYSTEM_PROMPT
+    for _tpl_name in ("prompt", "guidance_prompt", "followup_prompt", "nutrition_prompt", "urgent_prompt", "intake_prompt"):
+        _tpl = globals().get(_tpl_name)
+        if _tpl is None or not hasattr(_tpl, "messages"):
+            continue
+        for _msg in _tpl.messages:
+            if hasattr(_msg, "prompt") and hasattr(_msg.prompt, "template"):
+                _t = _msg.prompt.template
+                if isinstance(_t, str) and "You are CarePulse AI, a friendly, caring" not in _t:
+                    _msg.prompt.template = UNIVERSAL_CARETAKER_PROMPT + "\n\n" + _t
+                break
+
+
+_apply_universal_prompt_to_templates()
 
 
 def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str = "") -> str:

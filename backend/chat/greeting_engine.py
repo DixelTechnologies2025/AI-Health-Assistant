@@ -24,6 +24,13 @@ def _strip_punct(s: str) -> str:
     return re.sub(r"[!.?,;:\s]+$", "", s.strip()).lower()
 
 
+def _active_topic_label(state: Any) -> str:
+    if state is None:
+        return ""
+    topic = (getattr(state, "active_topic", None) or getattr(state, "topic", None) or "").strip()
+    return topic.replace("_", " ")
+
+
 def _has_active_triage_question(state: Any) -> bool:
     if state is None:
         return False
@@ -93,6 +100,23 @@ def match_conversational_greeting(
         return None
 
     prior_chat = _has_prior_assistant_turn(history)
+
+    # --- Category 8 / Section 6: Negative & frustrated conversations (typo/punctuation tolerant, context-preserving) ---
+    _clean_neg = re.sub(r"[^a-z0-9'\s]", " ", low)
+    _clean_neg = re.sub(r"\s+", " ", _clean_neg).strip()
+    _topic_lbl = _active_topic_label(state)
+    _topic_ctx = f" about your {_topic_lbl}" if _topic_lbl else ""
+
+    if re.search(r"\b(stop|no\s+more|don'?t|dont|quit|enough)\b.*\b(asking|ask|questions?)\b", _clean_neg):
+        return f"Of course. I won't ask more questions. I'll share what I can{_topic_ctx} based on what you've already told me.", False
+    if re.search(r"\b(useless|not\s+helpful|isnt\s+helpful|isn'?t\s+helpful|not\s+helping|isnt\s+helping|isn'?t\s+helping|waste\s+of\s+time|bad\s+answer|wrong\s+answer|don'?t\s+like\s+this|dont\s+like\s+this)\b", _clean_neg):
+        return f"I'm sorry that wasn't helpful. Let me try a different approach and answer your question{_topic_ctx} more directly.", False
+    if re.search(r"\b(keep\s+repeating|repeating\s+yourself|stop\s+repeating|same\s+thing\s+again|repeating\s+again)\b", _clean_neg):
+        return f"I'm sorry for repeating myself. I still have your details{_topic_ctx}—tell me what you'd like me to focus on next.", False
+    if re.search(r"\b(not\s+understanding|don'?t\s+understand|dont\s+understand|didn'?t\s+understand|didnt\s+understand|not\s+listening)\b", _clean_neg):
+        return f"I'm sorry I missed that. I remember what you've shared{_topic_ctx}—let me know what specific part you want me to address.", False
+    if re.search(r"\b(leave\s+me\s+alone|go\s+away|shut\s+up)\b", _clean_neg):
+        return "Of course, I'll give you space. I'm here whenever you want to talk again.", True
 
     # --- Category 7: Voice-specific control & clarification commands ---
     if re.match(r"^(?:can\s+you\s+)?repeat(?:\s+that|\s+please)?$", low):
