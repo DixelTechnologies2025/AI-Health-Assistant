@@ -1019,6 +1019,27 @@ def update_state_from_turn(
     if not state.complaints and is_general_unwell_message(norm):
         state.active_topic = "general_unwell"
 
+    if state.pending_slot == "temperature" and re.search(r"\b(?:don'?t know|do not know|not sure|no idea|haven'?t checked|not checked)\b", norm):
+        state.temperature = "not checked"
+        target_c = state.complaints.get(state.pending_target or state.active_topic or "")
+        if target_c and not target_c.data.get("severity"):
+            target_c.data["severity"] = "unspecified"
+        state.pending_slot = None
+        state.pending_target = None
+
+    if state.pending_slot == "severity" and re.search(r"^(?:no|nope|not sure|don'?t know|do not know)\b", norm):
+        target_c = state.complaints.get(state.pending_target or state.active_topic or "")
+        if target_c:
+            target_c.data["severity"] = "unspecified"
+        state.pending_slot = None
+        state.pending_target = None
+
+    if state.pending_slot == "warning" and re.fullmatch(r"(?:yes|yeah|yep|yup)", norm.strip()):
+        state.warning_checked = True
+        state.warning_flag = False
+        state.pending_slot = None
+        state.pending_target = None
+
     # 4. Explicit values volunteered outside the pending question
     temp = _parse_temperature(norm, allow_bare=bool(re.search(r"\b(?:temp|temperature|fever|thermometer)\b", norm) or re.fullmatch(r"\d{2,3}(?:\.\d)?", norm.strip())))
     if temp and (not state.temperature or state.temperature == "not checked" or correction):
@@ -1272,7 +1293,7 @@ def determine_consultation_directive(
         state.pending_slot = None
         return ("URGENT_ADVICE", f"Warn kindly and clearly that {subj_desc} should get medical care urgently.")
 
-    if is_nutrition and (state.guidance_given or not state.complaints):
+    if is_nutrition:
         state.pending_slot = None
         again = (" You already shared food ideas earlier - do NOT repeat them; add only something new or ask what else they want."
                  if state.food_given else "")

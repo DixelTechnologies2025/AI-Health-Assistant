@@ -206,7 +206,23 @@ async def _process_turn(
             st_now.facts["age"] = m_num.group(1)
             who_str = f", {st_now.name}" if st_now.name else ""
             direct_reply = f"Got it, I will remember that you are {m_num.group(1)} years old{who_str}. How can I help you today?"
-    elif m_set_name and not any(w in low_in for w in ("fine", "good", "well", "sick", "ill", "okay", "ok", "fever", "headache", "cold", "cough", "pain", "tired")):
+    elif (
+        m_set_name
+        and m_set_name.group(1).lower() not in (
+            "not", "no", "never", "fine", "good", "well", "sick", "ill", "okay", "ok",
+            "fever", "headache", "cold", "cough", "pain", "tired", "checking", "checked",
+            "feeling", "having", "doing", "going", "getting", "taking", "eating", "drinking",
+            "sleeping", "suffering", "unable", "sorry", "here", "there", "hungry", "thirsty",
+            "worried", "better", "worse", "pregnant", "diabetic", "asking", "telling", "still",
+            "just", "very", "really", "actually", "currently", "already", "also", "too",
+        )
+        and not any(w in low_in for w in (
+            "fine", "good", "well", "sick", "ill", "okay", "ok", "fever", "headache",
+            "cold", "cough", "pain", "tired", "check", "temperature", "temp", "thermometer",
+            "symptom", "remedy", "food", "eat", "mother", "father", "mom", "dad", "doctor",
+        ))
+        and (("my name" in low_in or "call me" in low_in) or (len(low_in.split()) <= 3 and not getattr(st_now, "pending", None)))
+    ):
         st_now.name = m_set_name.group(1).title()
         direct_reply = f"Got it, {st_now.name}! I will remember your name. How can I help you today?"
     elif m_set_age:
