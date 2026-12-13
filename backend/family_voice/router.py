@@ -384,36 +384,43 @@ async def _process_turn(
 
     st = get_state(f"fv:{session_id}")
     turn_usage = dict(LAST_USAGE)
-    user_totals = await asyncio.to_thread(
-        record_user_tokens,
-        user_id,
-        turn_usage["prompt_tokens"],
-        turn_usage["completion_tokens"],
-        turn_usage["total_tokens"],
-    )
-    session_tokens = await asyncio.to_thread(
-        save_chat_session_turn,
-        user_id,
-        session_id,
-        st.topic or topic or "",
-        st.facts,
-        hist,
-        turn_usage["total_tokens"],
-    )
-    if _CONSENT.get(user_id, True) and user_id and not user_id.startswith("default"):
-        if st.topic and st.topic != "general" and st.facts:
-            await asyncio.to_thread(
-                save_health_record,
-                user_id,
-                "self",
-                member_label="self",
-                conditions=[st.topic],
-                notes=[f"{k}: {v}" for k, v in st.facts.items()],
-            )
-    else:
-        _HISTORIES.pop(session_id, None)
+    async def _noop_audio() -> str:
+        return ""
 
-    audio_b64 = await synthesize_cloud_mp3_base64(reply, language=language) if include_audio else ""
+    async def _persist_health() -> None:
+        if _CONSENT.get(user_id, True) and user_id and not user_id.startswith("default"):
+            if st.topic and st.topic != "general" and st.facts:
+                await asyncio.to_thread(
+                    save_health_record,
+                    user_id,
+                    "self",
+                    member_label="self",
+                    conditions=[st.topic],
+                    notes=[f"{k}: {v}" for k, v in st.facts.items()],
+                )
+        else:
+            _HISTORIES.pop(session_id, None)
+
+    user_totals, session_tokens, _, audio_b64 = await asyncio.gather(
+        asyncio.to_thread(
+            record_user_tokens,
+            user_id,
+            turn_usage["prompt_tokens"],
+            turn_usage["completion_tokens"],
+            turn_usage["total_tokens"],
+        ),
+        asyncio.to_thread(
+            save_chat_session_turn,
+            user_id,
+            session_id,
+            st.topic or topic or "",
+            st.facts,
+            hist,
+            turn_usage["total_tokens"],
+        ),
+        _persist_health(),
+        synthesize_cloud_mp3_base64(reply, language=language) if include_audio else _noop_audio(),
+    )
 
     return {
         "session_id": session_id,
@@ -480,6 +487,8 @@ async def voice_turn(
     hint = (transcript_hint or "").strip()
     if hint and not is_whisper_hallucination(hint) and len(hint) > len(transcript.strip()):
         transcript = hint
+    from backend.chat.intent_understanding import normalize_spoken_health_text
+    transcript = normalize_spoken_health_text(transcript)
     return await _process_turn(
         raw_text=transcript,
         user_id=user_id,

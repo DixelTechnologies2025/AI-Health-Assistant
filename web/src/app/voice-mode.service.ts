@@ -236,7 +236,7 @@ export class VoiceModeService {
               }
               void this.transcribeAndSend(wavBlob);
             }
-          }, 1050);
+          }, 650);
         }
       }
       this.rafId = requestAnimationFrame(tick);

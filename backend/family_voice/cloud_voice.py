@@ -70,6 +70,19 @@ def is_whisper_hallucination(text: str) -> bool:
     return False
 
 
+_GROQ_HTTP_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_groq_http_client() -> httpx.AsyncClient:
+    global _GROQ_HTTP_CLIENT
+    if _GROQ_HTTP_CLIENT is None or _GROQ_HTTP_CLIENT.is_closed:
+        _GROQ_HTTP_CLIENT = httpx.AsyncClient(
+            timeout=12.0,
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+        )
+    return _GROQ_HTTP_CLIENT
+
+
 async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str = "simple English") -> str:
     """
     Transcribes audio via Groq Whisper without keyword-stuffing prompts (which cause echo hallucinations)
@@ -83,20 +96,28 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
         raise RuntimeError("GROQ_API_KEY is not configured on Render.")
 
     iso = _LANG_TO_ISO.get(language.lower().strip(), "en")
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        resp = await client.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            data={
-                "model": "whisper-large-v3-turbo",
-                "language": iso,
-                "response_format": "verbose_json",
-                "temperature": "0.0",
-            },
-            files={"file": (filename or "speech.webm", audio_bytes, "audio/webm")},
-        )
-        resp.raise_for_status()
-        payload = resp.json()
+    fname = filename or "speech.webm"
+    low_fn = fname.lower()
+    mime = (
+        "audio/wav" if low_fn.endswith(".wav")
+        else "audio/mp4" if low_fn.endswith((".m4a", ".mp4"))
+        else "audio/ogg" if low_fn.endswith(".ogg")
+        else "audio/webm"
+    )
+    client = _get_groq_http_client()
+    resp = await client.post(
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        data={
+            "model": "whisper-large-v3-turbo",
+            "language": iso,
+            "response_format": "verbose_json",
+            "temperature": "0.0",
+        },
+        files={"file": (fname, audio_bytes, mime)},
+    )
+    resp.raise_for_status()
+    payload = resp.json()
 
     segments = payload.get("segments") or []
     if segments:
@@ -105,7 +126,7 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
             no_speech = float(seg.get("no_speech_prob") or 0.0)
             avg_logprob = float(seg.get("avg_logprob") or 0.0)
             seg_text = (seg.get("text") or "").strip()
-            if no_speech > 0.62 or avg_logprob < -1.15:
+            if no_speech > 0.72 or avg_logprob < -1.35:
                 continue
             if seg_text and not is_whisper_hallucination(seg_text):
                 kept_parts.append(seg_text)
@@ -115,7 +136,8 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
 
     if is_whisper_hallucination(text):
         return ""
-    return text
+    from backend.chat.intent_understanding import normalize_spoken_health_text
+    return normalize_spoken_health_text(text)
 
 
 CHATGPT_VOICE_STYLE = """
@@ -412,7 +434,30 @@ async def generate_voice_turn_reply(
     return norm, reply, st.topic, False
 
 
+from collections import OrderedDict as _OrderedDict
+
+_TTS_MP3_CACHE: "_OrderedDict[tuple[str, str], str]" = _OrderedDict()
+_TTS_MP3_CACHE_MAX = 256
+
+
 async def synthesize_cloud_mp3_base64(spoken_text: str, language: str = "simple English") -> str:
+    """Cached wrapper around edge-tts MP3 synthesis for instant playback on repeated/deterministic turns."""
+    key = ((language or "simple English").lower().strip(), (spoken_text or "").strip())
+    if not key[1]:
+        return ""
+    cached = _TTS_MP3_CACHE.get(key)
+    if cached is not None:
+        _TTS_MP3_CACHE.move_to_end(key)
+        return cached
+    audio_b64 = await _synthesize_cloud_mp3_uncached(spoken_text, language=language)
+    if audio_b64:
+        _TTS_MP3_CACHE[key] = audio_b64
+        if len(_TTS_MP3_CACHE) > _TTS_MP3_CACHE_MAX:
+            _TTS_MP3_CACHE.popitem(last=False)
+    return audio_b64
+
+
+async def _synthesize_cloud_mp3_uncached(spoken_text: str, language: str = "simple English") -> str:
     """Generates MP3 audio in memory on Linux Render via edge-tts without disk persistence."""
     try:
         import edge_tts

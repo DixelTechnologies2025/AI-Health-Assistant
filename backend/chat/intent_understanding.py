@@ -224,9 +224,28 @@ _YES_NO_ONLY_RE = re.compile(
 )
 
 
+_ASR_MISWORD_FIXES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(9[7-9](?:\.\d)?|10[0-6](?:\.\d)?)\s*(?:decrease|decree|decrees|degree|degrees)\b", re.I), r"\1°F"),
+    (re.compile(r"\b(?:yes[,\s]+)?giu\b\??", re.I), "yes give"),
+    (re.compile(r"\b(?:wester\s+day|west\s+today|yester\s+day)\b", re.I), "yesterday"),
+    (re.compile(r"\b(?:feaver|fiver)\b", re.I), "fever"),
+    (re.compile(r"\b(have\s+a|having|during|for|with|got)\s+fewer\b", re.I), r"\1 fever"),
+    (re.compile(r"\b(?:head\s+deck|hedache|head\s+ache)\b", re.I), "headache"),
+    (re.compile(r"\b(cold\s+and|have\s+a|having|during|for)\s+(?:calf|cuff|kaf)\b", re.I), r"\1 cough"),
+    (re.compile(r"\b(?:calf|cuff|kaf)\s+and\s+cold\b", re.I), "cough and cold"),
+    (re.compile(r"\b(?:remady|ramadi|ramady|remedie)\b", re.I), "remedy"),
+    (re.compile(r"\b(?:kanjee|congee)\b", re.I), "kanji"),
+    (re.compile(r"\b(?:stomac|stomak)\b", re.I), "stomach"),
+    (re.compile(r"\b(?:paracitamol|paracetmol)\b", re.I), "paracetamol"),
+    (re.compile(r"\b(?:suggest\s+to|suggesting\s+to)\s+(home\s+remedy|food)\b", re.I), r"suggest \1"),
+]
+
+
 def normalize_spoken_health_text(text: str) -> str:
     out = (text or "").strip()
     for pat, repl in _SPOKEN_TEMP_MAP:
+        out = pat.sub(repl, out)
+    for pat, repl in _ASR_MISWORD_FIXES:
         out = pat.sub(repl, out)
     return out
 

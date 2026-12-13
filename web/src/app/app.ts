@@ -824,9 +824,26 @@ export class App {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            sampleRate: 16000,
+          },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       this.audioChunks = [];
-      const recorder = new MediaRecorder(stream);
+      const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+        .find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 32000 })
+        : new MediaRecorder(stream);
       this.mediaRecorder = recorder;
 
       recorder.ondataavailable = (e) => {
@@ -835,11 +852,13 @@ export class App {
 
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(this.audioChunks, { type: 'audio/webm' });
+        const recMime = recorder.mimeType || preferredMime || 'audio/webm';
+        const blob = new Blob(this.audioChunks, { type: recMime });
         if (blob.size === 0) return;
 
         const formData = new FormData();
-        formData.append('file', blob, 'speech.webm');
+        const ext = recMime.includes('mp4') ? 'm4a' : recMime.includes('ogg') ? 'ogg' : 'webm';
+        formData.append('file', blob, `speech.${ext}`);
 
         try {
           const res = await fetch(`${API_BASE}/api/voice/transcribe`, {
