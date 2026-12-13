@@ -54,7 +54,7 @@ class ModelConfig(BaseModel):
     model_type: ModelType = ModelType.CHAT
     temperature: float = 0.2
     max_tokens: int = 2000
-    timeout: int = 60
+    timeout: int = 20
     extra_params: dict = {}
     fallback_models: list[str] = []
 
@@ -66,8 +66,8 @@ DEFAULT_MODELS = {
         provider=ModelProvider.GROQ,
         model_type=ModelType.CHAT,
         temperature=0.2,
-        max_tokens=2000,
-        extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "") else {},
+        max_tokens=350,
+        extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b") else {},
         fallback_models=[
             "llama-3.3-70b-versatile",
             "llama-3.3-70b-versatile",
@@ -79,8 +79,8 @@ DEFAULT_MODELS = {
         provider=ModelProvider.GROQ,
         model_type=ModelType.CHAT,
         temperature=0.0,
-        max_tokens=2000,
-        extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "") else {},
+        max_tokens=350,
+        extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b") else {},
     ),
     "vision": ModelConfig(
         name=os.getenv("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct"),
@@ -99,8 +99,8 @@ DEFAULT_MODELS = {
         provider=ModelProvider.GROQ,
         model_type=ModelType.STRUCTURED,
         temperature=0.0,
-        max_tokens=1000,
-        extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "") else {},
+        max_tokens=250,
+        extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b") else {},
     ),
 }
 

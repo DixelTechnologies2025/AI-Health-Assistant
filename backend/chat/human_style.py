@@ -119,6 +119,7 @@ async def _gemini_chat_reply(msgs: list[dict], max_tokens: int) -> str:
         temperature=0.7,
         top_p=0.9,
         max_output_tokens=max_tokens,
+        **({"thinking_config": types.ThinkingConfig(thinking_budget=0)} if hasattr(types, "ThinkingConfig") else {}),
     )
 
     client = _get_gemini()
@@ -148,7 +149,7 @@ async def _gemini_chat_reply(msgs: list[dict], max_tokens: int) -> str:
 async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False,
                      fallback_q="", short=True) -> str:
     msgs = build_messages(history, user_text, rag_context, memory, extra_notes)
-    tokens = 650
+    tokens = 180 if (short or voice) else 320
 
     if os.getenv("GEMINI_API_KEY", "").strip():
         try:
