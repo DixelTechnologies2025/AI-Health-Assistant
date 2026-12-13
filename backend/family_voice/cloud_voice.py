@@ -267,6 +267,7 @@ async def generate_voice_turn_reply(
         return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
 
     st = get_state(f"fv:{session_id}", name=user_name or None)
+    _prev_stage = getattr(st, "stage", None)
     norm, dialog_notes, in_scope = prepare_turn(raw_text, st)
 
     if WANTS_LAST_SUMMARY.search(norm):
@@ -284,7 +285,46 @@ async def generate_voice_turn_reply(
         reply = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
         return norm, reply, st.topic, False
 
-    food_notes = guidance_for(f"{st.context} {norm}", memory, force_meals=True)
+    _is_en = language.lower().strip() in ("", "simple english", "english")
+    if _is_en and st.topic:
+        from backend.chat.dialog_state import (
+            NO_RE as _DS_NO_RE,
+            PROBLEM_SUMMARY as _DS_PROB,
+            SINGLE_REMEDY as _DS_REM,
+            SOLUTION_TEXT as _DS_SOL,
+            TIME_FOOD_BY_TOPIC as _DS_FOOD,
+            _time_slot_ist as _ds_slot,
+        )
+        _tkey = st.topic or "general"
+        _is_no = bool(_DS_NO_RE.match((norm or "").strip()))
+        # Stage 1: Triage intake — never inject premature food/care advice
+        if st.stage == "triage" and st.pending and st.next_question:
+            _ack = "I'm sorry you're dealing with that." if not st.facts else "Got it."
+            return norm, f"{_ack} {st.next_question}", st.topic, False
+        # Triage just finished -> state likely problem and ask permission for solution
+        if _prev_stage == "triage" and st.stage == "confirm_solution":
+            _prob = _DS_PROB.get(_tkey, _DS_PROB["general"])
+            return norm, f"{_prob} Would you like me to share the solution?", st.topic, False
+        # Stage 2: Permission gate for solution
+        if _prev_stage == "confirm_solution":
+            if _is_no:
+                return norm, "No problem. Would you like a time-based food suggestion instead?", st.topic, False
+            _sol = _DS_SOL.get(_tkey, _DS_SOL["general"])
+            return norm, f"{_sol} Would you like a time-based food suggestion?", st.topic, False
+        # Stage 3: Permission gate for time-based food suggestion
+        if _prev_stage == "confirm_food":
+            if _is_no:
+                return norm, "Okay, no food suggestions. Would you like one simple home remedy?", st.topic, False
+            _meal = _DS_FOOD.get(_tkey, _DS_FOOD["general"])[_ds_slot()]
+            return norm, f"{_meal} Would you like one simple home remedy as well?", st.topic, False
+        # Stage 4: Permission gate for 1 home remedy
+        if _prev_stage == "confirm_remedy":
+            if _is_no:
+                return norm, "No problem! Take care and rest well. Let me know anytime if you need help with any health concern.", st.topic, False
+            _rem = _DS_REM.get(_tkey, _DS_REM["general"])
+            return norm, f"{_rem} Is there anything else troubling you?", st.topic, False
+
+    food_notes = "" if getattr(st, "stage", None) == "triage" else guidance_for(f"{st.context} {norm}", memory, force_meals=True)
     lang_note = (
         f"Reply in {language} (Telugu in Roman letters if Telugu) using warm, simple everyday words."
         if language.lower().strip() not in ("", "simple english", "english")
