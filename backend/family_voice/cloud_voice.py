@@ -266,28 +266,27 @@ async def generate_voice_turn_reply(
         is_emerg = gr_res.category in {"self_harm", "emergency"}
         return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
 
-    from backend.chat.intent_understanding import detect_topic_in_text, resolve_direct_question
+    from backend.chat.intent_understanding import detect_explicit_topic, resolve_direct_question
 
     st = get_state(f"fv:{session_id}", name=user_name or None)
-    _intent_kind, _direct_ans, _resolved_topic = resolve_direct_question(raw_text, current_topic=st.topic)
+    _intent_kind, _direct_ans, _resolved_topic, _intent_llm_hint = resolve_direct_question(raw_text, current_topic=st.topic)
     if _intent_kind in ("food_query", "remedy_query") and _direct_ans:
-        st.topic = _resolved_topic
+        st.topic = _resolved_topic or st.topic
         st.stage = "done"
         st.pending = None
         return raw_text.strip(), _direct_ans, st.topic, False
     if _intent_kind == "problem_query" and _direct_ans:
-        st.topic = _resolved_topic
+        st.topic = _resolved_topic or st.topic
         st.stage = "confirm_solution"
         st.pending = None
         return raw_text.strip(), _direct_ans, st.topic, False
-    if _intent_kind == "open_question":
-        # Never let stale confirmation stages hijack an open health question
-        if getattr(st, "stage", None) in ("confirm_solution", "confirm_food", "confirm_remedy"):
-            st.stage = "done"
-            st.pending = None
+    if _intent_kind in ("food_query", "remedy_query", "problem_query", "open_question"):
+        # Unlisted disease or open question -> let LLM answer the exact question without stage hijack
+        st.stage = "done"
+        st.pending = None
     elif getattr(st, "stage", None) == "done":
         # Fresh symptom after completing a prior flow -> start clean triage
-        _new_t = detect_topic_in_text(raw_text, fallback_topic=None)
+        _new_t = detect_explicit_topic(raw_text)
         if _new_t:
             st.stage = "triage"
             st.topic = None
@@ -315,7 +314,7 @@ async def generate_voice_turn_reply(
         return norm, reply, st.topic, False
 
     _is_en = language.lower().strip() in ("", "simple english", "english")
-    if _is_en and st.topic:
+    if _is_en and st.topic and not _intent_llm_hint:
         from backend.chat.dialog_state import (
             NO_RE as _DS_NO_RE,
             PROBLEM_SUMMARY as _DS_PROB,
@@ -353,7 +352,7 @@ async def generate_voice_turn_reply(
             _rem = _DS_REM.get(_tkey, _DS_REM["general"])
             return norm, f"{_rem} Is there anything else troubling you?", st.topic, False
 
-    food_notes = "" if getattr(st, "stage", None) == "triage" else guidance_for(f"{st.context} {norm}", memory, force_meals=True)
+    food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", memory, force_meals=True)
     lang_note = (
         f"Reply in {language} (Telugu in Roman letters if Telugu) using warm, simple everyday words."
         if language.lower().strip() not in ("", "simple english", "english")
@@ -369,7 +368,7 @@ async def generate_voice_turn_reply(
         relaxed_notes += "\nAll key details are known—respond naturally and thoroughly without forcing an unnecessary question."
 
     extra_prompt = "\n\n".join(
-        x for x in (VOICE_SYSTEM_PROMPT, CHATGPT_VOICE_STYLE, name_note, lang_note, relaxed_notes, food_notes) if x
+        x for x in (VOICE_SYSTEM_PROMPT, CHATGPT_VOICE_STYLE, name_note, lang_note, _intent_llm_hint, "" if _intent_llm_hint else relaxed_notes, food_notes) if x
     )
 
     llm_history = [
