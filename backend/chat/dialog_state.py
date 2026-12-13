@@ -498,7 +498,7 @@ def prepare_turn(user_text: str, state: DialogState):
             r"\b(?:today|yesterday|yestraday|yesatraday|tonight|last\s+night|this\s+morning|this\s+evening|this\s+afternoon|morning|evening|afternoon|night|just\s+now|now|since|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|few|couple(?:\s+of)?)\s*(?:day|days|night|nights|hr|hrs|hour|hours|week|weeks|month|months)(?:\s+ago)?)\b",
             _low_s,
         ):
-            q = "I only caught an unrelated reply. When did it start — for example today, yesterday, or this morning?"
+            q = "When did it start — for example today, yesterday, or this morning?"
             state.next_question = q
             return norm, f'Say politely in 1 short line: "{q}"', True
 

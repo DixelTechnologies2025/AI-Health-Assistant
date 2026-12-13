@@ -311,6 +311,14 @@ async def generate_voice_turn_reply(
 
     rag_ctx = ""
 
+    if getattr(st, "stage", None) == "triage" and getattr(st, "next_question", ""):
+        extra_prompt = (
+            (extra_prompt or "")
+            + "\nSTRICT INTAKE RULE: You are still gathering symptoms (triage). "
+            "Do NOT give any care advice, remedies, medicines, or food suggestions (no rest, ORS, kanji, tea, etc.) yet. "
+            f"Only acknowledge briefly in 2 to 5 warm words and ask: {st.next_question}"
+        )
+
     reply = await chat_reply(
         llm_history,
         norm,
@@ -321,6 +329,8 @@ async def generate_voice_turn_reply(
         fallback_q="",
         short=False,
     )
+    if (not (reply or "").strip() or "How are you feeling now?" in (reply or "")) and getattr(st, "next_question", ""):
+        reply = st.next_question
 
     reply = clean_conversational_voice(reply, st.facts)
     return norm, reply, st.topic, False
