@@ -932,6 +932,32 @@ def _raw_run_pipeline(
         yield {"type": "done"}
         return
 
+    # 3a. Clear stop / refusal / frustration phrases during an active consultation
+    _q_low = (question or "").strip().lower()
+    if state.active_topic and re.match(
+        r"^(?:stop(?:\s+suggesting\s+(?:remedies|food|tips))?|leave\s+it|never\s*mind|forget\s+it|enough|i\s+don'?t\s+want\s+(?:food\s+suggestions|remedies|this)|that'?s\s+not\s+what\s+i\s+asked)[.!?]*$",
+        _q_low,
+    ):
+        state.pending_slot = None
+        try:
+            from backend.chat.dialog_state import get_state as _get_ds_stop
+            _get_ds_stop(conversation_id).stage = "done"
+        except Exception:
+            pass
+        yield {"type": "token", "text": "Okay, I'll stop here. Let me know anytime if you need help."}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    if state.active_topic and re.match(r"^(?:i\s+)?already\s+tried\s+(?:that|this|it)[.!?]*$", _q_low):
+        state.pending_slot = None
+        yield {"type": "token", "text": "Got it. Let me know if you'd like other options or want to see a doctor."}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     # 3b. Direct medical safety questions (honey <12m, aspirin <16y, high fever thresholds)
     direct_safety = _check_direct_safety_question(question)
     if direct_safety:
@@ -1233,6 +1259,8 @@ def _raw_run_pipeline(
             is_nutrition=False,
         )
     consultation_state_prompt = format_state_for_prompt(state, stage, next_action)
+    if state.active_topic:
+        consultation_state_prompt += f"\nactive_topic: {state.active_topic}"
     from backend.chat.diet_remedy_guide import guidance_for as _diet_guidance
     _recent_ctx = f"{state.active_topic or ''} " + " ".join(m.get("content", "") for m in conversation[-6:])
     _meal_notes = _diet_guidance(question, context=_recent_ctx)
@@ -1252,15 +1280,39 @@ def _raw_run_pipeline(
             _time_slot_ist as _ds_slot,
             NO_RE as _DS_NO_RE,
         )
+        from backend.chat.intent_understanding import detect_topic_in_text as _det_topic, resolve_direct_question as _res_direct_q
         _first_name = (_profile_info.get("name") or "").split()[0] if _profile_info.get("name") else None
         _d_state = _get_dialog_state(conversation_id, name=_first_name)
+        _ikind, _dans, _rtopic = _res_direct_q(question, current_topic=getattr(_d_state, "topic", None) or state.active_topic)
+        if _ikind in ("food_query", "remedy_query") and _dans:
+            _d_state.topic = _rtopic
+            _d_state.stage = "done"
+            _d_state.pending = None
+            _direct_stage_reply = _dans
+        elif _ikind == "problem_query" and _dans:
+            _d_state.topic = _rtopic
+            _d_state.stage = "confirm_solution"
+            _d_state.pending = None
+            _direct_stage_reply = _dans
+        elif _ikind == "open_question" and getattr(_d_state, "stage", None) in ("confirm_solution", "confirm_food", "confirm_remedy"):
+            _d_state.stage = "done"
+            _d_state.pending = None
+        elif getattr(_d_state, "stage", None) == "done" and _det_topic(question, fallback_topic=None):
+            _d_state.stage = "triage"
+            _d_state.topic = None
+            _d_state.facts = {}
+            _d_state.extras = []
+            _d_state.pending = None
+            _d_state.advised = False
         _prev_d_stage = getattr(_d_state, "stage", None)
         _norm_q, _d_notes, _d_in_scope = _prepare_dialog_turn(question, _d_state)
-        if _is_intake_now:
+        if _direct_stage_reply:
+            pass
+        elif _is_intake_now:
             # Keep dialog_state in triage while intake questions are still being asked
             if getattr(_d_state, "stage", None) in ("confirm_solution", "confirm_food", "confirm_remedy"):
                 _d_state.stage = "triage"
-        elif _d_in_scope and _prev_d_stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
+        elif _d_in_scope and not is_nutrition and _prev_d_stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
             _tkey = _d_state.topic or state.active_topic or "general"
             _is_no = bool(_DS_NO_RE.match((_norm_q or question or "").strip()))
             _next_q = (_d_state.next_question or "").strip()
@@ -1275,7 +1327,7 @@ def _raw_run_pipeline(
             elif _prev_d_stage == "confirm_food":
                 if _is_no:
                     _d_state.stage = "confirm_remedy"
-                    _direct_stage_reply = "Okay, no food suggestions. Would you like one simple home remedy?"
+                    _direct_stage_reply = "Okay, take care and rest well."
                 else:
                     _d_state.stage = "confirm_remedy"
                     _meal = _DS_FOOD.get(_tkey, _DS_FOOD["general"])[_ds_slot()]

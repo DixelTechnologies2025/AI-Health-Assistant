@@ -266,7 +266,36 @@ async def generate_voice_turn_reply(
         is_emerg = gr_res.category in {"self_harm", "emergency"}
         return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
 
+    from backend.chat.intent_understanding import detect_topic_in_text, resolve_direct_question
+
     st = get_state(f"fv:{session_id}", name=user_name or None)
+    _intent_kind, _direct_ans, _resolved_topic = resolve_direct_question(raw_text, current_topic=st.topic)
+    if _intent_kind in ("food_query", "remedy_query") and _direct_ans:
+        st.topic = _resolved_topic
+        st.stage = "done"
+        st.pending = None
+        return raw_text.strip(), _direct_ans, st.topic, False
+    if _intent_kind == "problem_query" and _direct_ans:
+        st.topic = _resolved_topic
+        st.stage = "confirm_solution"
+        st.pending = None
+        return raw_text.strip(), _direct_ans, st.topic, False
+    if _intent_kind == "open_question":
+        # Never let stale confirmation stages hijack an open health question
+        if getattr(st, "stage", None) in ("confirm_solution", "confirm_food", "confirm_remedy"):
+            st.stage = "done"
+            st.pending = None
+    elif getattr(st, "stage", None) == "done":
+        # Fresh symptom after completing a prior flow -> start clean triage
+        _new_t = detect_topic_in_text(raw_text, fallback_topic=None)
+        if _new_t:
+            st.stage = "triage"
+            st.topic = None
+            st.facts = {}
+            st.extras = []
+            st.pending = None
+            st.advised = False
+
     _prev_stage = getattr(st, "stage", None)
     norm, dialog_notes, in_scope = prepare_turn(raw_text, st)
 

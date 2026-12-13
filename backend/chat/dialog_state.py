@@ -624,6 +624,8 @@ def prepare_turn(user_text: str, state: DialogState):
         state.stage = "confirm_solution"
         topic_key = state.topic or "general"
         prob = PROBLEM_SUMMARY.get(topic_key, PROBLEM_SUMMARY["general"])
+        if topic_key == "fever" and state.facts.get("associated") and str(state.facts.get("associated")).lower() not in ("no", "none"):
+            prob = "With fever and accompanying symptoms, this is likely a common viral infection."
         q = "Would you like me to share the solution?"
         state.next_question = q
         notes.append(_format_note(f'state the likely problem clearly in 1 line: "{prob}"', q))
