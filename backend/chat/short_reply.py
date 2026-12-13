@@ -71,6 +71,13 @@ def get_short_replier(conversation_id: str, max_words: int = 15) -> "ShortReplie
         return _SESSION_REPLIERS[key]
 
 
+def clear_short_replier(conversation_id: str) -> None:
+    """Remove a session's ShortReplier instance on reset."""
+    key = conversation_id or "default"
+    with _SESSION_LOCK:
+        _SESSION_REPLIERS.pop(key, None)
+
+
 def _sentences(text: str) -> list[str]:
     t = re.sub(r"[*_#`>]+", "", text or "")
     t = re.sub(r"^\s*(?:[-•]|\d+[.)])\s+", "", t, flags=re.M)

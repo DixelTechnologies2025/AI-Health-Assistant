@@ -619,6 +619,7 @@ def validate_and_enforce_reply(
     stage: str,
     conv_context: str,
     language_instruction: str = "",
+    conversation_id: str = "",
 ) -> str:
     """Post-generation validator for length, single-question rule, and banned/role-claiming phrases."""
     t = " ".join(text.strip().split())
@@ -655,8 +656,9 @@ def validate_and_enforce_reply(
         first_q = t.split("?")[0].strip() + "?"
         t = first_q
     if not is_safety_exception and len(t.split()) > 15:
-        from backend.chat.short_reply import ShortReplier
-        shortened = ShortReplier(max_words=15)(t, conv_context)
+        from backend.chat.short_reply import ShortReplier, get_short_replier
+        replier = get_short_replier(conversation_id, max_words=15) if conversation_id else ShortReplier(max_words=15)
+        shortened = replier(t, conv_context)
         if shortened and len(shortened.split()) <= 15:
             return shortened
         return _safe_api_fallback(stage, conv_context, language_instruction)

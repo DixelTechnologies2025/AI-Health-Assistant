@@ -1,4 +1,4 @@
-from backend.chat.short_reply import ShortReplier, get_short_replier
+from backend.chat.short_reply import ShortReplier, clear_short_replier, get_short_replier
 
 
 def test_short_replier_enforces_15_word_limit_and_one_question():
@@ -39,3 +39,31 @@ def test_validate_and_enforce_reply_uses_short_replier(monkeypatch):
     out = validate_and_enforce_reply(long_llm, "COMPLETE_GUIDANCE", "I have a headache.")
     assert len(out.split()) <= 15
     assert out.count("?") <= 1
+
+
+def test_clear_short_replier_resets_session():
+    s1 = get_short_replier("sess_clear")
+    s1("Rest well.", "I have a fever.")
+    assert len(s1.asked) == 1
+    clear_short_replier("sess_clear")
+    s2 = get_short_replier("sess_clear")
+    assert s2 is not s1
+    assert len(s2.asked) == 0
+
+
+def test_chat_and_voice_tool_produce_identical_multi_turn_responses(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    from backend.chat.pipeline import run_pipeline
+    from backend.chat.voice_live import execute_carepulse_tool
+
+    turns = ["I have a fever.", "Since yesterday.", "I have kidney disease. How much water should I drink?"]
+    chat_hist, voice_hist = [], []
+    for q in turns:
+        chat_out = "".join(
+            e.get("text", "") for e in run_pipeline(q, chat_hist, conversation_id="cmp_chat_1") if e.get("type") == "token"
+        ).strip()
+        chat_hist.append({"role": "user", "content": q})
+        chat_hist.append({"role": "assistant", "content": chat_out})
+
+        voice_out = execute_carepulse_tool(q, voice_hist, conversation_id="cmp_voice_1")
+        assert chat_out == voice_out
