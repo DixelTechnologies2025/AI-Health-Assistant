@@ -786,7 +786,7 @@ def _fill_pending(state: PatientConsultationState, norm: str) -> bool:
             if fever_c and inferred and not fever_c.data.get("severity"):
                 fever_c.data["severity"] = inferred
             return True
-        if _parse_yes_no(norm) is False or re.search(r"not checked|dont have|don't have|no thermometer|didnt check|didn't check|not yet", norm):
+        if _parse_yes_no(norm) is False or re.search(r"not checked|not checking|dont have|don't have|no thermometer|didnt check|didn't check|did not check|not yet", norm):
             state.temperature = "not checked"
             return True
         return False
@@ -1019,7 +1019,7 @@ def update_state_from_turn(
     if not state.complaints and is_general_unwell_message(norm):
         state.active_topic = "general_unwell"
 
-    if state.pending_slot == "temperature" and re.search(r"\b(?:don'?t know|do not know|not sure|no idea|haven'?t checked|not checked)\b", norm):
+    if state.pending_slot == "temperature" and re.search(r"\b(?:don'?t know|do not know|not sure|no idea|haven'?t checked|not checked|not checking|didn'?t check|no thermometer)\b", norm):
         state.temperature = "not checked"
         target_c = state.complaints.get(state.pending_target or state.active_topic or "")
         if target_c and not target_c.data.get("severity"):

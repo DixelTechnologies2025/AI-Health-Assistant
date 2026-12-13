@@ -1,4 +1,4 @@
-# intent_understanding.py - Understand exact user question first (time-based food, 1 remedy, disease-specific)
+# intent_understanding.py - Understand greeting/smalltalk, direct questions, ASR numbers, and condition-specific guidance first
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -16,6 +16,27 @@ _TOPIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("bp", re.compile(r"\b(?:high\s+bp|low\s+bp|blood\s+pressure|hypertension|\bbp\b)\b", re.I)),
     ("body_pain", re.compile(r"\b(?:body\s+pain|muscle\s+pain|joint\s+pain|back\s+pain|body\s+ache|fatigue)\b", re.I)),
 ]
+
+_SAFETY_BYPASS_RE = re.compile(
+    r"\b(?:kidney|renal|dialysis|heart\s+attack|chest\s+pain|trouble\s+breathing|shortness\s+of\s+breath|"
+    r"pregnan(?:t|cy)|medicine|tablet|dosage|dose|paracetamol|dolo|ibuprofen|antibiotic|insulin|restriction)\b",
+    re.I,
+)
+
+_SPOKEN_TEMP_MAP: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(?:one|won)\s+(?:not|naught|nought|zero|oh)\s+zero\b", re.I), "100°F"),
+    (re.compile(r"\b(?:one|won)\s+(?:not|naught|nought|zero|oh)\s+(?:one|won)\b", re.I), "101°F"),
+    (re.compile(r"\b(?:one|won)\s+(?:not|naught|nought|zero|oh)\s+(?:two|to|too)\b", re.I), "102°F"),
+    (re.compile(r"\b(?:one|won)\s+(?:not|naught|nought|zero|oh)\s+three\b", re.I), "103°F"),
+    (re.compile(r"\b(?:one|won)\s+(?:not|naught|nought|zero|oh)\s+(?:four|for)\b", re.I), "104°F"),
+    (re.compile(r"\b(?:one|won)\s+(?:not|naught|nought|zero|oh)\s+five\b", re.I), "105°F"),
+    (re.compile(r"\bninety[\s-]+nine\b", re.I), "99°F"),
+]
+
+_FAMILY_SUBJ_RE = re.compile(
+    r"\bmy\s+(mother|mom|mama|amma|father|dad|nanna|son|daughter|child|baby|wife|husband|brother|sister|grandmother|grandfather)\b",
+    re.I,
+)
 
 TIME_FOOD_BY_TOPIC: dict[str, dict[str, str]] = {
     "fever": {
@@ -86,10 +107,22 @@ SINGLE_REMEDY_BY_TOPIC: dict[str, str] = {
     "body_pain": "One simple remedy: apply a warm compress to the aching muscles for 10 minutes and rest.",
 }
 
+ACTION_SOLUTION_BY_TOPIC: dict[str, str] = {
+    "fever": "rest in a cool room, sip water or ORS often, and use a lukewarm sponge; see a doctor if fever crosses 103°F or lasts over 3 days.",
+    "headache": "rest in a quiet, dim room, drink plenty of plain water, and avoid screens; see a doctor if it is sudden, severe, or lasts over 2 days.",
+    "cold_cough": "rest well, sip warm fluids often, and inhale warm steam; see a doctor if high fever, wheezing, or trouble breathing develops.",
+    "stomach": "sip water or ORS in small amounts, eat only light bland food, and rest; see a doctor for severe pain, repeated vomiting, or dehydration.",
+    "diabetes": "check blood sugar, keep meal timing steady with high-fiber foods, and stay hydrated; consult a doctor if readings stay persistently high or low.",
+    "skin": "keep the area clean and cool, avoid scratching or triggers, and wear loose cotton; seek urgent care if swelling or spreading rash appears.",
+    "eye": "rest eyes away from screens, avoid rubbing them, and rinse gently with clean cool water; see an eye doctor for severe pain or blurred vision.",
+    "bp": "sit calmly, avoid salty foods, stay hydrated, and recheck blood pressure after resting; seek medical care if readings stay very high or dizziness occurs.",
+    "body_pain": "rest the sore muscles, drink enough water or ORS, and use a gentle warm compress; see a doctor if pain is severe or lasts over 3 days.",
+}
+
 PROBLEM_BY_TOPIC: dict[str, str] = {
     "fever": (
-        "A fever is usually your body fighting a viral infection like seasonal flu or a mild bacterial infection. "
-        "See a doctor if it crosses 103F or lasts over 3 days."
+        "A fever is usually the body fighting a viral infection like seasonal flu or a mild bacterial infection. "
+        "See a doctor if it crosses 103°F or lasts over 3 days."
     ),
     "headache": (
         "A headache is most often linked to tension, dehydration, poor sleep, eye strain, or sinus pressure. "
@@ -126,7 +159,7 @@ PROBLEM_BY_TOPIC: dict[str, str] = {
 }
 
 _FOOD_Q_RE = re.compile(
-    r"\b(?:suggest(?:ing)?\s+(?:any\s+)?food|what\s+(?:can|should|am|do)?\s*i\s+eat|what\s+to\s+eat|"
+    r"\b(?:suggest(?:ing)?\s+(?:any\s+|to\s+)?food|what\s+(?:can|should|am|do)?\s*i\s+eat|what\s+to\s+eat|"
     r"food\s+(?:during|for|in|when)|foods\s+(?:during|for|in)|diet\s+(?:during|for|in)|"
     r"eat\s+(?:during|for|in|when)|meal\s+(?:during|for|in))\b",
     re.I,
@@ -140,22 +173,62 @@ _PROBLEM_Q_RE = re.compile(
 )
 
 _REMEDY_Q_RE = re.compile(
-    r"\b(?:home\s+remedy|remedy\s+(?:for|during|in)|natural\s+remedy|simple\s+remedy|"
-    r"suggest(?:ing)?\s+(?:any\s+)?(?:home\s+)?remedy|how\s+to\s+(?:reduce|relieve|cure|stop))\b",
+    r"\b(?:home\s+remed(?:y|ies)|remed(?:y|ies)\s+(?:for|during|in)|natural\s+remed(?:y|ies)|"
+    r"simple\s+remed(?:y|ies)|suggest(?:ing)?\s+(?:any\s+|to\s+)?(?:home\s+)?remed(?:y|ies)|"
+    r"what\s+(?:is\s+the\s+|are\s+the\s+)?(?:home\s+)?remed(?:y|ies)|any\s+(?:home\s+)?remed(?:y|ies)|"
+    r"give\s+(?:me\s+)?(?:a\s+|one\s+)?(?:home\s+)?remed(?:y|ies)|how\s+to\s+(?:reduce|relieve|cure|stop))\b",
     re.I,
 )
+
+_REMEDY_NEG_RE = re.compile(r"\b(?:no|not|don'?t\s+want|skip)\s+(?:any\s+)?(?:home\s+)?remed", re.I)
+
+_ACTION_Q_RE = re.compile(
+    r"\b(?:what\s+(?:should|can|do|shall|must)\s+i\s+do|what\s+to\s+do|"
+    r"what\s+i\s+(?:am|should|can)\s+do(?:ing)?|what\s+am\s+i\s+do(?:ing)?|"
+    r"what\s+do\s+i\s+do|how\s+(?:should|can)\s+i\s+(?:treat|handle|manage|care))\b",
+    re.I,
+)
+
+_SMALLTALK_RULES: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(r"^\s*(?:what\s+(?:are|r)\s+(?:you|u)\s+doing|whatcha\s+doing|what'?s\s+up)\s*[?!.]*\s*$", re.I),
+        "I'm right here, ready to help you with any health questions, food ideas, or home remedies. How are you feeling today?",
+    ),
+    (
+        re.compile(r"^\s*(?:how\s+(?:are|r)\s+(?:you|u)(?:\s+doing)?|how\s+is\s+it\s+going)\s*[?!.]*\s*$", re.I),
+        "I'm doing great, thank you for asking! How are you feeling today?",
+    ),
+    (
+        re.compile(r"^\s*(?:who\s+(?:are|r)\s+(?:you|u)|what\s+is\s+your\s+name|what'?s\s+your\s+name)\s*[?!.]*\s*$", re.I),
+        "I'm CarePulse AI, your personal health assistant. How can I help you today?",
+    ),
+    (
+        re.compile(r"^\s*(?:are\s+you\s+there|you\s+there|hello\s+are\s+you\s+there)\s*[?!.]*\s*$", re.I),
+        "Yes, I'm right here with you. Tell me, how can I help today?",
+    ),
+]
 
 _UNLISTED_COND_RE = re.compile(
     r"\b(?:during|for|in|with)\s+(?:a\s+|an\s+|my\s+)?([a-z][a-z\s]{2,25})\b",
     re.I,
 )
 
-_GENERIC_NOUNS = {"me", "now", "today", "tonight", "morning", "afternoon", "evening", "night", "breakfast", "lunch", "dinner", "health", "this", "that", "it"}
+_GENERIC_NOUNS = {
+    "me", "now", "today", "tonight", "morning", "afternoon", "evening", "night",
+    "breakfast", "lunch", "dinner", "health", "this", "that", "it",
+}
 
 _YES_NO_ONLY_RE = re.compile(
     r"^(?:yes|yeah|yep|yup|ok|okay|sure|please|go\s+ahead|tell\s+me|no|nope|nah|not\s+really|nothing\s+else)[\s!?.]*$",
     re.I,
 )
+
+
+def normalize_spoken_health_text(text: str) -> str:
+    out = (text or "").strip()
+    for pat, repl in _SPOKEN_TEMP_MAP:
+        out = pat.sub(repl, out)
+    return out
 
 
 def current_time_slot_ist() -> str:
@@ -170,7 +243,7 @@ def current_time_slot_ist() -> str:
 
 
 def detect_explicit_topic(text: str) -> Optional[str]:
-    low = (text or "").strip()
+    low = normalize_spoken_health_text(text)
     for topic, pat in _TOPIC_PATTERNS:
         if pat.search(low):
             return topic
@@ -193,7 +266,8 @@ def _has_unlisted_condition(text: str) -> bool:
 
 
 def extract_temp_f(text: str) -> Optional[str]:
-    m = re.search(r"\b(9[7-9](?:\.\d)?|10[0-6](?:\.\d)?)\s*(?:°?\s*[fF]|degrees?|fever)?\b", text or "")
+    norm = normalize_spoken_health_text(text)
+    m = re.search(r"\b(9[7-9](?:\.\d)?|10[0-6](?:\.\d)?)\s*(?:°?\s*[fF]|degrees?|fever)?\b", norm)
     return f"{m.group(1)}°F" if m else None
 
 
@@ -201,9 +275,18 @@ def resolve_direct_question(
     text: str,
     current_topic: Optional[str] = None,
 ) -> tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
-    # Returns (intent_type, direct_reply, resolved_topic, llm_hint)
-    clean = (text or "").strip()
+    clean = normalize_spoken_health_text(text)
     if not clean or _YES_NO_ONLY_RE.match(clean):
+        return None, None, current_topic, None
+
+    # Step 1: Natural small talk (only when no symptom is mentioned)
+    if detect_explicit_topic(clean) is None:
+        for pat, reply in _SMALLTALK_RULES:
+            if pat.match(clean):
+                return "smalltalk", reply, current_topic, None
+
+    # Step 2: Do not override clinical safety / special-population checks
+    if _SAFETY_BYPASS_RE.search(clean):
         return None, None, current_topic, None
 
     explicit = detect_explicit_topic(clean)
@@ -211,6 +294,7 @@ def resolve_direct_question(
     topic = explicit if explicit else (None if unlisted else (current_topic if current_topic in TIME_FOOD_BY_TOPIC else None))
     slot = current_time_slot_ist()
 
+    # Step 3: Direct food question (only 1 time-based meal)
     if _FOOD_Q_RE.search(clean):
         if topic and topic in TIME_FOOD_BY_TOPIC:
             return "food_query", TIME_FOOD_BY_TOPIC[topic][slot], topic, None
@@ -221,7 +305,8 @@ def resolve_direct_question(
         )
         return "food_query", None, None, hint
 
-    if _REMEDY_Q_RE.search(clean):
+    # Step 4: Direct single home remedy question
+    if _REMEDY_Q_RE.search(clean) and not _REMEDY_NEG_RE.search(clean):
         if topic and topic in SINGLE_REMEDY_BY_TOPIC:
             return "remedy_query", SINGLE_REMEDY_BY_TOPIC[topic], topic, None
         hint = (
@@ -231,6 +316,27 @@ def resolve_direct_question(
         )
         return "remedy_query", None, None, hint
 
+    # Step 5: Direct action / "what should I do" / "what I am do" question
+    if _ACTION_Q_RE.search(clean) and (explicit or unlisted or current_topic):
+        temp = extract_temp_f(clean)
+        fam = _FAMILY_SUBJ_RE.search(clean)
+        who_prefix = f"For your {fam.group(1).lower()}'s " if fam else "For "
+        if topic and topic in ACTION_SOLUTION_BY_TOPIC:
+            cond_label = f"{temp} fever" if (topic == "fever" and temp) else topic.replace("_", " ")
+            sol = ACTION_SOLUTION_BY_TOPIC[topic]
+            if fam:
+                ans = f"{who_prefix}{cond_label}, help them {sol} Would you like a time-based food suggestion?"
+            else:
+                ans = f"{who_prefix}{cond_label}, {sol} Would you like a time-based food suggestion?"
+            return "action_query", ans, topic, None
+        hint = (
+            f"STRICT INSTRUCTION: First understand what the user asked: '{clean}'. "
+            "Give clear, practical first-aid care steps specifically for that person and condition in 1 to 2 short sentences, "
+            "including when to see a doctor, then ask if they want a time-based food suggestion."
+        )
+        return "action_query", None, None, hint
+
+    # Step 6: Direct "what is the problem / cause" question
     if _PROBLEM_Q_RE.search(clean):
         temp = extract_temp_f(clean)
         if topic == "fever" and temp:
@@ -247,6 +353,7 @@ def resolve_direct_question(
         )
         return "problem_query", None, None, hint
 
+    # Step 7: Any other explicit open health question
     if "?" in clean or re.match(r"^(?:what|why|how|when|which|who|can|could|should|is|are|do|does|tell|explain)\b", clean, re.I):
         hint = (
             f"STRICT INSTRUCTION: First understand exactly what the user asked: '{clean}'. "

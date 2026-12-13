@@ -339,7 +339,7 @@ def extract_facts(text: str, state: DialogState):
     if state.pending and state.pending not in f and len(text.split()) <= 14:
         if state.pending in ("where", "detail", "assoc"):
             f[state.pending] = text.strip(" .")
-        elif re.search(r"\b(don'?t know|not sure|no idea|didn'?t check|haven'?t (checked|measured)|not checked)\b", text, re.I):
+        elif re.search(r"\b(don'?t know|do not know|dont know|not sure|no idea|didn'?t check|did not check|didn'?t measure|haven'?t (?:checked|measured)|not checked|not checking|no thermometer|can'?t check)\b", text, re.I):
             f[state.pending] = "not known"
 
 

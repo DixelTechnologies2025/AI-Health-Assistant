@@ -1284,7 +1284,14 @@ def _raw_run_pipeline(
         _first_name = (_profile_info.get("name") or "").split()[0] if _profile_info.get("name") else None
         _d_state = _get_dialog_state(conversation_id, name=_first_name)
         _ikind, _dans, _rtopic, _intent_llm_hint = _res_direct_q(question, current_topic=getattr(_d_state, "topic", None) or state.active_topic)
-        if _ikind in ("food_query", "remedy_query") and _dans:
+        if _ikind == "smalltalk" and _dans:
+            _direct_stage_reply = _dans
+        elif _ikind == "action_query" and _dans:
+            _d_state.topic = _rtopic or _d_state.topic
+            _d_state.stage = "confirm_food"
+            _d_state.pending = None
+            _direct_stage_reply = _dans
+        elif _ikind in ("food_query", "remedy_query") and _dans:
             _d_state.topic = _rtopic or _d_state.topic
             _d_state.stage = "done"
             _d_state.pending = None
@@ -1294,7 +1301,7 @@ def _raw_run_pipeline(
             _d_state.stage = "confirm_solution"
             _d_state.pending = None
             _direct_stage_reply = _dans
-        elif _ikind in ("food_query", "remedy_query", "problem_query", "open_question"):
+        elif _ikind in ("food_query", "remedy_query", "action_query", "problem_query", "open_question"):
             _d_state.stage = "done"
             _d_state.pending = None
         elif getattr(_d_state, "stage", None) == "done" and _det_topic(question):

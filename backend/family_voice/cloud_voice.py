@@ -266,10 +266,18 @@ async def generate_voice_turn_reply(
         is_emerg = gr_res.category in {"self_harm", "emergency"}
         return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
 
-    from backend.chat.intent_understanding import detect_explicit_topic, resolve_direct_question
+    from backend.chat.intent_understanding import detect_explicit_topic, normalize_spoken_health_text, resolve_direct_question
 
     st = get_state(f"fv:{session_id}", name=user_name or None)
+    raw_text = normalize_spoken_health_text(raw_text)
     _intent_kind, _direct_ans, _resolved_topic, _intent_llm_hint = resolve_direct_question(raw_text, current_topic=st.topic)
+    if _intent_kind == "smalltalk" and _direct_ans:
+        return raw_text.strip(), _direct_ans, st.topic, False
+    if _intent_kind == "action_query" and _direct_ans:
+        st.topic = _resolved_topic or st.topic
+        st.stage = "confirm_food"
+        st.pending = None
+        return raw_text.strip(), _direct_ans, st.topic, False
     if _intent_kind in ("food_query", "remedy_query") and _direct_ans:
         st.topic = _resolved_topic or st.topic
         st.stage = "done"
@@ -280,7 +288,7 @@ async def generate_voice_turn_reply(
         st.stage = "confirm_solution"
         st.pending = None
         return raw_text.strip(), _direct_ans, st.topic, False
-    if _intent_kind in ("food_query", "remedy_query", "problem_query", "open_question"):
+    if _intent_kind in ("food_query", "remedy_query", "action_query", "problem_query", "open_question"):
         # Unlisted disease or open question -> let LLM answer the exact question without stage hijack
         st.stage = "done"
         st.pending = None
