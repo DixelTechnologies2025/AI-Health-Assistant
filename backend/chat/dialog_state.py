@@ -319,11 +319,57 @@ def get_state(session_id: str, name: str | None = None) -> DialogState:
 
 
 def detect_topic(text: str) -> str | None:
-    t = text.lower()
-    for topic, keys in TOPIC_KEYS.items():
-        if any(re.search(r"\b" + re.escape(k), t) for k in keys):
-            return topic
+    """Select a reported health topic, excluding explicit denials."""
+    t = (text or "").lower().replace(chr(8217), "'")
+
+    clauses = re.split(
+        r"[;.!?]|\b(?:but|however|although|yet)\b",
+        t,
+    )
+
+    candidates = []
+
+    for clause in clauses:
+        for topic, keys in TOPIC_KEYS.items():
+            for key in keys:
+                suffix = (
+                    r"\w*\b"
+                    if key in ("sneez", "itch")
+                    else r"(?:s|es)?\b"
+                )
+
+                pattern = r"\b" + re.escape(key) + suffix
+
+                for match in re.finditer(pattern, clause):
+                    prefix = clause[:match.start()]
+
+                    prefix = re.split(
+                        r"\b(?:and\s+(?:i\s+)?(?:have|feel|am)|"
+                        r"also\s+(?:have|feel))\b",
+                        prefix,
+                    )[-1]
+
+                    denied = re.search(
+                        r"\b(?:no|without|never|"
+                        r"do not have|don't have|dont have|"
+                        r"does not have|doesn't have|"
+                        r"not having|no longer have)\b"
+                        r"[^;.!?]*$",
+                        prefix,
+                    )
+
+                    if denied:
+                        continue
+
+                    candidates.append(
+                        (topic, len(candidates))
+                    )
+
+    if candidates:
+        return candidates[0][0]
+
     return None
+
 
 
 _TEMP_F = re.compile('\\b((?:9[5-9]|10[0-7])(?:\\.\\d+)?)(?:\\s*\\u00b0?\\s*(?:fahrenheit|f)\\b|\\b(?![\\d.]|\\s*(?:\\u00b0?\\s*(?:celsius|c)\\b|mg\\b|mmol\\b)))', re.I)
@@ -352,11 +398,55 @@ def extract_facts(text: str, state: DialogState):
         f["since"] = m.group(1).lower()
     if state.topic in ("skin", "skin_allergy") and (m := _WHERE.search(text)):
         f["where"] = m.group(1).lower()
-    if state.pending and state.pending not in f and len(text.split()) <= 14:
-        if state.pending in ("where", "detail", "assoc"):
-            f[state.pending] = text.strip(" .")
-        elif re.search(r"\b(don'?t know|do not know|dont know|not sure|no idea|didn'?t check|did not check|didn'?t measure|haven'?t (?:checked|measured)|not checked|not checking|no thermometer|can'?t check)\b", text, re.I):
+    # Extract relevant symptom information even before it is requested.
+    low = text.lower().strip(" .!?")
+
+    associated_patterns = {
+        "fever": r"\b(?:body pains?|body aches?|chills|sore throat)\b",
+        "headache": r"\b(?:nausea|eye strain|light sensitivity)\b",
+        "diabetes": r"\b(?:thirsty|thirst|tired|fatigue|dizzy|dizziness)\b",
+        "stomach": r"\b(?:spicy food|outside food|nausea)\b",
+        "eye_problem": r"\b(?:screen time|dust|discharge)\b",
+        "skin": r"\b(?:itching|itchy|burning|spreading)\b",
+        "skin_allergy": r"\b(?:itching|itchy|swelling|new soap|new food)\b",
+        "cold_cough": r"\b(?:fever|throat pain|sore throat)\b",
+    }
+
+    detail_patterns = {
+        "headache": r"\b(?:one side|left side|right side|forehead|all over|back of (?:my |the )?head)\b",
+        "cold_cough": r"\b(?:dry cough|dry|phlegm|mucus|wet cough)\b",
+        "stomach": r"\b(?:acidity|gas|stomach pain|loose motions?|diarrhea|constipation|bloating|heartburn)\b",
+        "eye_problem": r"\b(?:red|watery|itchy|painful|blurry|burning)\b",
+    }
+
+    for slot, patterns in (
+        ("assoc", associated_patterns),
+        ("detail", detail_patterns),
+    ):
+        pattern = patterns.get(state.topic)
+
+        if pattern and re.search(pattern, low):
+            # Preserve the original wording, including symptom denials.
+            f[slot] = text.strip(" .")
+
+    if state.pending and state.pending not in f:
+        unknown = re.search(
+            r"\b(?:don'?t know|do not know|not sure|no idea|"
+            r"didn'?t check|did not check|didn'?t measure|"
+            r"haven'?t (?:checked|measured)|not checked|"
+            r"no thermometer|can'?t check)\b",
+            low,
+        )
+
+        if unknown:
             f[state.pending] = "not known"
+
+        elif state.pending == "assoc" and low in {
+            "no", "none", "nothing", "no other symptoms",
+            "no additional symptoms", "nothing else"
+        }:
+            f["assoc"] = "none reported"
+
 
 
 def is_greeting(text: str) -> bool:

@@ -1,4 +1,4 @@
-﻿export type ChatMode = 'pipeline' | 'agent';
+export type ChatMode = 'pipeline' | 'agent';
 
 export interface Source {
   number: number;
@@ -64,16 +64,19 @@ export type ClientMessage =
       question: string;
       mode: ChatMode;
       conversationId: string;
+      authToken?: string;
       profile?: Record<string, unknown>;
     }
   | {
       type: 'reset';
       conversationId: string;
+      authToken?: string;
       newConversationId: string;
     }
   | {
       type: 'photo_context';
       conversationId: string;
+      authToken?: string;
       summary: string;
       reply: string;
     };

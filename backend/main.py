@@ -783,13 +783,36 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 }))
                 continue
 
+            from backend.chat.account_memory import authenticate_token
+            import hashlib
+
+            auth_user_id = authenticate_token(payload.get("authToken"))
+
+            if not auth_user_id:
+                await websocket.send_text(json.dumps({
+                    "type": "error",
+                    "message": "Please sign in to continue.",
+                }))
+                continue
+
             msg_type = payload.get("type")
             incoming_cid = str(payload.get("conversationId") or "").strip()
-            if incoming_cid and incoming_cid != active_conversation_id:
-                active_conversation_id = incoming_cid
+
+            if not incoming_cid or incoming_cid in ("default", "default_session"):
+                await websocket.send_text(json.dumps({
+                    "type": "error",
+                    "message": "A unique conversation ID is required.",
+                }))
+                continue
+
+            scoped_cid = hashlib.sha256(
+                json.dumps([str(auth_user_id), incoming_cid]).encode("utf-8")
+            ).hexdigest()
+
+            if scoped_cid != active_conversation_id:
+                active_conversation_id = scoped_cid
                 register_session_token(active_conversation_id)
                 history.clear()
-                print(f"[WS] Conversation ID changed to: {active_conversation_id}")
 
             if msg_type == "reset":
                 await _handle_reset(websocket, active_conversation_id, history)
@@ -894,7 +917,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
             auth_user_id = authenticate_token(payload.get("authToken"))
             prof_name = str((profile or {}).get("name") or "").strip() if isinstance(profile, dict) else ""
-            effective_uid = auth_user_id or prof_name or "web_guest"
+            effective_uid = str(auth_user_id)
             st = get_or_create_state(active_conversation_id)
             dst = _get_d_state(active_conversation_id)
             rel = (
@@ -928,28 +951,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 "total_user_tokens": user_totals["total_tokens"],
             }))
 
-            if auth_user_id:
-                conditions = list(st.complaints.keys())
-                if st.active_topic and st.active_topic not in conditions:
-                    conditions.append(st.active_topic)
-                notes: list[str] = []
-                if st.temperature:
-                    notes.append(f"temperature: {st.temperature}")
-                for comp in st.complaints.values():
-                    dur = comp.data.get("duration")
-                    if dur:
-                        notes.append(f"duration: {dur}")
-                if conditions or st.allergies or notes:
-                    await asyncio.to_thread(
-                        save_health_record,
-                        auth_user_id,
-                        rel,
-                        member_label=st.subject_label or rel,
-                        age=st.patient_age,
-                        conditions=conditions,
-                        allergies=st.allergies,
-                        notes=notes,
-                    )
+            # Automatic health-record writes are disabled until
+            # authenticated patient attribution is verified.
 
     except WebSocketDisconnect:
         print(f"[WS DISCONNECT] Client: {client_host}, Conversation: {active_conversation_id}")
@@ -967,14 +970,33 @@ async def websocket_chat(websocket: WebSocket) -> None:
 # ==========================================================
 # WEBSOCKET HELPER FUNCTIONS
 # ==========================================================
+async def _handle_reset(
+    websocket: WebSocket,
+    conversation_id: str,
+    history: list[dict] | None = None,
+) -> None:
+    """Clear all conversation and patient-specific memory."""
 
-async def _handle_reset(websocket: WebSocket, conversation_id: str, history: list[dict] | None = None) -> None:
-    """Handle conversation reset."""
     if history is not None:
         history.clear()
+
     reset_state(conversation_id)
+
+    from backend.chat.patient_memory import clear_patient_memory
+    from backend.chat.patient_history import clear_patient_history
+
+    # Clear text-chat patient memory.
+    clear_patient_memory(conversation_id)
+    clear_patient_history(conversation_id)
+
+    # Clear cloud-voice patient memory.
+    clear_patient_memory(f"fv:{conversation_id}")
+    clear_patient_history(f"fv:{conversation_id}")
+
     SESSION_SKIN_PHOTOS.pop(conversation_id, None)
+
     new_conversation_id = str(uuid.uuid4())
+
     await websocket.send_text(json.dumps({
         "type": "reset_done",
         "newConversationId": new_conversation_id,
@@ -1055,6 +1077,13 @@ async def _process_chat_message(
 
             consultation = get_or_create_state(active_conversation_id)
 
+            from backend.chat.patient_memory import select_patient_state
+            from backend.chat.patient_identity import patient_response_instruction
+            from backend.chat.patient_history import (
+                get_patient_history,
+                append_patient_turn,
+            )
+
             safety = await asyncio.to_thread(
                 evaluate_unified_safety,
                 question,
@@ -1073,55 +1102,81 @@ async def _process_chat_message(
             elif not gr_res.allowed and gr_res.category in {"self_harm", "emergency", "prescription", "medication_safety"}:
                 answer = BLOCKED_MESSAGES[gr_res.category]
             else:
-                dialog = get_state(active_conversation_id)
-                cleaned_q = (
-                    question.replace("yestraday", "yesterday")
-                    .replace("Yestraday", "Yesterday")
-                    .replace("ahave", "have")
-                    .replace("headche", "headache")
-                    .replace("Headche", "Headache")
-                    .replace("remedi", "remedy")
-                    .replace("Remedi", "Remedy")
-                    .replace("do you my name", "do you know my name")
-                    .replace("Do you my name", "Do you know my name")
+                identity, dialog = select_patient_state(
+                    active_conversation_id, question
                 )
-                uf = run_unified_turn(cleaned_q, dialog)
-                if not uf.in_scope:
-                    name_bit = f" {dialog.name}" if dialog.name else ""
-                    answer = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
-                elif uf.direct_reply:
-                    answer = uf.direct_reply
+
+                selected_patient = identity.patient
+                clinical_history = (
+                    list(get_patient_history(
+                        active_conversation_id, selected_patient
+                    ))
+                    if dialog is not None
+                    else []
+                )
+                if dialog is None:
+                    answer = "To avoid mixing medical details, who are we discussing right now?"
                 else:
-                    try:
-                        from backend.chat.shared_rag import retrieve_health_context_async
+                    cleaned_q = (
+                        question.replace("yestraday", "yesterday")
+                        .replace("Yestraday", "Yesterday")
+                        .replace("ahave", "have")
+                        .replace("headche", "headache")
+                        .replace("Headche", "Headache")
+                        .replace("remedi", "remedy")
+                        .replace("Remedi", "Remedy")
+                        .replace("do you my name", "do you know my name")
+                        .replace("Do you my name", "Do you know my name")
+                    )
+                    uf = run_unified_turn(cleaned_q, dialog)
+                    if not uf.in_scope:
+                        name_bit = f" {dialog.name}" if dialog.name else ""
+                        answer = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
+                    elif uf.direct_reply:
+                        answer = uf.direct_reply
+                    else:
+                        try:
+                            from backend.chat.shared_rag import retrieve_health_context_async
 
-                        rag_ctx = await retrieve_health_context_async(
-                            uf.norm_text,
-                            uf.topic or dialog.topic,
-                        )
-
-                        answer = await asyncio.wait_for(
-                            chat_reply(
-                                session_history,
+                            rag_ctx = await retrieve_health_context_async(
                                 uf.norm_text,
-                                rag_context=rag_ctx,
-                                memory="",
-                                extra_notes=uf.dialog_notes,
-                                voice=True,
-                                fallback_q=dialog.next_question or "",
-                                short=(not bool(uf.llm_hint)),
-                            ),
-                            timeout=12,
-                        )
-                        answer = clean_conversational_voice(answer, dialog.facts) if uf.llm_hint else simplify_reply(answer, voice=True)
-                    except Exception:
-                        fb_parts: list[str] = []
-                        for ev in run_pipeline(question, session_history, conversation_id=active_conversation_id):
-                            if ev.get("type") == "token":
-                                fb_parts.append(str(ev.get("text", "")))
-                            elif ev.get("type") == "blocked":
-                                fb_parts.append(str(ev.get("message", "")))
-                        answer = simplify_reply("".join(fb_parts).strip(), voice=False)
+                                uf.topic or dialog.topic,
+                            )
+
+                            answer = await asyncio.wait_for(
+                                chat_reply(
+                                    clinical_history,
+                                    uf.norm_text,
+                                    rag_context=rag_ctx,
+                                    memory="",
+                                    extra_notes=uf.dialog_notes + chr(10) + patient_response_instruction(selected_patient),
+                                    voice=True,
+                                    fallback_q=dialog.next_question or "",
+                                    short=(not bool(uf.llm_hint)),
+                                ),
+                                timeout=12,
+                            )
+                            answer = clean_conversational_voice(answer, dialog.facts) if uf.llm_hint else simplify_reply(answer, voice=True)
+                        except Exception:
+                            answer = (
+                                "I'm having trouble preparing a reliable response right now. "
+                                "Please try again. If your symptoms are severe or worsening, "
+                                "seek medical attention."
+                            )
+            if (
+                safety.allowed
+                and "dialog" in locals()
+                and dialog is not None
+                and selected_patient
+                and answer
+            ):
+                append_patient_turn(
+                    active_conversation_id,
+                    selected_patient,
+                    question,
+                    answer,
+                )
+
             assistant_reply_parts.append(answer)
             await websocket.send_text(json.dumps({"type": "token", "text": answer}))
             await websocket.send_text(json.dumps({"type": "done"}))

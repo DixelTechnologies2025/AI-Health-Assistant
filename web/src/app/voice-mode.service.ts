@@ -76,11 +76,12 @@ export class VoiceModeService {
   async start(
     onTranscript: (text: string) => void,
     onTurnComplete?: (turn: FamilyVoiceTurnResponse) => void,
+    conversationId?: string,
   ): Promise<void> {
     this.stopWakeWordStandby();
     this.onTranscriptCb = onTranscript;
     this.onTurnCompleteCb = onTurnComplete;
-    this.familySessionId = `fv_${Date.now()}`;
+    this.familySessionId = conversationId?.trim() || crypto.randomUUID();
     this.errorMessage.set('');
     this.lastTranscript.set('');
     this.lastReply.set('');

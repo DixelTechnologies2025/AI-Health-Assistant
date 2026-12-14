@@ -426,29 +426,50 @@ _URGENT_INTENT_RE = re.compile(
 
 
 def is_explicit_symptom_denial(text: str) -> bool:
-    """Recognize narrow, unambiguous symptom denials."""
+    """Recognize standalone symptom denials across supported topics."""
+    from backend.chat.dialog_state import TOPIC_KEYS
 
-    clean = normalize_spoken_health_text(text)
-    clean = clean.lower().replace("\u2019", "'")
-    clean = clean.strip(" .!?")
+    t = normalize_spoken_health_text(text)
+    t = t.lower().replace(chr(8217), "'").strip(" .!?")
 
-    symptom = (
-        r"(?:fever|headache|cough|cold|chest pain|"
-        r"difficulty breathing|trouble breathing|"
-        r"shortness of breath|body pain|body aches|"
-        r"stomach pain|vomiting|nausea|dizziness|"
-        r"sore throat|diarrhea|chills)"
-    )
+    symptoms = {
+        key
+        for keys in TOPIC_KEYS.values()
+        for key in keys
+        if key not in {"sneez", "my head", "my eye"}
+    }
+
+    symptoms.update({
+        "chest pain", "difficulty breathing",
+        "trouble breathing", "shortness of breath",
+        "body pain", "body pains", "body aches",
+        "stomach pain", "joint pain", "back pain",
+        "muscle pain", "dizziness", "chills",
+        "high blood pressure", "low blood pressure",
+        "high bp", "low bp", "kidney disease",
+        "heart disease", "liver disease",
+        "asthma", "anxiety", "depression",
+        "fatigue", "weakness", "sneezing",
+        "swelling", "skin rash"
+    })
+
+    symptom = "(?:" + "|".join(
+        re.escape(x)
+        for x in sorted(symptoms, key=len, reverse=True)
+    ) + ")"
 
     pattern = (
         r"i\s+(?:have no|do not have|don't have|"
         r"dont have|am not having|no longer have)\s+"
+        r"(?:a\s+|any\s+)?"
         + symptom
-        + r"(?:\s*(?:,|or|and)\s*" + symptom + r")*"
-        + r"(?:\s+(?:now|today|anymore))?"
+        + r"(?:\s*(?:,|or|and)\s*(?:no\s+)?"
+        + symptom
+        + r")*(?:\s+(?:now|today|anymore))?"
     )
 
-    return bool(re.fullmatch(pattern, clean, re.I))
+    return bool(re.fullmatch(pattern, t))
+
 
 
 def is_health_education_question(text: str) -> bool:

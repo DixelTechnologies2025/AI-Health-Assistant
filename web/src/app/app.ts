@@ -748,15 +748,9 @@ export class App {
         ]);
         this.autoSaveCurrentChat();
         this.scrollToBottom();
-        if (this.connected() && userText && aiText) {
-          this.socket.send({
-            type: 'photo_context',
-            conversationId: String(this.activeChatId()),
-            summary: `Voice turn: ${userText}`,
-            reply: aiText,
-          });
-        }
-      }
+
+      },
+      String(this.activeChatId())
     );
   }
 

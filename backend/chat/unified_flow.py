@@ -135,6 +135,29 @@ def run_unified_turn(
                 norm_raw, reply, "", True, None, st.topic
             )
 
+    # Handle explicit wellness updates before extracting medical facts.
+    wellness_text = norm_raw.lower().replace(chr(8217), "'").strip(" .!?")
+
+    if re.fullmatch(
+        r"(?:i am|i'm|im|i feel|i am feeling|i'm feeling|feeling)"
+        r"\s+(?:very\s+|much\s+|completely\s+)?"
+        r"(?:healthy|well|fine|good|better|great|alright|okay)"
+        r"(?:\s+(?:now|today|again))?",
+        wellness_text,
+    ):
+        st.stage = "done"
+        st.pending = None
+        st.next_question = ""
+
+        return UnifiedFlowResult(
+            norm_raw,
+            "I'm glad you're feeling better. Take care, and let me know if you need any help.",
+            "The user reports feeling well. Preserve previously recorded facts as historical information.",
+            True,
+            None,
+            st.topic,
+        )
+
     # Handle explicit symptom denial before symptom intake.
     from backend.chat.intent_understanding import is_explicit_symptom_denial
 
@@ -236,8 +259,16 @@ def run_unified_turn(
     if enable_deterministic_stages and allow_direct_shortcuts and st.topic and not llm_hint:
         # Stage 1: Triage intake — empathize/acknowledge + ask next missing question only
         if st.stage == "triage" and st.pending and st.next_question:
+            from backend.chat.patient_identity import patient_intake_question
+
+            patient = getattr(st, "active_patient_identity", "self")
             ack = "I'm sorry you're dealing with that." if not st.facts else "Got it."
-            return UnifiedFlowResult(norm, f"{ack} {st.next_question}", dialog_notes, True, None, st.topic)
+
+            if patient != "self" and not st.facts:
+                ack = f"I'm sorry your {patient} is dealing with that."
+
+            question = patient_intake_question(st.next_question, patient)
+            return UnifiedFlowResult(norm, f"{ack} {question}", dialog_notes, True, None, st.topic)
 
         # Triage just finished -> state likely problem and ask permission for solution
         if prev_stage == "triage" and st.stage == "confirm_solution":

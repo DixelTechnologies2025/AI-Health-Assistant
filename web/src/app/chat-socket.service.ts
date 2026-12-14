@@ -44,7 +44,7 @@ export class ChatSocketService {
   }
 
   send(message: ClientMessage): void { // Send one message to the server.
-    if (message.type === 'ask') {
+    if (['ask', 'reset', 'photo_context'].includes(message.type)) {
       const authToken = (message as { authToken?: string }).authToken || this.getAuthToken();
       if (authToken) {
         this.socket.next({ ...message, authToken } as ClientMessage);

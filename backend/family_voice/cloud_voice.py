@@ -322,7 +322,37 @@ async def generate_voice_turn_reply(
 
     from backend.chat.unified_flow import run_unified_turn
 
-    st = get_state(f"fv:{session_id}", name=user_name or None)
+    from backend.chat.patient_memory import select_patient_state
+    from backend.chat.patient_identity import patient_response_instruction
+
+    identity, st = select_patient_state(
+        session_id, raw_text
+    )
+
+    if st is None:
+        return (
+            raw_text,
+            "To avoid mixing medical details, who are we discussing right now?",
+            "general",
+            False,
+        )
+    from backend.chat.patient_history import (
+        get_patient_history,
+        append_patient_turn,
+    )
+
+    patient_session_id = session_id
+
+    def finish_patient_turn(norm_text, reply_text, topic):
+        if reply_text and reply_text.strip():
+            append_patient_turn(
+                patient_session_id,
+                identity.patient,
+                raw_text,
+                reply_text,
+            )
+        return norm_text, reply_text, topic, False
+
     _is_en = language.lower().strip() in ("", "simple english", "english")
     _uf = run_unified_turn(
         raw_text,
@@ -337,24 +367,38 @@ async def generate_voice_turn_reply(
     _intent_llm_hint = _uf.llm_hint
 
     if WANTS_LAST_SUMMARY.search(norm):
-        recap = await summarize_session_turns(
-            turns=(last_session or {}).get("turns") or [],
-            topic=(last_session or {}).get("topic") or "",
-            facts=(last_session or {}).get("facts") or {},
-            user_name=st.name or user_name,
-            language=language,
-        )
-        return norm, recap, (last_session or {}).get("topic") or st.topic, False
+        patient_turns = [
+            {
+                "role": message["role"],
+                "text": message["content"],
+            }
+            for message in get_patient_history(
+                patient_session_id, identity.patient
+            )
+        ]
+
+        if not patient_turns:
+            recap = "I do not have an earlier conversation for this patient in the current session."
+        else:
+            recap = await summarize_session_turns(
+                turns=patient_turns,
+                topic=st.topic or "",
+                facts=dict(st.facts),
+                user_name="",
+                language=language,
+            )
+
+        return norm, recap, st.topic, False
 
     if not in_scope:
         name_bit = f" {st.name}" if st.name else ""
         reply = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
-        return norm, reply, st.topic, False
+        return finish_patient_turn(norm, reply, st.topic)
 
     if _uf.direct_reply:
-        return norm, _uf.direct_reply, st.topic, False
+        return finish_patient_turn(norm, _uf.direct_reply, st.topic)
 
-    food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", memory, force_meals=True)
+    food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", "", force_meals=True)
     lang_note = (
         f"Reply in {language} (Telugu in Roman letters if Telugu) using warm, simple everyday words."
         if language.lower().strip() not in ("", "simple english", "english")
@@ -373,10 +417,13 @@ async def generate_voice_turn_reply(
         x for x in (VOICE_SYSTEM_PROMPT, CHATGPT_VOICE_STYLE, name_note, lang_note, _intent_llm_hint, "" if _intent_llm_hint else relaxed_notes, food_notes) if x
     )
 
+    from backend.chat.patient_history import get_patient_history
+
     llm_history = [
-        {"role": "assistant" if h.get("role") in ("assistant", "model") else "user", "content": h.get("content") or h.get("text") or ""}
-        for h in history[-12:]
-        if h.get("content") or h.get("text")
+        dict(message)
+        for message in get_patient_history(
+            session_id, identity.patient
+        )[-12:]
     ]
 
     from backend.chat.shared_rag import retrieve_health_context_async
@@ -398,8 +445,8 @@ async def generate_voice_turn_reply(
         llm_history,
         norm,
         rag_context=rag_ctx,
-        memory=memory,
-        extra_notes=extra_prompt,
+        memory="",
+        extra_notes=extra_prompt + chr(10) + patient_response_instruction(identity.patient),
         voice=True,
         fallback_q="",
         short=False,
@@ -408,7 +455,7 @@ async def generate_voice_turn_reply(
         reply = st.next_question
 
     reply = clean_conversational_voice(reply, st.facts)
-    return norm, reply, st.topic, False
+    return finish_patient_turn(norm, reply, st.topic)
 
 
 from collections import OrderedDict as _OrderedDict
