@@ -59,6 +59,56 @@ def run_unified_turn(
     norm_raw = normalize_spoken_health_text(raw_text)
     cur_topic = getattr(st, "topic", None) or fallback_topic
 
+
+    # Answer explicit temperature recall from current patient facts.
+    import re
+
+    recall_text = norm_raw.lower().strip(" ?!.")
+
+    if re.fullmatch(
+        r"(?:what (?:is|was) my (?:fever )?(?:temperature|temp)|"
+        r"tell me my (?:fever )?(?:temperature|temp)|"
+        r"do you remember my (?:fever )?(?:temperature|temp))",
+        recall_text,
+    ):
+        temp = st.facts.get("temp")
+
+        if cur_topic == "fever" and temp and str(temp).lower() not in (
+            "not known", "unknown", "none"
+        ):
+            temp = re.sub(
+                r"(?<=\d)\s*([FC])$",
+                lambda m: chr(176) + m.group(1),
+                str(temp),
+            )
+            reply = f"You mentioned earlier that your temperature was {temp}."
+        else:
+            reply = (
+                "I cannot confirm your temperature from the current "
+                "consultation details. What temperature did you measure?"
+            )
+
+        return UnifiedFlowResult(
+            norm_raw, reply, "", True, None, st.topic
+        )
+
+
+    # Clarify ambiguous symptom transcription before changing patient state.
+    if re.search(
+        r"\b(?:i have|i am having|i've had)\s+(?:a\s+)?"
+        r"(?:favorite|favourite)\s+(?:since|for)\b",
+        norm_raw,
+        re.I,
+    ):
+        return UnifiedFlowResult(
+            norm_raw,
+            "Sorry, did you mean you have a fever?",
+            "",
+            True,
+            None,
+            st.topic,
+        )
+
     # Shared intent understanding for voice and text.
     user_intent = classify_user_intent(
         norm_raw,

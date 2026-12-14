@@ -374,9 +374,9 @@ async def generate_voice_turn_reply(
     )
 
     llm_history = [
-        {"role": "assistant" if h.get("role") in ("assistant", "model") else "user", "content": h.get("text", "")}
+        {"role": "assistant" if h.get("role") in ("assistant", "model") else "user", "content": h.get("content") or h.get("text") or ""}
         for h in history[-12:]
-        if h.get("text")
+        if h.get("content") or h.get("text")
     ]
 
     from backend.chat.shared_rag import retrieve_health_context_async

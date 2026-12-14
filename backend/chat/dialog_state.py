@@ -326,7 +326,7 @@ def detect_topic(text: str) -> str | None:
     return None
 
 
-_TEMP_F = re.compile(r"\b(9[5-9]|10[0-7])(?:\.\d)?\b")
+_TEMP_F = re.compile('\\b((?:9[5-9]|10[0-7])(?:\\.\\d+)?)(?:\\s*\\u00b0?\\s*(?:fahrenheit|f)\\b|\\b(?![\\d.]|\\s*(?:\\u00b0?\\s*(?:celsius|c)\\b|mg\\b|mmol\\b)))', re.I)
 _TEMP_C = re.compile(r"\b(3[5-9]|4[0-2])(?:\.\d)?\s*(?:c\b|°c|degrees?|celsius)", re.I)
 _BP = re.compile(r"\b(\d{2,3})\s*(?:/|by|over)\s*(\d{2,3})\b", re.I)
 _SUGAR = re.compile(r"\b(\d{2,3})\b")
@@ -339,7 +339,7 @@ _WHERE = re.compile(r"\b(face|hands?|arms?|legs?|back|neck|chest|stomach|scalp|f
 def extract_facts(text: str, state: DialogState):
     f = state.facts
     if (m := _TEMP_F.search(text)) and state.topic in ("fever", None):
-        f["temp"] = f"{m.group(0)}F"
+        f["temp"] = f"{m.group(1)}F"
     elif (m := _TEMP_C.search(text)) and state.topic in ("fever", None):
         f["temp"] = f"{m.group(1)}C"
     elif state.topic == "fever" and state.pending == "temp" and (m := re.search(r"\b(3[5-9]|4[0-2])(?:\.\d)?\b", text)):

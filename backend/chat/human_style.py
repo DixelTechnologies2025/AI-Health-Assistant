@@ -125,7 +125,15 @@ async def _gemini_chat_reply(msgs: list[dict], max_tokens: int) -> str:
 async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False,
                      fallback_q="", short=True) -> str:
     msgs = build_messages(history, user_text, rag_context, memory, extra_notes)
-    tokens = 180 if (short or voice) else 320
+    detailed_meals = "Answer the requested meals:" in extra_notes
+    if detailed_meals:
+        short = False
+
+    tokens = 180 if short else 420
+
+    if detailed_meals:
+        tokens = 480
+
 
     if os.getenv("GEMINI_API_KEY", "").strip():
         try:
@@ -205,7 +213,8 @@ def simplify_reply(text: str, voice: bool = False) -> str:
     t = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), t)
 
     sentences = re.split(r"(?<=[.!?])\s+", t)
-    limit = 3 if voice else 5
+    # Preserve complete generated guidance instead of dropping sentences.
+    limit = len(sentences)
     keep = [s for i, s in enumerate(sentences)
             if i < limit or any(w in s.lower() for w in _SAFETY_WORDS)]
     return " ".join(keep).strip()
@@ -215,6 +224,14 @@ def enforce_short_reply(text: str, fallback_q: str = "", max_words: int = 55) ->
     """Hard limit: one short line + ONE question. Safety/emergency text is never cut."""
     t = simplify_reply(text, voice=False)
     low = t.lower()
+
+    # Never shorten responses containing medical warning guidance.
+    if any(w in low for w in (
+        "doctor", "urgent", "medical attention", "medical care",
+        "warning signs", "trouble breathing", "chest pain",
+        "fainting", "confusion", "hospital", "emergency"
+    )):
+        return t
     if any(w in low for w in ("call 108", "call 112", "108 or 112", "ambulance", "emergency")):
         return t
     sents = [x for x in re.split(r"(?<=[.!?])\s+", t) if x]

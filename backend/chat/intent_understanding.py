@@ -313,8 +313,25 @@ def resolve_direct_question(
     topic = explicit if explicit else (None if unlisted else (current_topic if current_topic in TIME_FOOD_BY_TOPIC else None))
     slot = current_time_slot_ist()
 
-    # Step 3: Direct food question (only 1 time-based meal)
+    # Step 3: Respect explicitly requested meal times.
     if _FOOD_Q_RE.search(clean):
+        requested_meals = [
+            meal for meal in ("breakfast", "lunch", "dinner")
+            if re.search(r"\b" + meal + r"\b", clean, re.I)
+        ]
+
+        if requested_meals:
+            meals = ", ".join(requested_meals)
+            hint = (
+                f"Answer the requested meals: {meals}. "
+                "Use the patient's reported condition and dietary restrictions. "
+                "Give a practical food suggestion for every requested meal. "
+                "Use short complete sentences, not Markdown tables. "
+                "Do not restrict the answer to the current time. "
+                "Do not invent medical facts or claim that food cures illness."
+            )
+            return "food_query", None, topic, hint
+
         if topic and topic in TIME_FOOD_BY_TOPIC:
             return "food_query", TIME_FOOD_BY_TOPIC[topic][slot], topic, None
         hint = (
