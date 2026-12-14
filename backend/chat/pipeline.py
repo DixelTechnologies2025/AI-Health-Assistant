@@ -449,20 +449,12 @@ def create_small_talk_response(
 # ==========================================
 
 def detect_emergency_symptoms(question: str) -> bool:
-    q = normalize_message(question)
-    red_flags = (
-        "chest pain", "chest tightness", "pain in my chest", "pain in the chest",
-        "difficulty breathing", "trouble breathing", "shortness of breath",
-        "cant breathe", "cannot breathe", "can't breathe",
-        "fainting", "fainted", "unconscious", "seizure", "fits",
-        "confusion", "slurred speech", "stiff neck", "vomiting blood",
-        "blood in stool", "black stool", "severe bleeding",
-        "severe abdominal pain", "sharp stomach pain", "difficulty swallowing",
-        "sudden vision loss", "chemical in eye", "eye injury", "severe eye pain",
-        "coughing up blood", "coughing blood",
-        "104", "105", "40 c", "40°c", "suicidal",
+    from backend.chat.unified_safety import evaluate_unified_safety
+
+    decision = evaluate_unified_safety(
+        question, check_scope=False
     )
-    return any(flag in q for flag in red_flags)
+    return decision.is_emergency
 
 
 def detect_allowed_topic(text: str) -> str | None:

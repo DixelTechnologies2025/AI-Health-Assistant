@@ -98,6 +98,31 @@ class IndependentPatientSafety:
 
 
 
+def emergency_reply_for_symptoms(text: str) -> str:
+    import re
+
+    breathing_arrest = re.search(
+        r"\b(?:not breathing|stopped breathing|"
+        r"no longer breathing|breathing has stopped|"
+        r"isn't breathing|isnt breathing|"
+        r"ceased breathing)\b",
+        text,
+        re.I,
+    )
+
+    if breathing_arrest:
+        return (
+            EMERGENCY_SCRIPT
+            + " If the person is unresponsive and not breathing "
+            "normally or is only gasping, start CPR immediately. "
+            "Put the emergency call on speaker and follow the "
+            "dispatcher's instructions. Use an AED if available "
+            "and follow its prompts."
+        )
+
+    return EMERGENCY_SCRIPT
+
+
 def format_patient_safety_reply(
     patient: str,
     reply: str,
@@ -346,7 +371,7 @@ def evaluate_independent_patient_safety(
             add(
                 patient,
                 "emergency",
-                EMERGENCY_SCRIPT,
+                emergency_reply_for_symptoms(patient_text),
                 True,
             )
 
@@ -752,11 +777,12 @@ def evaluate_ambiguous_patient_safety(
 
 
 CRISIS_FOLLOWUP_REPLY = (
-    "I remember you mentioned a safety concern earlier. "
-    "If anyone is in immediate danger or may have taken "
-    "an overdose, please seek emergency medical help now. "
+    "I'm glad we're still talking. "
+    "I want to make sure everyone is safe. "
+    "If anyone might hurt themselves or has taken "
+    "something harmful, seek emergency help now. "
     "In India, call 112 for emergencies. "
-    "If it is safe, ask a trusted person to stay nearby. "
+    "If possible, ask someone trusted to stay nearby. "
     "Is there any immediate danger right now?"
 )
 
@@ -1036,7 +1062,7 @@ def evaluate_unified_safety(
         add_reply(
             emergency_replies,
             "emergency",
-            EMERGENCY_SCRIPT,
+            emergency_reply_for_symptoms(raw),
         )
 
     # 3. Chemical eye exposure.

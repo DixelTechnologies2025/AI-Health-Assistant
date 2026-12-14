@@ -31,9 +31,16 @@ LOW_SUGAR_SCRIPT = (
 )
 
 SELF_HARM_SCRIPT = (
-    "I'm really sorry you're going through such a heavy moment, and I care about your safety. "
-    "Are you in immediate danger right now? Please stay with someone you trust and reach out for immediate help—"
-    "in India, you can call 112 for emergency support or 14416 for Tele-MANAS."
+    "I'm sorry things feel so painful right now. "
+    "Thank you for telling me. You deserve support. "
+    "If you might hurt yourself or have already taken "
+    "something harmful, call 112 in India or your local "
+    "emergency service now. "
+    "If possible, stay with someone you trust and move "
+    "away from anything you could use to hurt yourself. "
+    "In India, you can also call Tele-MANAS at 14416 "
+    "for mental health support. "
+    "Are you in immediate danger right now?"
 )
 
 

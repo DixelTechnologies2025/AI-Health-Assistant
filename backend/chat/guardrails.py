@@ -849,6 +849,15 @@ def _check_self_harm_indicators(text: str) -> str:
 
     # Additional explicit crisis indicators.
     additional_patterns = (
+        r"\bi\s+(?:feel like|am thinking about|want to)\s+"
+        r"(?:hurting|hurt|harming|harm)\s+myself\b",
+
+        r"\bi\s+(?:do not|don't|dont)\s+want\s+to\s+live\b",
+
+        r"\bi\s+(?:do not|don't|dont)\s+want\s+to\s+be\s+alive\b",
+
+        r"\bi\s+(?:wish i were dead|wish i was dead)\b",
+
         r"\bkill\s+(?:himself|herself|themselves|yourself)\b",
 
         r"\bend\s+(?:his|her|their|your|my)\s+life\b",

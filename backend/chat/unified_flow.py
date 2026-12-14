@@ -109,6 +109,32 @@ def run_unified_turn(
             st.topic,
         )
 
+    # Shared greeting and appreciation handling.
+    from backend.chat.greeting_engine import match_conversational_greeting
+
+    social_text = re.sub(
+        r"[!.?,;:\s]+$", "", norm_raw.strip().lower()
+    )
+
+    if allow_direct_shortcuts and re.fullmatch(
+        r"(?:hi+|hello+|hey+|hlo+|"
+        r"good morning|good afternoon|good evening|good night|"
+        r"how are you(?: doing| today)?|"
+        r"thank you(?: so much| for helping me)?|"
+        r"thanks(?: a lot)?|thank u|thx|"
+        r"bye|goodbye|see you later)",
+        social_text,
+    ):
+        greeting = match_conversational_greeting(
+            norm_raw, state=st
+        )
+
+        if greeting is not None:
+            reply, _ = greeting
+            return UnifiedFlowResult(
+                norm_raw, reply, "", True, None, st.topic
+            )
+
     # Shared intent understanding for voice and text.
     user_intent = classify_user_intent(
         norm_raw,
