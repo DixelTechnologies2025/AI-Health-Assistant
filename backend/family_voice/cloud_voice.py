@@ -1,4 +1,4 @@
-﻿"""
+"""
 cloud_voice.py - Natural ChatGPT/Gemini-style Voice Conversation for CarePulse AI
 with Whisper silence-hallucination filtering, user-name personalization, and safety checks.
 """
@@ -279,6 +279,38 @@ async def generate_voice_turn_reply(
     Natural multi-turn conversational voice engine:
     emergency check -> dialog_state memory & normalization -> ChromaDB RAG + ChatGPT/Gemini-style LLM reply.
     """
+    import asyncio
+    from backend.chat.unified_safety import evaluate_unified_safety
+    from backend.chat.conversation_state import get_or_create_state
+
+    consultation = get_or_create_state(f"fv:{session_id}")
+
+    safety_history = [
+        {
+            "role": "assistant" if h.get("role") in ("assistant", "model") else h.get("role", "user"),
+            "content": h.get("content") or h.get("text") or "",
+        }
+        for h in history
+        if isinstance(h, dict)
+    ]
+
+    safety = await asyncio.to_thread(
+        evaluate_unified_safety,
+        raw_text,
+        history=safety_history,
+        pending_slot=consultation.pending_slot,
+        state_conditions=consultation.conditions,
+        check_scope=False,
+    )
+
+    if not safety.allowed:
+        return (
+            raw_text,
+            safety.reply_text,
+            "emergency" if safety.is_emergency else "advise",
+            safety.is_emergency,
+        )
+
     if detect_emergency(raw_text):
         return raw_text, EMERGENCY_SCRIPT, "emergency", True
 
@@ -347,7 +379,12 @@ async def generate_voice_turn_reply(
         if h.get("text")
     ]
 
-    rag_ctx = ""
+    from backend.chat.shared_rag import retrieve_health_context_async
+
+    rag_ctx = await retrieve_health_context_async(
+        norm,
+        _uf.topic or st.topic,
+    )
 
     if getattr(st, "stage", None) == "triage" and getattr(st, "next_question", ""):
         extra_prompt = (
@@ -360,7 +397,7 @@ async def generate_voice_turn_reply(
     reply = await chat_reply(
         llm_history,
         norm,
-        rag_context=(rag_ctx or '')[:1000],
+        rag_context=rag_ctx,
         memory=memory,
         extra_notes=extra_prompt,
         voice=True,

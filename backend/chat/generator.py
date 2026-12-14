@@ -656,11 +656,6 @@ def validate_and_enforce_reply(
         first_q = t.split("?")[0].strip() + "?"
         t = first_q
     if not is_safety_exception and len(t.split()) > 15:
-        from backend.chat.short_reply import ShortReplier, get_short_replier
-        replier = get_short_replier(conversation_id, max_words=15) if conversation_id else ShortReplier(max_words=15)
-        shortened = replier(t, conv_context)
-        if shortened and len(shortened.split()) <= 15:
-            return shortened
         return _safe_api_fallback(stage, conv_context, language_instruction)
     return t
 
@@ -771,12 +766,14 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
                 _rag_fb = _extract_rag_fallback_bullets(_ctx_blob)
                 if _rag_fb:
                     return _rag_fb
-            return _topic_aware_closing_line(locals().get("state") or locals().get("_st_obj"), _ctx_blob)
+            return "Rest, drink fluids, and monitor your temperature. Would you like home care tips?"
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:
             return "This may be mild acidity. Take rest and avoid spicy food. Would you like home care tips?"
         return "This could be consistent with a tension-type headache. Rest in a quiet room and drink water. Would you like home care tips?"
+    if "active_topic: fever" in ctx or "fever" in patient_scope:
+        return "Rest, drink fluids, and monitor your temperature. Would you like home care tips?"
     return "I'm sorry, I had trouble generating a response. Please try again or consult a doctor for medical advice."
 
 

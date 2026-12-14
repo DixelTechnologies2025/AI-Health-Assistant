@@ -6,6 +6,7 @@ from typing import Optional
 
 from backend.chat.dialog_state import (
     NO_RE,
+    permission_answer,
     PROBLEM_SUMMARY,
     SINGLE_REMEDY as DS_SINGLE_REMEDY,
     SOLUTION_TEXT,
@@ -17,6 +18,7 @@ from backend.chat.dialog_state import (
 from backend.chat.intent_understanding import (
     SINGLE_REMEDY_BY_TOPIC,
     TIME_FOOD_BY_TOPIC as IU_TIME_FOOD,
+    classify_user_intent,
     detect_explicit_topic,
     normalize_spoken_health_text,
     resolve_direct_question,
@@ -56,6 +58,12 @@ def run_unified_turn(
 ) -> UnifiedFlowResult:
     norm_raw = normalize_spoken_health_text(raw_text)
     cur_topic = getattr(st, "topic", None) or fallback_topic
+
+    # Shared intent understanding for voice and text.
+    user_intent = classify_user_intent(
+        norm_raw,
+        current_topic=cur_topic,
+    )
     intent_kind, direct_ans, resolved_topic, llm_hint = resolve_direct_question(
         norm_raw,
         current_topic=cur_topic,
@@ -97,11 +105,29 @@ def run_unified_turn(
     if llm_hint:
         dialog_notes = (llm_hint + "\n" + (dialog_notes or "")).strip()
 
+    intent_note = (
+        f"Detected user intent: {user_intent}. "
+        "Treat this as a routing hint, not a diagnosis. "
+        "Prioritize medical safety and the current user request. "
+        "Use existing patient context and avoid unnecessary repetition."
+    )
+
+    dialog_notes = (
+        intent_note + "\n" + (dialog_notes or "")
+    ).strip()
+
     if not in_scope:
         return UnifiedFlowResult(norm, None, dialog_notes, False, llm_hint, st.topic)
 
     tkey = st.topic or fallback_topic or "general"
-    is_no = bool(NO_RE.match((norm or norm_raw or "").strip()))
+    permission = permission_answer(norm or norm_raw or "")
+    is_no = permission == "no"
+
+    if prev_stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
+        if permission is None:
+            return UnifiedFlowResult(
+                norm, None, dialog_notes, True, llm_hint, st.topic
+            )
 
     if enable_deterministic_stages and allow_direct_shortcuts and st.topic and not llm_hint:
         # Stage 1: Triage intake — empathize/acknowledge + ask next missing question only
@@ -112,9 +138,11 @@ def run_unified_turn(
         # Triage just finished -> state likely problem and ask permission for solution
         if prev_stage == "triage" and st.stage == "confirm_solution":
             prob = PROBLEM_SUMMARY.get(tkey, PROBLEM_SUMMARY["general"])
-            assoc_val = str(st.facts.get("associated") or st.facts.get("assoc") or "").strip().lower()
-            if tkey == "fever" and assoc_val and assoc_val not in ("no", "none", "not known"):
-                prob = "With fever and accompanying symptoms, this is likely a common viral infection."
+            if tkey == "fever":
+                prob = (
+                    "Fever can have several causes, including infections. "
+                    "The exact cause cannot be confirmed from symptoms alone."
+                )
             return UnifiedFlowResult(
                 norm,
                 f"{prob} Would you like me to share the solution?",

@@ -39,6 +39,22 @@ GOODBYE = re.compile(r"^(?:(?:ok(?:ay)?|alright|thanks?(?: you)?|thank you(?: so
 SMALLTALK = re.compile(r"^(ok(ay)?|alright|fine|got it|cool)\W*$", re.I)
 YES_RE = re.compile(r"^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|tell me|share|alright|haan|ha)\b", re.I)
 NO_RE = re.compile(r"^(?:no|nope|nah|not now|don'?t|skip|nothing|no thanks|no thank you)\b", re.I)
+def permission_answer(text: str) -> str | None:
+    clean = text.strip().lower().rstrip(".,!?").strip()
+
+    if YES_RE.fullmatch(clean):
+        return "yes"
+
+    if NO_RE.fullmatch(clean):
+        return "no"
+
+    if clean in ("yes please", "yes sure", "okay please",
+                 "sure please", "please tell me"):
+        return "yes"
+
+    return None
+
+
 FOLLOWUP = re.compile(r"\b(it|this|that|these|those|why|how long|how many|can i|should i|will it|is it|does it|safe|normal|worry|serious)\b", re.I)
 NEGATED = re.compile(r"\b(no|not|without|don't|dont|nothing|never)\b", re.I)
 WANTS_FOOD = re.compile(r"\b(food|foods|eat|eating|diet|meal|meals|breakfast|lunch|dinner|snack|snacks|tiffin)\b", re.I)
@@ -625,11 +641,29 @@ def prepare_turn(user_text: str, state: DialogState):
         topic_key = state.topic or "general"
         prob = PROBLEM_SUMMARY.get(topic_key, PROBLEM_SUMMARY["general"])
         if topic_key == "fever" and state.facts.get("associated") and str(state.facts.get("associated")).lower() not in ("no", "none"):
-            prob = "With fever and accompanying symptoms, this is likely a common viral infection."
+            prob = "Fever can have several causes, including infections. The exact cause cannot be confirmed from symptoms alone."
         q = "Would you like me to share the solution?"
         state.next_question = q
         notes.append(_format_note(f'state the likely problem clearly in 1 line: "{prob}"', q))
         return norm, "\n".join(notes), True
+
+    # Only explicit permission can advance confirmation stages.
+    if state.stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
+        permission = permission_answer(norm)
+
+        if permission is None:
+            state.stage = "done"
+            state.pending = None
+            state.next_question = None
+            notes.append(
+                "Answer the current user message using patient context. "
+                "Do not assume permission or force the previous stage. "
+                "Prioritize medical safety."
+            )
+            return norm, "\n".join(notes), True
+
+        is_yes = permission == "yes"
+        is_no = permission == "no"
 
     # Stage 2: Permission gate for solution
     if state.stage == "confirm_solution":

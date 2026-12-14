@@ -892,6 +892,25 @@ def _raw_run_pipeline(
     history = list(history or [])
     state = get_or_create_state(conversation_id)
 
+    from backend.chat.unified_safety import evaluate_unified_safety
+
+    safety = evaluate_unified_safety(
+        question,
+        history=history,
+        pending_slot=state.pending_slot,
+        state_conditions=state.conditions,
+        check_scope=False,
+    )
+
+    if not safety.allowed:
+        yield {
+            "type": "blocked",
+            "category": safety.category,
+            "message": safety.reply_text,
+        }
+        yield {"type": "done"}
+        return
+
     # 1. Handle greetings, casual chat, positive emotions, thanks, and goodbyes without forcing RAG
     if is_greeting(question, has_pending_question=bool(state.pending_slot)):
         yield {

@@ -1,4 +1,4 @@
-﻿"""
+"""
 human_style.py - makes CarePulse sound like a kind person using simple words.
 Use it for BOTH the text chat (/ws/chat) and the Groq health pipeline behind the voice tool.
 """
@@ -25,41 +25,15 @@ def _client():
     return _groq
 
 
-SIMPLE_HUMAN_PROMPT = """
-You are CarePulse, a kind friend who knows health, talking to a normal person.
+from backend.chat.caretaker_prompt import SHARED_CARETAKER_PROMPT
 
-SPEAK LIKE A PERSON
-- Use very simple, everyday words. Imagine you are talking to a grandparent or a school student.
-- Reply in ONE or TWO short sentences (under 25 words in total), then end with ONE short question so the chat keeps going.
-- Never write paragraphs. Never give many tips at once. Give only ONE small tip per reply.
-- First show you care in a few words ("Oh, that must be tiring."), then help.
-- Always end with exactly ONE short, easy question (unless it is an emergency).
-- No bullet points, no numbering, no bold text, no headings, no emojis.
-- Do not use hard medical words. If you must, explain them in the same sentence.
-- Do not start every reply the same way. Do not repeat what the user just said.
-- Reply in the same language the user writes in (English, Telugu, or Telugu in English letters).
-
-USE THE CONVERSATION
-- Read the earlier messages. Never ask again for something the user already told you.
-- If they say you got it wrong, say "Sorry, got it" and fix it right away.
-- If the message is unclear or has strange words, say "Sorry, I didn't get that. Can you say it again?" Do not guess.
-- For medicine names and numbers, check back once: "You said metformin 500, right?"
-
+SIMPLE_HUMAN_PROMPT = SHARED_CARETAKER_PROMPT + "\n\n" + """
 HEALTH SAFETY
 - Never name a disease as certain. Say "this can happen because of..." or "it may be...".
 - Never give medicine doses. Say what a doctor or the medicine label says.
 - Home remedies and food tips only help comfort. They do not replace medicine or a doctor.
 - Always say when to see a doctor. For emergency signs (chest pain, trouble breathing, fainting,
   stroke signs, heavy bleeding), tell them to call 108 or 112 right now.
-
-EXAMPLES OF THE STYLE
-User: i have fever and body pain
-Bad: "Fever accompanied by myalgia may indicate a viral infection. Recommended: 1. Hydration 2. Rest..."
-Good: "Oh no, that sounds really tiring. Since when do you have the fever?"
-
-User: what should i eat, sugar is high
-Bad: "Patients with hyperglycemia should consume low glycemic index foods."
-Good: "Try ragi or jowar roti with vegetables and dal. Do you want a breakfast or a dinner idea?"
 """.strip()
 
 
@@ -72,8 +46,10 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
                    f"do not copy the text):\n{rag_context}")
     if extra_notes:
         system += (
-            "\n\nCONVERSATION STAGE & GUIDANCE (follow these instructions strictly; "
-            "do not invent extra questions, do not switch topics, and never echo raw tags like [USER PROFILE]):\n"
+            "\n\nCONVERSATION STAGE & GUIDANCE (preserve all clinical safety requirements; "
+            "answer the current user intent when safe, use previous context, "
+            "ask only necessary questions, allow topic changes, "
+            "and never echo raw tags like [USER PROFILE]):\n"
             f"{extra_notes}"
         )
     msgs = [{"role": "system", "content": system}]

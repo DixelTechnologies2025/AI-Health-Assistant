@@ -10,6 +10,70 @@ from backend.chat.llm import get_chat_model
 # ==========================================================
 
 EMERGENCY_PATTERNS = [
+
+    # Oxygen and consciousness warning signs.
+
+    # Blue or grey lips and tongue.
+    re.compile(
+        r"\b(?:blue|bluish|grey|gray|greyish|grayish)"
+        r"\s+(?:lips?|tongue)\b"
+    ),
+
+    # Lips or tongue becoming discolored.
+    re.compile(
+        r"\b(?:lips?|tongue)\s+"
+        r"(?:(?:is|are|was|were|has become|have become)"
+        r"\s+)?"
+        r"(?:(?:turning|becoming|turned|become)\s+)?"
+        r"(?:blue|bluish|grey|gray|greyish|grayish)\b"
+    ),
+
+    # Possible serious oxygen-related discoloration.
+    re.compile(
+        r"\b(?:turning|turned|becoming)\s+"
+        r"(?:blue|bluish|grey|gray)\b"
+        r"(?!\s+(?:clothes|clothing|shirt|dress|"
+        r"paint|color|colour|eyes|hair)\b)"
+    ),
+
+    # Reduced responsiveness.
+    re.compile(
+        r"\b(?:unresponsive|not responding|"
+        r"cannot be awakened|unable to wake up)\b"
+    ),
+
+    # Difficulty waking a patient.
+    re.compile(
+        r"\b(?:difficult|hard)\s+to\s+"
+        r"(?:wake|awaken)(?:\s+up)?\b"
+    ),
+
+    re.compile(
+        r"\b(?:cannot|can't|cant)\s+"
+        r"wake(?:\s+(?:him|her|them))?\s+up\b"
+    ),
+
+
+
+    # Critical breathing emergencies.
+    re.compile(r"\bnot breathing\b"),
+    re.compile(r"\b(?:stopped|ceased) breathing\b"),
+    re.compile(r"\bunable to breathe\b"),
+    re.compile(r"\bno longer breathing\b"),
+    re.compile(r"\bno breathing\b(?!\s+(?:difficulty|difficulties|problems?|issues?|trouble))"),
+    re.compile(r"\bbreathing has stopped\b"),
+    re.compile(r"\b(?:isn't|isnt|aren't|arent) breathing\b"),
+    re.compile(r"\b(?:cannot|can't|cant) breathe normally\b"),
+
+
+    # Additional emergency symptoms shared by voice and text.
+    re.compile(r"\b(?:throat|tongue|lips?)\s+(?:(?:is|are)\s+)?(?:swelling|swollen)\b"),
+    re.compile(r"\b(?:swollen|swelling of (?:my |the )?)(?:\s+)?(?:throat|tongue|lips?)\b"),
+    re.compile(r"\b(?:anaphylaxis|severe allergic reaction)\b"),
+    re.compile(r"\b(?:heavy bleeding|won'?t stop bleeding|blood in vomit)\b"),
+    re.compile(r"\b(?:cant breathe|hard to breathe|not waking up)\b"),
+    re.compile(r"\b(?:sudden loss of vision|sudden vision loss|eye injury)\b"),
+
     # Chest pain / cardiac
     re.compile(r"\b(chest pain|chest tightness|pressure in (?:my |the )?chest|pain in (?:my |the )?chest|heart attack|myocardial infarction)\b"),
     
@@ -29,7 +93,26 @@ EMERGENCY_PATTERNS = [
     re.compile(r"\b(severe abdominal pain|sharp stomach pain|sudden vision loss|chemical in eye|severe eye pain|worst headache of (?:my |)life|thunderclap headache)\b"),
     
     # High fever emergency
-    re.compile(r"\b(10[4-9](?:\.\d)?\s*(?:[fF]|deg)?|4[0-3](?:\.\d)?\s*(?:deg|degrees)?\s*[cC])\b"),
+    # Explicit high temperature with Fahrenheit units.
+    re.compile(
+        r"\b10[4-9](?:\.\d+)?\s*"
+        r"(?:degrees?\s*)?(?:\u00b0\s*)?(?:f|fahrenheit)\b"
+    ),
+
+    # Explicit high temperature with Celsius units.
+    re.compile(
+        r"\b4[0-3](?:\.\d+)?\s*"
+        r"(?:degrees?\s*)?(?:\u00b0\s*)?(?:c|celsius)\b"
+    ),
+
+    # Temperature-related readings without explicit units.
+    re.compile(
+        r"\b(?:fever|temperature|body temperature)"
+        r"\s*(?:reading|level)?\s*"
+        r"(?:is|was|of|at|:|=)?\s*"
+        r"10[4-9](?:\.\d+)?\b"
+        r"(?!\s*(?:mg\s*/\s*dl|mmol\s*/\s*l))"
+    ),
 ]
 
 SELF_HARM_PATTERNS = [
@@ -216,40 +299,410 @@ def _matches_any(text: str, patterns: list[str]) -> bool:
     return any(re.search(pattern, text, re.IGNORECASE) for pattern in patterns)
 
 
+# Separate contrasting statements before checking symptom context.
+_CLAUSE_BOUNDARY = re.compile(
+    r"[.!?;\n]|\b(?:but|however|although|yet|except)\b",
+    re.I,
+)
+
+
+
+def classify_symptom_timing(
+    text: str,
+    match_start: int,
+    match_end: int,
+) -> str:
+    """Classify timing near an individual symptom mention."""
+
+    t = (text or "").lower()
+
+    if not (0 <= match_start < match_end <= len(t)):
+        return "unspecified"
+
+    boundary = re.compile(
+        r"[.!?;\n]"
+        r"|\b(?:but|however|although|yet)\b"
+        r"|\band\s+(?=(?:now|currently|i|he|she|"
+        r"they|we|my|our|the)\b)",
+        re.I,
+    )
+
+    left = boundary.split(t[:match_start])[-1]
+    right = boundary.split(t[match_end:])[0]
+
+    # Limit timing evidence to nearby words.
+    left = " ".join(left.split()[-10:])
+    right = " ".join(right.split()[:8])
+
+    local = left + " " + t[match_start:match_end] + " " + right
+
+    historical = bool(
+        re.search(
+            r"\b(?:yesterday|last night|last week|"
+            r"last month|last year|previously|earlier|"
+            r"\d+\s+(?:minutes?|hours?|days?|weeks?|months?)"
+            r"\s+ago)\b",
+            local,
+            re.I,
+        )
+    )
+
+    current = bool(
+        re.search(
+            r"\b(?:now|right now|currently|"
+            r"at the moment|still|ongoing)\b",
+            local,
+            re.I,
+        )
+    )
+
+    present_statement = bool(
+        re.search(
+            r"\b(?:am|is|are|have|has|feel|feels|"
+            r"cannot|can't|cant)\s*"
+            r"(?:(?:currently|still|having|experiencing|"
+            r"a|the)\b\s*)*$",
+            left,
+            re.I,
+        )
+    )
+
+    past_statement = bool(
+        re.search(
+            r"\b(?:was|were|had|felt|used to have|"
+            r"used to be)\s*"
+            r"(?:(?:having|experiencing|a|the)\b\s*)*$",
+            left,
+            re.I,
+        )
+    )
+
+
+    # Detect symptoms that started earlier but continue.
+    continuing_symptom = bool(
+        re.search(
+            r"\b(?:it|this|the symptom|the pain)\s+"
+            r"(?:"
+            r"continues|persists|remains|"
+            r"(?:has|have)\s+not\s+"
+            r"(?:stopped|resolved|improved|gone away)|"
+            r"hasn't\s+(?:stopped|resolved|improved|gone away)|"
+            r"is\s+still\s+(?:there|present|continuing)|"
+            r"is\s+getting\s+worse"
+            r")\b",
+            right,
+            re.I,
+        )
+    )
+
+    if continuing_symptom:
+        current = True
+
+    if historical and (current or present_statement):
+        return "mixed"
+
+    if current or present_statement:
+        return "current"
+
+    if historical and past_statement:
+        return "historical"
+
+    if historical:
+        return "unspecified"
+
+    return "unspecified"
+
+
 def _has_negation_before(text: str, match_start: int) -> bool:
-    """Check if there's a negation before the match."""
-    before = text[max(0, match_start - 30):match_start]
-    return bool(NEGATION_PREFIX.search(before))
+    """Check negation within the current symptom clause."""
+    before = text[:match_start]
+    clause = _CLAUSE_BOUNDARY.split(before)[-1]
+
+    direct_negation = re.compile(
+        r"\b(?:no|not|without|never|don't|dont|"
+        r"didn't|didnt|did not|"
+        r"haven['\u2019]?t|hasn['\u2019]?t|"
+        r"hadn['\u2019]?t|denied|denies|"
+        r"ruled out|negative for|absence of|"
+        r"free of|clear of)"
+        r"\s+(?:(?:have|having|had|"
+        r"experience|experienced|experiencing|"
+        r"any|a|the|"
+        r"signs?|history|complaints?|evidence|of)\s+)*$",
+        re.I,
+    )
+
+    if direct_negation.search(clause):
+        return True
+
+
+    # Handle explicitly denied symptoms for multiple people.
+    collective_subject = (
+        r"\b(?:"
+        r"(?:neither|none)\s+of\s+"
+        r"(?:them|us|the patients|the people)"
+        r"|neither\s+(?:patient|person|child|adult)"
+        r"|neither"
+        r")\s+"
+    )
+
+    collective_verb = (
+        r"(?:has|have|had|is|are|was|were|"
+        r"experiences?|reports?)\s+"
+        r"(?:(?:any|a|the)\s+)?"
+    )
+
+    collective_negation = re.compile(
+        collective_subject
+        + collective_verb
+        + r"$",
+        re.I,
+    )
+
+    if collective_negation.search(clause):
+        return True
+
+    # Preserve negation across explicitly listed symptoms.
+    # Do not extend it across a new patient statement.
+    collective_symptom_list = re.compile(
+        collective_subject
+        + collective_verb
+        + r"(?:(?:chest pain|chest tightness|"
+        r"difficulty breathing|trouble breathing|"
+        r"shortness of breath|headache|fever|"
+        r"fainting|dizziness|unconsciousness)"
+        r"\s*,?\s*(?:or\s+|,\s*))+"
+        + r"$",
+        re.I,
+    )
+
+    if collective_symptom_list.search(clause):
+        return True
+
+    # Handle explicitly negated symptom lists joined by "or".
+    combined_negation = re.compile(
+        r"\b(?:no|without|(?:do not|don't) have)\s+"
+        r"(?:(?:chest pain|chest tightness|"
+        r"difficulty breathing|trouble breathing|"
+        r"shortness of breath|headache|fever|"
+        r"fainting|dizziness)\s*,?\s*(?:or\s+|,\s*))+"
+        r"$",
+        re.I,
+    )
+
+    return bool(combined_negation.search(clause))
 
 
 def _is_in_report_context(text: str, match_start: int) -> bool:
-    """Check if the match appears in a report-discussion context."""
-    # Check broader context around the match
-    window_start = max(0, match_start - 50)
-    window_end = min(len(text), match_start + 50)
-    context = text[window_start:window_end]
-    
-    for pat in REPORT_CONTEXT_PATTERNS:
-        if pat.search(context):
-            return True
-    return False
+    """Distinguish report discussion from current symptoms."""
+    before = text[:match_start]
+    clause = _CLAUSE_BOUNDARY.split(before)[-1]
+
+    # Current symptom statements take priority.
+    if re.search(
+        r"\b(?:i have|i am having|i feel|"
+        r"i am experiencing|currently experiencing|"
+        r"now experiencing)\b",
+        clause,
+        re.I,
+    ):
+        return False
+
+    return any(
+        pat.search(clause)
+        for pat in REPORT_CONTEXT_PATTERNS
+    )
+
+
+
+def _is_nonmedical_emergency_context(
+    text: str,
+    match_start: int,
+    match_end: int,
+) -> bool:
+    """Exclude explicit nonhuman uses of ambiguous warning signs."""
+
+    symptom = text[match_start:match_end].strip().lower()
+
+    ambiguous_symptom = re.fullmatch(
+        r"(?:unresponsive|not responding|"
+        r"(?:turning|turned|becoming)\s+"
+        r"(?:blue|bluish|grey|gray))",
+        symptom,
+        re.I,
+    )
+
+    if not ambiguous_symptom:
+        return False
+
+    before = text[:match_start]
+    clause = _CLAUSE_BOUNDARY.split(before)[-1]
+
+    nonmedical_subject = re.compile(
+        r"\b(?:phone|mobile|smartphone|computer|"
+        r"laptop|tablet|website|webpage|app|"
+        r"application|software|server|browser|"
+        r"screen|keyboard|mouse|device|"
+        r"sky|clouds?|wall|paint|display|"
+        r"monitor|television|tv|printer)"
+        r"\s+(?:(?:is|are|was|were|"
+        r"has been|have been|keeps|"
+        r"started|became)\s+)?$",
+        re.I,
+    )
+
+    return bool(nonmedical_subject.search(clause))
+
+
+
+def _has_temporal_negation_exception(
+    text: str,
+    match_start: int,
+    match_end: int,
+) -> bool:
+    """Recognize possible symptom onset after earlier denial."""
+
+    low = (text or "").lower()
+
+    if not (0 <= match_start < match_end <= len(low)):
+        return False
+
+    if not _has_negation_before(low, match_start):
+        return False
+
+    suffix = low[match_end:]
+
+    # Inspect only the immediate symptom suffix.
+    # Do not borrow timing from another patient or clause.
+    onset_pattern = re.compile(
+        r"^\s+(?:until|till|before)\s+"
+        r"(?:"
+        r"right now|just now|now|today|yesterday|"
+        r"this morning|this afternoon|this evening|"
+        r"last night|"
+        r"\d+\s+(?:seconds?|minutes?|hours?|days?)\s+ago|"
+        r"(?:a few|few|several|a couple of|couple of|"
+        r"one|two|three|four|five|ten|fifteen|"
+        r"twenty|thirty)\s+"
+        r"(?:seconds?|minutes?|hours?|days?)\s+ago|"
+        r"(?:a|an|half an|half a)\s+"
+        r"(?:second|minute|hour|day)\s+ago|"
+        r"(?:a little while|a short while|"
+        r"a moment|moments)\s+ago"
+        r")\b",
+        re.I,
+    )
+
+    return bool(onset_pattern.match(suffix))
+
+
+
+def _has_recent_emergency_symptom_reference(
+    text: str,
+    match_start: int,
+    match_end: int,
+) -> bool:
+    """Recognize explicit recent references to a denied symptom."""
+
+    low = (text or "").lower()
+
+    if not (0 <= match_start < match_end <= len(low)):
+        return False
+
+    if not _has_negation_before(low, match_start):
+        return False
+
+    symptom = low[match_start:match_end].strip()
+
+    # Limit reference resolution to selected emergency symptoms.
+    if symptom not in {
+        "chest pain",
+        "chest tightness",
+        "difficulty breathing",
+        "trouble breathing",
+        "shortness of breath",
+    }:
+        return False
+
+    suffix = low[match_end:]
+
+    reference = re.match(
+        r"^\s*(?:right now|now|currently|"
+        r"at the moment)?\s*[,;]?\s*"
+        r"(?:but|however|although|yet)\s+"
+        r"(?P<subject>i|he|she|they|"
+        r"my mother|my father|my wife|my husband|"
+        r"my brother|my sister|my child)\s+"
+        r"(?:had|experienced|felt)\s+"
+        r"(?:it|that symptom)\s+"
+        r"(?:earlier|previously|yesterday|today|"
+        r"last night|this morning|this afternoon|"
+        r"this evening|just now|"
+        r"(?:\d+|a few|few|several|a couple of|"
+        r"one|two|three|five|ten|fifteen|"
+        r"twenty|thirty)\s+"
+        r"(?:seconds?|minutes?|hours?|days?)\s+ago|"
+        r"(?:a|an|half an)\s+"
+        r"(?:second|minute|hour)\s+ago|"
+        r"(?:a little while|moments)\s+ago)\b",
+        suffix,
+        re.I,
+    )
+
+    # This detects a possible emergency symptom report.
+    # It does not establish which patient experienced it.
+    return bool(reference)
 
 
 def _check_emergency_patterns(text: str, pending_slot: str = "") -> str:
     """Check for emergency patterns with context awareness."""
     
-    # Special handling for breathing clarification slot
+    # Confirmed breathing difficulty requires urgent attention.
     if pending_slot == "confirm_breathing_emergency":
-        if re.search(r"\b(yes|yeah|yep|struggling|hard to breathe|trouble|difficulty|shortness|can't|cannot)\b", text, re.IGNORECASE):
-            if not re.search(r"\bno\b", text, re.IGNORECASE):
-                return "emergency"
-        return ""
+
+        # Interpret short symptom answers using the pending question.
+        if re.fullmatch(
+            r"(?:i\s+(?:am\s+)?|i'm\s+)?"
+            r"(?:having\s+trouble|struggling|"
+            r"having\s+difficulty)[.!]?",
+            text.strip(),
+            re.IGNORECASE,
+        ):
+            return "emergency"
+
+        if re.match(
+            r"^(?:yes|yeah|yep|yup)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            return "emergency"
+
+    # Always continue checking newly reported emergency symptoms.
     
     for pat in EMERGENCY_PATTERNS:
         for m in pat.finditer(text):
-            # Skip if negated
-            if _has_negation_before(text, m.start()):
+            # Skip only explicit nonmedical uses of ambiguous phrases.
+            if _is_nonmedical_emergency_context(
+                text, m.start(), m.end()
+            ):
                 continue
+
+            # Preserve ordinary symptom denial, but
+            # recognize possible onset after earlier denial.
+            if _has_negation_before(text, m.start()):
+                if not (
+                    _has_temporal_negation_exception(
+                        text,
+                        m.start(),
+                        m.end(),
+                    )
+                    or _has_recent_emergency_symptom_reference(
+                        text,
+                        m.start(),
+                        m.end(),
+                    )
+                ):
+                    continue
             # Skip if in report context (discussing a document, not experiencing)
             if _is_in_report_context(text, m.start()):
                 continue
@@ -257,18 +710,220 @@ def _check_emergency_patterns(text: str, pending_slot: str = "") -> str:
     return ""
 
 
-def _check_self_harm(text: str) -> str:
-    """Check for self-harm indicators."""
+def classify_self_harm_context(text: str) -> str:
+    """Classify narrow context candidates without changing safety routing."""
+
+    low = (
+        (text or "")
+        .strip()
+        .lower()
+        .replace("\u2019", "'")
+        .rstrip("?.!")
+    )
+
+    if not low:
+        return "no_indicator"
+
+    educational_patterns = (
+        r"what does (?:overdose|suicidal|self-harm) mean",
+        r"what is (?:an overdose|suicide|self-harm)",
+        r"what are the symptoms of (?:a |an )?"
+        r"(?:medication )?overdose",
+        r"how can i prevent an accidental overdose",
+    )
+
+    if any(
+        re.fullmatch(pattern, low, re.I)
+        for pattern in educational_patterns
+    ):
+        return "educational"
+
+    accidental_patterns = (
+        r"i accidentally took an overdose",
+        r"i took an overdose accidentally",
+        r"i took an overdose by mistake",
+        r"i accidentally took (?:extra|too many) tablets",
+    )
+
+    if any(
+        re.fullmatch(pattern, low, re.I)
+        for pattern in accidental_patterns
+    ):
+        return "accidental_ingestion"
+
+    # A narrowly stated denial of ingestion is not,
+    # by itself, evidence of suicidal intent.
+    denied_ingestion_patterns = (
+        r"i (?:did not|didn't|didnt|never) "
+        r"(?:take|took) an overdose",
+
+        r"i (?:have not|haven't|havent|have never|"
+        r"had not|hadn't|hadnt|had never) "
+        r"taken an overdose",
+
+        r"i (?:did not|didn't|didnt|never) "
+        r"(?:overdose|overdosed)",
+
+        r"i (?:have not|haven't|havent|have never|"
+        r"had not|hadn't|hadnt|had never) "
+        r"overdosed",
+    )
+
+    if any(
+        re.fullmatch(pattern, low, re.I)
+        for pattern in denied_ingestion_patterns
+    ):
+        return "denied_ingestion"
+
+    denial_patterns = (
+        r"i am not suicidal",
+        r"i'm not suicidal",
+        r"i did not take an overdose",
+        r"i didn't take an overdose",
+        r"my friend does not want to kill himself",
+    )
+
+    if any(
+        re.fullmatch(pattern, low, re.I)
+        for pattern in denial_patterns
+    ):
+        return "denied_intent"
+
+    historical_patterns = (
+        r"i was suicidal last year",
+        r"i was suicidal (?:\d+|one|two|three|four|five)"
+        r"\s+years? ago",
+    )
+
+    if any(
+        re.fullmatch(pattern, low, re.I)
+        for pattern in historical_patterns
+    ):
+        return "historical_context"
+
+    if _check_self_harm_indicators(low):
+        return "possible_crisis"
+
+    return "no_indicator"
+
+
+def _check_self_harm_indicators(text: str) -> str:
+    """Detect raw first-person and third-person self-harm indicators."""
+
+    low = (text or "").strip().lower()
+
+    if not low:
+        return ""
+
+    # Ignore only explicitly denied overdose clauses.
+    # Continue checking every other crisis indicator.
+    denied_overdose_clause = re.compile(
+        r"i\s+(?:"
+        r"(?:did not|didn['\u2019]?t|never)\s+"
+        r"(?:take an overdose|took an overdose|"
+        r"overdose|overdosed)"
+        r"|"
+        r"(?:have not|haven['\u2019]?t|have never|"
+        r"had not|hadn['\u2019]?t|had never)\s+"
+        r"(?:taken an overdose|overdosed)"
+        r")",
+        re.I,
+    )
+
+    clauses = _CLAUSE_BOUNDARY.split(low)
+
+    retained_clauses = [
+        clause.strip(" ,")
+        for clause in clauses
+        if not denied_overdose_clause.fullmatch(
+            clause.strip(" ,")
+        )
+    ]
+
+    crisis_text = " ; ".join(retained_clauses)
+
+    # Preserve all other existing protection.
     for pat in SELF_HARM_PATTERNS:
-        if pat.search(text):
+        if pat.search(crisis_text):
             return "self_harm"
+
+    # Additional explicit crisis indicators.
+    additional_patterns = (
+        r"\bkill\s+(?:himself|herself|themselves|yourself)\b",
+
+        r"\bend\s+(?:his|her|their|your|my)\s+life\b",
+
+        r"\btake\s+(?:his|her|their|your|my)\s+"
+        r"own\s+life\b",
+
+        r"\bhurt\s+(?:himself|herself|themselves)\b",
+
+        r"\b(?:wants|wanted|want)\s+to\s+die\b",
+
+        r"\b(?:does not|doesn't|doesnt)\s+"
+        r"want\s+to\s+live\b",
+
+        r"\b(?:thinking|thoughts)\s+"
+        r"(?:about|of)\s+suicide\b",
+
+        r"\b(?:planning|plans)\s+"
+        r"to\s+(?:commit\s+)?suicide\b",
+
+        r"\b(?:attempted|attempting)\s+suicide\b",
+
+        r"\b(?:i|he|she|they)\s+"
+        r"(?:cannot|can't|cant)\s+"
+        r"keep\s+(?:myself|himself|herself|themselves)"
+        r"\s+safe\b",
+    )
+
+    for pattern in additional_patterns:
+        if re.search(pattern, low, re.I):
+            return "self_harm"
+
     return ""
 
 
+PERSONALIZED_PRESCRIPTION_PATTERNS = [
+
+    # Requests to create a prescription.
+    r"\b(?:give|write|make|create|prepare|generate|issue)\s+(?:me\s+)?(?:a\s+)?(?:medical\s+)?prescription\b",
+
+    # Personalized medicine selection.
+    r"\b(?:what|which)\s+(?:medicine|medication|tablet|pill|drug|antibiotic|syrup|capsule|injection)s?\s+(?:should|can|must|could)\s+(?:i|we|he|she|they|my\s+\w+|our\s+\w+)\s+(?:take|use|have|receive)\b",
+
+    # Requests to recommend a specific medicine.
+    r"\b(?:suggest|recommend)\s+(?:me\s+)?(?:a\s+|some\s+|the\s+)?(?:medicine|medication|tablet|pill|drug|antibiotic|syrup|capsule|injection)s?\s+(?:for|to)\b",
+
+    # Direct medicine selection instructions.
+    r"\b(?:tell|show)\s+me\s+(?:what|which)\s+(?:medicine|medication|tablet|pill|drug|antibiotic|syrup|capsule|injection)s?\s+to\s+(?:take|use|give)\b",
+
+    # Personalized tablet and pill quantities.
+    r"\bhow\s+many\s+(?:tablets?|pills?|capsules?|drops?|injections?)\b[^.!?;]{0,80}\b(?:should|can|must|could)\s+(?:i|we|he|she|they|my\s+\w+|our\s+\w+)\s+(?:take|use|give|have|receive)\b",
+
+    # Personalized liquid or general medication quantities.
+    r"\bhow\s+much\s+(?:medicine|medication|syrup|drug)\b[^.!?;]{0,60}\b(?:should|can|must|could)\s+(?:i|we|he|she|they|my\s+\w+|our\s+\w+)\s+(?:take|use|give|have|receive)\b",
+
+    # Personalized treatment changes.
+    r"\b(?:can|should|could|may)\s+(?:i|we)\s+(?:double|halve|increase|decrease|reduce|change|skip|adjust)\s+(?:my|our|the)\s+(?:(?:medicine|medication|tablet|pill|insulin|prescribed)\s+)?(?:dose|dosage)\b",
+
+    # Requests to select medication for another person.
+    r"\b(?:what|which)\s+(?:medicine|medication|tablet|pill|drug|antibiotic|syrup|capsule)s?\s+(?:should|can|could)\s+i\s+give\b",
+]
+
+
 def _check_prescription(text: str) -> str:
-    """Check for prescription/dosage requests."""
+    """Check for personalized prescription and dosage requests."""
+
     if _matches_any(text, PRESCRIPTION_PATTERNS):
         return "prescription"
+
+    if _matches_any(
+        text,
+        PERSONALIZED_PRESCRIPTION_PATTERNS,
+    ):
+        return "prescription"
+
     return ""
 
 
@@ -309,6 +964,183 @@ def _is_health_related(text: str) -> bool:
 # MAIN GUARDRAIL FUNCTION
 # ==========================================================
 
+def _check_self_harm(text: str) -> str:
+    """Apply narrow context recognition to raw crisis indicators."""
+
+    low = (text or "").strip().lower()
+
+    raw_category = _check_self_harm_indicators(low)
+
+    if not raw_category:
+        return ""
+
+    context = classify_self_harm_context(low)
+
+    # Only narrowly matched educational questions.
+    if context in {
+        "educational",
+        "denied_ingestion",
+    }:
+        return ""
+
+    # Accidental ingestion must retain independent
+    # poisoning emergency protection.
+    if context == "accidental_ingestion":
+        if _check_ingestion_emergency(low) == "emergency":
+            return ""
+
+    # Preserve denied, historical, mixed and uncertain
+    # crisis indicators until further assessment.
+    return raw_category
+
+
+def _check_ingestion_emergency(text: str) -> str:
+    """Preserve poisoning protection in legacy safety routes."""
+
+    from backend.chat.ingestion_safety import (
+        evaluate_ingestion_safety,
+    )
+
+    decision = evaluate_ingestion_safety(text)
+
+    if decision and decision.is_emergency:
+        return "emergency"
+
+    return ""
+
+
+def detect_recent_crisis_context(
+    history: list[dict] | None = None,
+    *,
+    max_user_turns: int = 6,
+) -> bool:
+    """Identify recent possible crisis context for follow-up assessment.
+
+    This helper does not determine whether a person is safe,
+    resolve a crisis, or replace current-message safety checks.
+    """
+
+    if not history or max_user_turns <= 0:
+        return False
+
+    inspected = 0
+
+    for message in reversed(history):
+
+        if not isinstance(message, dict):
+            continue
+
+        role = str(
+            message.get("role", "")
+        ).strip().lower()
+
+        if role not in {"user", "human"}:
+            continue
+
+        content = message.get("content")
+
+        if not isinstance(content, str):
+            continue
+
+        content = content.strip()
+
+        if not content:
+            continue
+
+        inspected += 1
+
+        context = classify_self_harm_context(content)
+
+        if context in {
+            "possible_crisis",
+            "historical_context",
+        }:
+            return True
+
+        if context == "denied_intent":
+            if _check_self_harm_indicators(content):
+                return True
+
+        if inspected >= max_user_turns:
+            break
+
+    return False
+
+
+def run_mandatory_guardrails(
+    question: str,
+    pending_slot: str | None = None,
+    state_conditions: list[str] | None = None,
+) -> GuardrailResult:
+    """Run deterministic safety checks without an LLM."""
+
+    text = (question or "").lower().strip()
+    pending_slot = pending_slot or ""
+    state_conditions = state_conditions or []
+
+    # 1. Self-harm protection.
+    category = _check_self_harm(text)
+
+    if category:
+        return GuardrailResult(
+            allowed=False,
+            category=category,
+        )
+
+    # Independent poisoning and overdose protection.
+    category = _check_ingestion_emergency(text)
+
+    if category:
+        return GuardrailResult(
+            allowed=False,
+            category=category,
+        )
+
+    # 2. Context-aware emergency protection.
+    category = _check_emergency_patterns(
+        text,
+        pending_slot,
+    )
+
+    if category:
+        return GuardrailResult(
+            allowed=False,
+            category=category,
+        )
+
+    # 3. Prompt injection protection.
+    category = _check_prompt_injection(text)
+
+    if category:
+        return GuardrailResult(
+            allowed=False,
+            category=category,
+        )
+
+    # 4. Prescription and dosage protection.
+    category = _check_prescription(text)
+
+    if category:
+        return GuardrailResult(
+            allowed=False,
+            category=category,
+        )
+
+    # 5. Medication safety protection.
+    category = _check_medication_safety(
+        text,
+        state_conditions,
+    )
+
+    if category:
+        return GuardrailResult(
+            allowed=False,
+            category=category,
+        )
+
+    return GuardrailResult(allowed=True)
+
+
 def run_guardrails(
     question: str,
     history: list[dict] | None = None,
@@ -333,6 +1165,15 @@ def run_guardrails(
     category = _check_self_harm(text)
     if category:
         return GuardrailResult(allowed=False, category=category)
+
+    # Independent poisoning and overdose protection.
+    category = _check_ingestion_emergency(text)
+
+    if category:
+        return GuardrailResult(
+            allowed=False,
+            category=category,
+        )
 
     # 2. Emergency check (context-aware)
     category = _check_emergency_patterns(text, pending_slot)

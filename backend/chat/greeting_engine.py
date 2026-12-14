@@ -414,6 +414,8 @@ def match_conversational_greeting(
         return "Alright. I'm here if you need me.", False
 
     if re.match(r"^(?:yeah|yes)$", low):
+        if state is not None and getattr(state, "active_topic", None):
+            return None
         return "Okay! Go ahead.", False
 
     if re.match(r"^yup$", low):

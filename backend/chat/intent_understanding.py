@@ -381,3 +381,78 @@ def resolve_direct_question(
         return "open_question", None, topic, hint
 
     return None, None, topic, None
+
+
+
+# Shared conversation intent classifier
+_RECOVERY_RE = re.compile(
+    r"\b(?:i feel better|feeling better|much better|"
+    r"fever is gone|pain is gone|fever reduced|"
+    r"pain reduced|i have recovered|feeling well now)\b",
+    re.I,
+)
+
+_GREETING_INTENT_RE = re.compile(
+    r"^(?:hi|hello|hey|hai|namaste|"
+    r"good morning|good afternoon|good evening)[\s!.]*$",
+    re.I,
+)
+
+_URGENT_INTENT_RE = re.compile(
+    r"\b(?:chest pain|difficulty breathing|"
+    r"trouble breathing|shortness of breath|"
+    r"cannot breathe|can't breathe|"
+    r"heavy bleeding|unconscious|"
+    r"fainting|seizure)\b",
+    re.I,
+)
+
+
+def classify_user_intent(
+    text: str,
+    current_topic: Optional[str] = None,
+) -> str:
+    clean = normalize_spoken_health_text(text)
+
+    if not clean:
+        return "clarification_needed"
+
+    if _URGENT_INTENT_RE.search(clean):
+        return "urgent_health_concern"
+
+    if _SAFETY_BYPASS_RE.search(clean):
+        return "clinical_safety_review"
+
+    if _GREETING_INTENT_RE.fullmatch(clean):
+        return "greeting"
+
+    if _RECOVERY_RE.search(clean):
+        return "recovery_update"
+
+    kind, _, topic, _ = resolve_direct_question(
+        clean,
+        current_topic=current_topic,
+    )
+
+    mapping = {
+        "smalltalk": "small_talk",
+        "food_query": "food_request",
+        "remedy_query": "remedy_request",
+        "action_query": "action_guidance",
+        "problem_query": "problem_explanation",
+        "open_question": "general_health_question",
+    }
+
+    if kind in mapping:
+        return mapping[kind]
+
+    if _FAMILY_SUBJ_RE.search(clean):
+        return "family_health_concern"
+
+    if detect_explicit_topic(clean):
+        return "symptom_report"
+
+    if current_topic:
+        return "follow_up_answer"
+
+    return "clarification_needed"

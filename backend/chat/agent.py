@@ -183,6 +183,25 @@ def run_agent(
     # 2. Guardrails check
     yield step("guardrails", "running", "Checking the question.")
 
+    from backend.chat.unified_safety import evaluate_unified_safety
+
+    safety = evaluate_unified_safety(
+        question,
+        history=history,
+        pending_slot=state.pending_slot,
+        state_conditions=state.conditions,
+        check_scope=False,
+    )
+
+    if not safety.allowed:
+        yield {
+            "type": "blocked",
+            "category": safety.category,
+            "message": safety.reply_text,
+        }
+        yield {"type": "done"}
+        return
+
     verdict = run_guardrails(question, history, state.pending_slot, state.conditions)
 
     if not verdict.allowed:

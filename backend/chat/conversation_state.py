@@ -897,7 +897,7 @@ def update_state_from_turn(
         state.previous_answers.append(question.strip())
         return
     if state.pending_slot == "confirm_breathing_emergency":
-        if _parse_yes_no(_raw_norm) is False or "no breathing" in _raw_norm:
+        if _parse_yes_no(_raw_norm) is False:
             state.pending_slot = None
             state.ambiguous_clarification = None
             state.warning_checked = True

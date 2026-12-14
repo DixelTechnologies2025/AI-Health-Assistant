@@ -1049,8 +1049,25 @@ async def _process_chat_message(
             from backend.chat.unified_flow import run_unified_turn
             from backend.family_voice.safety import EMERGENCY_SCRIPT as EMERGENCY_REPLY
 
-            gr_res = run_guardrails(question, history=session_history)
-            if detect_emergency_symptoms(question):
+            from backend.chat.unified_safety import evaluate_unified_safety
+            from backend.chat.conversation_state import get_or_create_state
+
+            consultation = get_or_create_state(active_conversation_id)
+
+            safety = await asyncio.to_thread(
+                evaluate_unified_safety,
+                question,
+                history=session_history,
+                pending_slot=consultation.pending_slot,
+                state_conditions=consultation.conditions,
+                check_scope=False,
+            )
+
+            gr_res = run_guardrails(question, history=session_history) if safety.allowed else safety
+
+            if not safety.allowed:
+                answer = safety.reply_text
+            elif detect_emergency_symptoms(question):
                 answer = EMERGENCY_REPLY
             elif not gr_res.allowed and gr_res.category in {"self_harm", "emergency", "prescription", "medication_safety"}:
                 answer = BLOCKED_MESSAGES[gr_res.category]
@@ -1075,10 +1092,18 @@ async def _process_chat_message(
                     answer = uf.direct_reply
                 else:
                     try:
+                        from backend.chat.shared_rag import retrieve_health_context_async
+
+                        rag_ctx = await retrieve_health_context_async(
+                            uf.norm_text,
+                            uf.topic or dialog.topic,
+                        )
+
                         answer = await asyncio.wait_for(
                             chat_reply(
                                 session_history,
                                 uf.norm_text,
+                                rag_context=rag_ctx,
                                 memory="",
                                 extra_notes=uf.dialog_notes,
                                 voice=True,
