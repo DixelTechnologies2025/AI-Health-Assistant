@@ -135,6 +135,34 @@ def run_unified_turn(
                 norm_raw, reply, "", True, None, st.topic
             )
 
+    # Handle explicit symptom denial before symptom intake.
+    from backend.chat.intent_understanding import is_explicit_symptom_denial
+
+    if is_explicit_symptom_denial(norm_raw):
+        return UnifiedFlowResult(
+            norm_raw,
+            "Thanks for clarifying. Are you experiencing any other symptoms, or is there something else I can help you with?",
+            "The user explicitly denied symptoms. Do not treat denied symptoms as present.",
+            True,
+            None,
+            st.topic,
+        )
+
+    # Route general health education without starting symptom intake.
+    from backend.chat.intent_understanding import is_health_education_question
+
+    if is_health_education_question(norm_raw):
+        hint = (
+            "Answer the user's general health education question directly. "
+            "Do not assume the user has the condition. "
+            "Give accurate, practical information in clear sentences. "
+            "Do not diagnose or prescribe. Preserve relevant safety advice."
+        )
+
+        return UnifiedFlowResult(
+            norm_raw, None, hint, True, hint, st.topic
+        )
+
     # Shared intent understanding for voice and text.
     user_intent = classify_user_intent(
         norm_raw,

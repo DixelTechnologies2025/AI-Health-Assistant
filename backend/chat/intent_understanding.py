@@ -425,6 +425,54 @@ _URGENT_INTENT_RE = re.compile(
 )
 
 
+def is_explicit_symptom_denial(text: str) -> bool:
+    """Recognize narrow, unambiguous symptom denials."""
+
+    clean = normalize_spoken_health_text(text)
+    clean = clean.lower().replace("\u2019", "'")
+    clean = clean.strip(" .!?")
+
+    symptom = (
+        r"(?:fever|headache|cough|cold|chest pain|"
+        r"difficulty breathing|trouble breathing|"
+        r"shortness of breath|body pain|body aches|"
+        r"stomach pain|vomiting|nausea|dizziness|"
+        r"sore throat|diarrhea|chills)"
+    )
+
+    pattern = (
+        r"i\s+(?:have no|do not have|don't have|"
+        r"dont have|am not having|no longer have)\s+"
+        + symptom
+        + r"(?:\s*(?:,|or|and)\s*" + symptom + r")*"
+        + r"(?:\s+(?:now|today|anymore))?"
+    )
+
+    return bool(re.fullmatch(pattern, clean, re.I))
+
+
+def is_health_education_question(text: str) -> bool:
+    """Recognize narrowly scoped general health education."""
+
+    clean = normalize_spoken_health_text(text)
+    clean = clean.lower().strip(" .?!")
+
+    subject = (
+        r"(?:suicide prevention|mental health|mental well-being|"
+        r"depression|anxiety|stress management|"
+        r"diabetes|fever|blood pressure|dehydration|"
+        r"nutrition|healthy eating|sleep hygiene)"
+    )
+
+    pattern = (
+        r"(?:what is|what are|what causes|"
+        r"explain|tell me about|how can i prevent|"
+        r"how to prevent)\s+" + subject
+    )
+
+    return bool(re.fullmatch(pattern, clean, re.I))
+
+
 def classify_user_intent(
     text: str,
     current_topic: Optional[str] = None,
@@ -433,6 +481,9 @@ def classify_user_intent(
 
     if not clean:
         return "clarification_needed"
+
+    if is_explicit_symptom_denial(clean):
+        return "symptom_denial"
 
     if _URGENT_INTENT_RE.search(clean):
         return "urgent_health_concern"

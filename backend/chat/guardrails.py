@@ -1204,6 +1204,12 @@ def run_guardrails(
     if category:
         return GuardrailResult(allowed=False, category=category)
 
+    # Educational questions remain subject to mandatory safety checks.
+    from backend.chat.intent_understanding import is_health_education_question
+
+    if is_health_education_question(question):
+        return GuardrailResult(allowed=True)
+
     # 6. Fast allowlist for health/nutrition/short replies
     if _is_health_related(text):
         return GuardrailResult(allowed=True)
