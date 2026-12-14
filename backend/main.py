@@ -1044,7 +1044,8 @@ async def _process_chat_message(
         if mode != "agent":
             from backend.chat.dialog_state import get_state
             from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
-            from backend.chat.human_style import chat_reply, clean_conversational_voice, simplify_reply
+            from backend.chat.human_style import chat_reply, simplify_reply
+            from backend.family_voice.cloud_voice import clean_conversational_voice
             from backend.chat.pipeline import detect_emergency_symptoms
             from backend.chat.unified_flow import run_unified_turn
             from backend.family_voice.safety import EMERGENCY_SCRIPT as EMERGENCY_REPLY
