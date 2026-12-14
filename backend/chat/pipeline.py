@@ -1271,95 +1271,51 @@ def _raw_run_pipeline(
     _direct_stage_reply = None
     _is_intake_now = stage.startswith("INTAKE_") or stage == "SKIN_PHOTO_REQUEST"
     try:
-        from backend.chat.dialog_state import (
-            get_state as _get_dialog_state,
-            prepare_turn as _prepare_dialog_turn,
-            SOLUTION_TEXT as _DS_SOL,
-            TIME_FOOD_BY_TOPIC as _DS_FOOD,
-            SINGLE_REMEDY as _DS_REM,
-            _time_slot_ist as _ds_slot,
-            NO_RE as _DS_NO_RE,
-        )
-        from backend.chat.intent_understanding import detect_explicit_topic as _det_topic, resolve_direct_question as _res_direct_q
+        from backend.chat.dialog_state import get_state as _get_dialog_state
+        from backend.chat.unified_flow import run_unified_turn as _run_unified_turn
+
         _first_name = (_profile_info.get("name") or "").split()[0] if _profile_info.get("name") else None
         _d_state = _get_dialog_state(conversation_id, name=_first_name)
-        _ikind, _dans, _rtopic, _intent_llm_hint = _res_direct_q(question, current_topic=getattr(_d_state, "topic", None) or state.active_topic)
-        if _ikind == "smalltalk" and _dans:
-            _direct_stage_reply = _dans
-        elif _ikind == "action_query" and _dans:
-            _d_state.topic = _rtopic or _d_state.topic
-            _d_state.stage = "confirm_food"
-            _d_state.pending = None
-            _direct_stage_reply = _dans
-        elif _ikind in ("food_query", "remedy_query") and _dans:
-            _d_state.topic = _rtopic or _d_state.topic
-            _d_state.stage = "done"
-            _d_state.pending = None
-            _direct_stage_reply = _dans
-        elif _ikind == "problem_query" and _dans:
-            _d_state.topic = _rtopic or _d_state.topic
-            _d_state.stage = "confirm_solution"
-            _d_state.pending = None
-            _direct_stage_reply = _dans
-        elif _ikind in ("food_query", "remedy_query", "action_query", "problem_query", "open_question"):
-            _d_state.stage = "done"
-            _d_state.pending = None
-        elif getattr(_d_state, "stage", None) == "done" and _det_topic(question):
-            _d_state.stage = "triage"
-            _d_state.topic = None
-            _d_state.facts = {}
-            _d_state.extras = []
-            _d_state.pending = None
-            _d_state.advised = False
-        _prev_d_stage = getattr(_d_state, "stage", None)
-        _norm_q, _d_notes, _d_in_scope = _prepare_dialog_turn(question, _d_state)
-        if _intent_llm_hint:
-            _d_notes = (_intent_llm_hint + chr(10) + (_d_notes or "")).strip()
-        if _direct_stage_reply:
-            pass
-        elif _is_intake_now:
-            # Keep dialog_state in triage while intake questions are still being asked
-            if getattr(_d_state, "stage", None) in ("confirm_solution", "confirm_food", "confirm_remedy"):
-                _d_state.stage = "triage"
-        elif _d_in_scope and not is_nutrition and _prev_d_stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
-            _tkey = _d_state.topic or state.active_topic or "general"
-            _is_no = bool(_DS_NO_RE.match((_norm_q or question or "").strip()))
-            _next_q = (_d_state.next_question or "").strip()
-            if _prev_d_stage == "confirm_solution":
-                if _is_no:
-                    _d_state.stage = "confirm_food"
-                    _direct_stage_reply = "No problem. Would you like a time-based food suggestion instead?"
-                else:
-                    _d_state.stage = "confirm_food"
-                    _sol = _DS_SOL.get(_tkey, _DS_SOL["general"])
-                    _direct_stage_reply = f"{_sol} Would you like a time-based food suggestion?"
-            elif _prev_d_stage == "confirm_food":
-                if _is_no:
-                    _d_state.stage = "confirm_remedy"
-                    _direct_stage_reply = "Okay, take care and rest well."
-                else:
-                    _d_state.stage = "confirm_remedy"
-                    _meal = _DS_FOOD.get(_tkey, _DS_FOOD["general"])[_ds_slot()]
-                    _direct_stage_reply = f"{_meal} Would you like one simple home remedy as well?"
-            elif _prev_d_stage == "confirm_remedy":
-                _d_state.stage = "done"
-                if _is_no:
-                    _direct_stage_reply = "No problem! Take care and rest well. Let me know anytime if you need help with any health concern."
-                else:
-                    _rem = _DS_REM.get(_tkey, _DS_REM["general"])
-                    _direct_stage_reply = f"{_rem} Is there anything else troubling you?"
+        _has_complex_safety = (
+            bool(getattr(state, "conditions", None))
+            or bool(getattr(state, "uploaded_skin_photo", None))
+            or stage == "SKIN_PHOTO_REQUEST"
+            or bool(re.search(
+                r"\b(?:10[4-6]|baby|infant|toddler|pregnan|kidney|renal|dialysis|heart|chest|breath|"
+                r"vomit|blood|faint|seizure|unconscious|week|5\s*days|6\s*days|7\s*days|"
+                r"medicine|tablet|paracetamol|dolo|ibuprofen|antibiotic|insulin|dose|dosage|restriction)\b",
+                question or "",
+                re.I,
+            ))
+        )
+        _uf = _run_unified_turn(
+            question,
+            _d_state,
+            fallback_topic=state.active_topic,
+            enable_deterministic_stages=(not _has_complex_safety),
+            allow_direct_shortcuts=(not _has_complex_safety),
+        )
+        _d_in_scope = _uf.in_scope
+        _d_notes = _uf.dialog_notes
+        if _uf.direct_reply:
+            _direct_stage_reply = _uf.direct_reply
+        if _d_state.topic and not state.active_topic:
+            state.active_topic = _d_state.topic
         if _d_in_scope and _d_notes:
             _d_notes = (
                 _d_notes
-                + "\nSTYLE RULES (ALL DISEASES): "
-                "1) Do NOT start with 'Hi <name>' or greet again after the opening greeting. "
-                "2) While asking intake questions (first 2-3 questions), do NOT give premature home tips (like tea/honey)—only empathize briefly and ask the question. "
-                "3) After intake, state the likely problem clearly based on their symptoms (e.g., mild fever, tension headache, mild acidity) in complete sentences—never cut off mid-sentence."
+                + chr(10)
+                + "STYLE RULES (ALL DISEASES): "
+                + "1) Do NOT start with 'Hi <name>' or greet again after the opening greeting. "
+                + "2) While asking intake questions (first 2-3 questions), do NOT give premature home tips (like tea/honey)—only empathize briefly and ask the question. "
+                + "3) After intake, state the likely problem clearly based on their symptoms in complete sentences—never cut off mid-sentence."
             )
             consultation_state_prompt += f"\n[CONVERSATION FLOW & TONE]:\n{_d_notes}\n"
     except Exception:
         pass
     if _direct_stage_reply:
+        if _is_intake_now:
+            print("[SEMANTIC CACHE] SKIP reason=intake_turn")
         yield {"type": "token", "text": _direct_stage_reply}
         yield {"type": "sources", "sources": []}
         return

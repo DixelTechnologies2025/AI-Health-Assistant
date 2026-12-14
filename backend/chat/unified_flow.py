@@ -1,0 +1,193 @@
+# unified_flow.py - Single shared conversation flow for both Voice Assistant and Text Chat
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+from backend.chat.dialog_state import (
+    NO_RE,
+    PROBLEM_SUMMARY,
+    SINGLE_REMEDY as DS_SINGLE_REMEDY,
+    SOLUTION_TEXT,
+    TIME_FOOD_BY_TOPIC as DS_TIME_FOOD,
+    DialogState,
+    _time_slot_ist,
+    prepare_turn,
+)
+from backend.chat.intent_understanding import (
+    SINGLE_REMEDY_BY_TOPIC,
+    TIME_FOOD_BY_TOPIC as IU_TIME_FOOD,
+    detect_explicit_topic,
+    normalize_spoken_health_text,
+    resolve_direct_question,
+)
+
+
+@dataclass
+class UnifiedFlowResult:
+    norm_text: str
+    direct_reply: Optional[str]
+    dialog_notes: str
+    in_scope: bool
+    llm_hint: Optional[str]
+    topic: Optional[str]
+
+
+def _pick_time_food(topic_key: str) -> str:
+    slot = _time_slot_ist()
+    if topic_key in IU_TIME_FOOD:
+        return IU_TIME_FOOD[topic_key][slot]
+    return DS_TIME_FOOD.get(topic_key, DS_TIME_FOOD["general"])[slot]
+
+
+def _pick_single_remedy(topic_key: str) -> str:
+    if topic_key in SINGLE_REMEDY_BY_TOPIC:
+        return SINGLE_REMEDY_BY_TOPIC[topic_key]
+    return DS_SINGLE_REMEDY.get(topic_key, DS_SINGLE_REMEDY["general"])
+
+
+def run_unified_turn(
+    raw_text: str,
+    st: DialogState,
+    *,
+    fallback_topic: Optional[str] = None,
+    enable_deterministic_stages: bool = True,
+    allow_direct_shortcuts: bool = True,
+) -> UnifiedFlowResult:
+    norm_raw = normalize_spoken_health_text(raw_text)
+    cur_topic = getattr(st, "topic", None) or fallback_topic
+    intent_kind, direct_ans, resolved_topic, llm_hint = resolve_direct_question(
+        norm_raw,
+        current_topic=cur_topic,
+    )
+
+    if allow_direct_shortcuts:
+        if intent_kind == "smalltalk" and direct_ans:
+            return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
+        if intent_kind == "action_query" and direct_ans:
+            st.topic = resolved_topic or st.topic
+            st.stage = "confirm_food"
+            st.pending = None
+            return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
+        if intent_kind in ("food_query", "remedy_query") and direct_ans:
+            st.topic = resolved_topic or st.topic
+            st.stage = "done"
+            st.pending = None
+            return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
+        if intent_kind == "problem_query" and direct_ans:
+            st.topic = resolved_topic or st.topic
+            st.stage = "confirm_solution"
+            st.pending = None
+            return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
+
+    if intent_kind in ("food_query", "remedy_query", "action_query", "problem_query", "open_question"):
+        st.stage = "done"
+        st.pending = None
+    elif getattr(st, "stage", None) == "done":
+        if detect_explicit_topic(norm_raw):
+            st.stage = "triage"
+            st.topic = None
+            st.facts = {}
+            st.extras = []
+            st.pending = None
+            st.advised = False
+
+    prev_stage = getattr(st, "stage", None)
+    norm, dialog_notes, in_scope = prepare_turn(norm_raw, st)
+    if llm_hint:
+        dialog_notes = (llm_hint + "\n" + (dialog_notes or "")).strip()
+
+    if not in_scope:
+        return UnifiedFlowResult(norm, None, dialog_notes, False, llm_hint, st.topic)
+
+    tkey = st.topic or fallback_topic or "general"
+    is_no = bool(NO_RE.match((norm or norm_raw or "").strip()))
+
+    if enable_deterministic_stages and allow_direct_shortcuts and st.topic and not llm_hint:
+        # Stage 1: Triage intake — empathize/acknowledge + ask next missing question only
+        if st.stage == "triage" and st.pending and st.next_question:
+            ack = "I'm sorry you're dealing with that." if not st.facts else "Got it."
+            return UnifiedFlowResult(norm, f"{ack} {st.next_question}", dialog_notes, True, None, st.topic)
+
+        # Triage just finished -> state likely problem and ask permission for solution
+        if prev_stage == "triage" and st.stage == "confirm_solution":
+            prob = PROBLEM_SUMMARY.get(tkey, PROBLEM_SUMMARY["general"])
+            assoc_val = str(st.facts.get("associated") or st.facts.get("assoc") or "").strip().lower()
+            if tkey == "fever" and assoc_val and assoc_val not in ("no", "none", "not known"):
+                prob = "With fever and accompanying symptoms, this is likely a common viral infection."
+            return UnifiedFlowResult(
+                norm,
+                f"{prob} Would you like me to share the solution?",
+                dialog_notes,
+                True,
+                None,
+                st.topic,
+            )
+
+        # Stage 2: Permission gate for solution
+        if prev_stage == "confirm_solution":
+            st.stage = "confirm_food"
+            if is_no:
+                return UnifiedFlowResult(
+                    norm,
+                    "No problem. Would you like a time-based food suggestion instead?",
+                    dialog_notes,
+                    True,
+                    None,
+                    st.topic,
+                )
+            sol = SOLUTION_TEXT.get(tkey, SOLUTION_TEXT["general"])
+            return UnifiedFlowResult(
+                norm,
+                f"{sol} Would you like a time-based food suggestion?",
+                dialog_notes,
+                True,
+                None,
+                st.topic,
+            )
+
+        # Stage 3: Permission gate for time-based food suggestion
+        if prev_stage == "confirm_food":
+            st.stage = "confirm_remedy"
+            if is_no:
+                return UnifiedFlowResult(
+                    norm,
+                    "Okay, no food suggestions. Would you like one simple home remedy?",
+                    dialog_notes,
+                    True,
+                    None,
+                    st.topic,
+                )
+            meal = _pick_time_food(tkey)
+            return UnifiedFlowResult(
+                norm,
+                f"{meal} Would you like one simple home remedy as well?",
+                dialog_notes,
+                True,
+                None,
+                st.topic,
+            )
+
+        # Stage 4: Permission gate for 1 home remedy
+        if prev_stage == "confirm_remedy":
+            st.stage = "done"
+            if is_no:
+                return UnifiedFlowResult(
+                    norm,
+                    "No problem! Take care and rest well. Let me know anytime if you need help with any health concern.",
+                    dialog_notes,
+                    True,
+                    None,
+                    st.topic,
+                )
+            rem = _pick_single_remedy(tkey)
+            return UnifiedFlowResult(
+                norm,
+                f"{rem} Is there anything else troubling you?",
+                dialog_notes,
+                True,
+                None,
+                st.topic,
+            )
+
+    return UnifiedFlowResult(norm, None, dialog_notes, True, llm_hint, st.topic)

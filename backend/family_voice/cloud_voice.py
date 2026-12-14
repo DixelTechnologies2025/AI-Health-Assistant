@@ -288,45 +288,21 @@ async def generate_voice_turn_reply(
         is_emerg = gr_res.category in {"self_harm", "emergency"}
         return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
 
-    from backend.chat.intent_understanding import detect_explicit_topic, normalize_spoken_health_text, resolve_direct_question
+    from backend.chat.unified_flow import run_unified_turn
 
     st = get_state(f"fv:{session_id}", name=user_name or None)
-    raw_text = normalize_spoken_health_text(raw_text)
-    _intent_kind, _direct_ans, _resolved_topic, _intent_llm_hint = resolve_direct_question(raw_text, current_topic=st.topic)
-    if _intent_kind == "smalltalk" and _direct_ans:
-        return raw_text.strip(), _direct_ans, st.topic, False
-    if _intent_kind == "action_query" and _direct_ans:
-        st.topic = _resolved_topic or st.topic
-        st.stage = "confirm_food"
-        st.pending = None
-        return raw_text.strip(), _direct_ans, st.topic, False
-    if _intent_kind in ("food_query", "remedy_query") and _direct_ans:
-        st.topic = _resolved_topic or st.topic
-        st.stage = "done"
-        st.pending = None
-        return raw_text.strip(), _direct_ans, st.topic, False
-    if _intent_kind == "problem_query" and _direct_ans:
-        st.topic = _resolved_topic or st.topic
-        st.stage = "confirm_solution"
-        st.pending = None
-        return raw_text.strip(), _direct_ans, st.topic, False
-    if _intent_kind in ("food_query", "remedy_query", "action_query", "problem_query", "open_question"):
-        # Unlisted disease or open question -> let LLM answer the exact question without stage hijack
-        st.stage = "done"
-        st.pending = None
-    elif getattr(st, "stage", None) == "done":
-        # Fresh symptom after completing a prior flow -> start clean triage
-        _new_t = detect_explicit_topic(raw_text)
-        if _new_t:
-            st.stage = "triage"
-            st.topic = None
-            st.facts = {}
-            st.extras = []
-            st.pending = None
-            st.advised = False
-
-    _prev_stage = getattr(st, "stage", None)
-    norm, dialog_notes, in_scope = prepare_turn(raw_text, st)
+    _is_en = language.lower().strip() in ("", "simple english", "english")
+    _uf = run_unified_turn(
+        raw_text,
+        st,
+        fallback_topic=st.topic,
+        enable_deterministic_stages=_is_en,
+        allow_direct_shortcuts=_is_en,
+    )
+    norm = _uf.norm_text
+    dialog_notes = _uf.dialog_notes
+    in_scope = _uf.in_scope
+    _intent_llm_hint = _uf.llm_hint
 
     if WANTS_LAST_SUMMARY.search(norm):
         recap = await summarize_session_turns(
@@ -343,44 +319,8 @@ async def generate_voice_turn_reply(
         reply = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
         return norm, reply, st.topic, False
 
-    _is_en = language.lower().strip() in ("", "simple english", "english")
-    if _is_en and st.topic and not _intent_llm_hint:
-        from backend.chat.dialog_state import (
-            NO_RE as _DS_NO_RE,
-            PROBLEM_SUMMARY as _DS_PROB,
-            SINGLE_REMEDY as _DS_REM,
-            SOLUTION_TEXT as _DS_SOL,
-            TIME_FOOD_BY_TOPIC as _DS_FOOD,
-            _time_slot_ist as _ds_slot,
-        )
-        _tkey = st.topic or "general"
-        _is_no = bool(_DS_NO_RE.match((norm or "").strip()))
-        # Stage 1: Triage intake — never inject premature food/care advice
-        if st.stage == "triage" and st.pending and st.next_question:
-            _ack = "I'm sorry you're dealing with that." if not st.facts else "Got it."
-            return norm, f"{_ack} {st.next_question}", st.topic, False
-        # Triage just finished -> state likely problem and ask permission for solution
-        if _prev_stage == "triage" and st.stage == "confirm_solution":
-            _prob = _DS_PROB.get(_tkey, _DS_PROB["general"])
-            return norm, f"{_prob} Would you like me to share the solution?", st.topic, False
-        # Stage 2: Permission gate for solution
-        if _prev_stage == "confirm_solution":
-            if _is_no:
-                return norm, "No problem. Would you like a time-based food suggestion instead?", st.topic, False
-            _sol = _DS_SOL.get(_tkey, _DS_SOL["general"])
-            return norm, f"{_sol} Would you like a time-based food suggestion?", st.topic, False
-        # Stage 3: Permission gate for time-based food suggestion
-        if _prev_stage == "confirm_food":
-            if _is_no:
-                return norm, "Okay, no food suggestions. Would you like one simple home remedy?", st.topic, False
-            _meal = _DS_FOOD.get(_tkey, _DS_FOOD["general"])[_ds_slot()]
-            return norm, f"{_meal} Would you like one simple home remedy as well?", st.topic, False
-        # Stage 4: Permission gate for 1 home remedy
-        if _prev_stage == "confirm_remedy":
-            if _is_no:
-                return norm, "No problem! Take care and rest well. Let me know anytime if you need help with any health concern.", st.topic, False
-            _rem = _DS_REM.get(_tkey, _DS_REM["general"])
-            return norm, f"{_rem} Is there anything else troubling you?", st.topic, False
+    if _uf.direct_reply:
+        return norm, _uf.direct_reply, st.topic, False
 
     food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", memory, force_meals=True)
     lang_note = (
