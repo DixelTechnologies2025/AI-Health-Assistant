@@ -1042,13 +1042,18 @@ async def _process_chat_message(
 
     try:
         if mode != "agent":
-            from backend.chat.dialog_state import get_state, prepare_turn, OFF_SCOPE_REPLY
-            from backend.chat.human_style import chat_reply, simplify_reply
+            from backend.chat.dialog_state import get_state
+            from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
+            from backend.chat.human_style import chat_reply, clean_conversational_voice, simplify_reply
             from backend.chat.pipeline import detect_emergency_symptoms
+            from backend.chat.unified_flow import run_unified_turn
             from backend.family_voice.safety import EMERGENCY_SCRIPT as EMERGENCY_REPLY
 
+            gr_res = run_guardrails(question, history=session_history)
             if detect_emergency_symptoms(question):
                 answer = EMERGENCY_REPLY
+            elif not gr_res.allowed and gr_res.category in {"self_harm", "emergency", "prescription", "medication_safety"}:
+                answer = BLOCKED_MESSAGES[gr_res.category]
             else:
                 dialog = get_state(active_conversation_id)
                 cleaned_q = (
@@ -1062,26 +1067,28 @@ async def _process_chat_message(
                     .replace("do you my name", "do you know my name")
                     .replace("Do you my name", "Do you know my name")
                 )
-                norm, dialog_notes, in_scope = prepare_turn(cleaned_q, dialog)
-                if not in_scope:
-                    answer = f"{OFF_SCOPE_REPLY} {dialog.next_question}".strip()
+                uf = run_unified_turn(cleaned_q, dialog)
+                if not uf.in_scope:
+                    name_bit = f" {dialog.name}" if dialog.name else ""
+                    answer = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
+                elif uf.direct_reply:
+                    answer = uf.direct_reply
                 else:
                     try:
                         answer = await asyncio.wait_for(
                             chat_reply(
                                 session_history,
-                                norm,
+                                uf.norm_text,
                                 memory="",
-                                extra_notes=dialog_notes,
+                                extra_notes=uf.dialog_notes,
                                 voice=True,
                                 fallback_q=dialog.next_question or "",
-                                short=True,
+                                short=(not bool(uf.llm_hint)),
                             ),
                             timeout=12,
                         )
-                        answer = simplify_reply(answer, voice=True)
+                        answer = clean_conversational_voice(answer, dialog.facts) if uf.llm_hint else simplify_reply(answer, voice=True)
                     except Exception:
-                        # Fallback to structured pipeline if chat_reply fails
                         fb_parts: list[str] = []
                         for ev in run_pipeline(question, session_history, conversation_id=active_conversation_id):
                             if ev.get("type") == "token":
@@ -1089,7 +1096,6 @@ async def _process_chat_message(
                             elif ev.get("type") == "blocked":
                                 fb_parts.append(str(ev.get("message", "")))
                         answer = simplify_reply("".join(fb_parts).strip(), voice=False)
-
             assistant_reply_parts.append(answer)
             await websocket.send_text(json.dumps({"type": "token", "text": answer}))
             await websocket.send_text(json.dumps({"type": "done"}))
