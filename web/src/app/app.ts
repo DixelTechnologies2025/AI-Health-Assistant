@@ -397,7 +397,10 @@ export class App {
       const res = await fetch(`${API_BASE}/api/account/memory`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.status === 401) {
+      if (
+        res.status === 401 &&
+        localStorage.getItem(STORAGE_KEYS.authToken) === token
+      ) {
         this.logoutAccount();
       }
     } catch {
@@ -451,6 +454,23 @@ export class App {
   }
 
   protected logoutAccount(): void {
+    const token = localStorage.getItem(STORAGE_KEYS.authToken)
+      || sessionStorage.getItem(STORAGE_KEYS.authToken);
+
+    if (token) {
+      void fetch(`${API_BASE}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
+      }).then(res => {
+        if (!res.ok) {
+          console.warn('Server logout could not be confirmed.');
+        }
+      }).catch(() => {
+        console.warn('Server logout could not be confirmed.');
+      });
+    }
+
     try {
       localStorage.removeItem(STORAGE_KEYS.authToken);
       localStorage.removeItem(STORAGE_KEYS.authUsername);

@@ -279,6 +279,21 @@ async def api_login(payload: dict[str, Any]):
     return res
 
 
+@app.post("/api/auth/logout")
+async def api_logout(request: Request):
+    from backend.chat.account_memory import revoke_auth_token
+
+    auth_header = request.headers.get("Authorization", "")
+    token = (
+        auth_header[7:].strip()
+        if auth_header.lower().startswith("bearer ")
+        else request.headers.get("X-Auth-Token")
+    )
+
+    await asyncio.to_thread(revoke_auth_token, token)
+    return {"logged_out": True}
+
+
 @app.get("/api/account/memory")
 async def api_get_account_memory(request: Request, member_relation: str | None = None):
     """View saved health history for the authenticated user."""

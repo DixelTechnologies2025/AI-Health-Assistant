@@ -12,15 +12,68 @@ from pathlib import Path
 from typing import Any
 
 
+
+class _PostgresConnection:
+    def __init__(self, url):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        self.conn = psycopg.connect(
+            url,
+            sslmode="require",
+            connect_timeout=15,
+            row_factory=dict_row
+        )
+
+    def execute(self, sql, params=()):
+        import psycopg
+
+        sql = sql.replace("?", "%s")
+        sql = sql.replace(" REAL ", " DOUBLE PRECISION ")
+
+        try:
+            return self.conn.execute(sql, params)
+        except psycopg.errors.UniqueViolation as exc:
+            raise sqlite3.IntegrityError(
+                "Duplicate database record"
+            ) from exc
+
+    def commit(self):
+        self.conn.commit()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def close(self):
+        self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                self.conn.commit()
+            else:
+                self.conn.rollback()
+        finally:
+            self.conn.close()
+
+
 def _default_db_path() -> str:
     return os.getenv("CAREPULSE_ACCOUNT_DB_PATH", "data/account_memory.db")
 
 
-def _connect(db_path: str | None = None) -> sqlite3.Connection:
-    path = db_path or _default_db_path()
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
+def _connect(db_path: str | None = None):
+    database_url = os.getenv("CAREPULSE_DATABASE_URL", "").strip()
+
+    if database_url and db_path is None:
+        conn = _PostgresConnection(database_url)
+    else:
+        path = db_path or _default_db_path()
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path)
+        conn.row_factory = sqlite3.Row
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS users (
@@ -132,10 +185,23 @@ def authenticate_token(token: str | None, db_path: str | None = None) -> str | N
         return None
     with _connect(db_path) as conn:
         row = conn.execute(
-            "SELECT user_id FROM auth_tokens WHERE token = ?",
-            (token.strip(),),
+            "SELECT user_id FROM auth_tokens WHERE token = ? AND created_at >= ?",
+            (token.strip(), time.time() - 30 * 24 * 60 * 60),
         ).fetchone()
         return str(row["user_id"]) if row else None
+
+
+def revoke_auth_token(token: str | None, db_path: str | None = None) -> bool:
+    if not token or not token.strip():
+        return False
+
+    with _connect(db_path) as conn:
+        cur = conn.execute(
+            "DELETE FROM auth_tokens WHERE token = ?",
+            (token.strip(),),
+        )
+        conn.commit()
+        return cur.rowcount > 0
 
 
 def save_health_record(
