@@ -388,6 +388,59 @@ def run_unified_turn(
 
 
 
+
+    # Update an existing fever reading without restarting consultation.
+    temp_update = _intent_re.fullmatch(
+        r"my (?:temperature|temp|fever)"
+        r"\s*(?:is\s*)?"
+        r"(\d{2,3}(?:\.\d+)?)\s*"
+        r"(?:\u00b0\s*)?"
+        r"(fahrenheit|celsius|f|c)?"
+        r"(?:\s+now)?",
+        norm_raw.lower().strip(" .!?"),
+    )
+
+    if (
+        allow_direct_shortcuts
+        and st.topic == "fever"
+        and temp_update
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+        and getattr(st, "stage", None) == "done"
+    ):
+        new_value = float(temp_update.group(1))
+        new_unit = temp_update.group(2)
+
+        if not new_unit:
+            if 95 <= new_value <= 115:
+                new_unit = "f"
+            elif 35 <= new_value <= 46:
+                new_unit = "c"
+
+        if new_unit:
+            new_unit = new_unit[0].upper()
+            new_f = (
+                new_value * 9 / 5 + 32
+                if new_unit == "C" else new_value
+            )
+
+            if 95 <= new_f < 103:
+                new_reading = f"{new_value:g}{new_unit}"
+                st.facts["temp"] = new_reading
+
+                display = (
+                    f"{new_value:g}{chr(176)}{new_unit}"
+                )
+
+                return UnifiedFlowResult(
+                    norm_raw,
+                    f"Got it, your temperature is now {display}.",
+                    "",
+                    True,
+                    None,
+                    "fever",
+                )
+
     # Answer explicit temperature recall from current patient facts.
     import re
 

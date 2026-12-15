@@ -549,7 +549,7 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         return "I don't have any additional symptoms recorded in this consultation."
 
     if re.fullmatch(
-        r"when did my (?:fever|headache|cough|pain|symptoms) start|how long have i had (?:a |my )?(?:fever|headache|cough|pain)",
+        r"when did (?:my )?(?:fever|headache|cough|pain|symptoms) start|how long have i had (?:a |my )?(?:fever|headache|cough|pain)",
         low,
     ):
         since = facts.get("since")
