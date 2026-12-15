@@ -848,17 +848,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
             if not question:
                 continue
 
-            # Prevent duplicate assistant replies when WebSocket reconnects resend the last user turn
-            if (
-                len(history) >= 2
-                and history[-2].get("role") == "user"
-                and (history[-2].get("content") or "").strip() == question
-                and history[-1].get("role") == "assistant"
-                and (history[-1].get("content") or "").strip()
-            ):
-                await websocket.send_text(json.dumps({"type": "token", "text": history[-1]["content"]}))
-                await websocket.send_text(json.dumps({"type": "done"}))
-                continue
+            # Identical messages can be intentional new turns.
+            # Always process them through safety and conversation logic.
 
             import time as _time
             from backend.chat.pipeline import detect_emergency_symptoms
