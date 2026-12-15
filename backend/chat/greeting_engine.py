@@ -95,6 +95,16 @@ def match_conversational_greeting(
 
     low = _strip_punct(raw)
 
+    low = low.replace(chr(8217), "'")
+    low = re.sub(r"\s+", " ", low)
+
+    low = re.sub(
+        r"^(?:and|okay|ok|well)[,\s]+(?=good night$|good morning$|good evening$|good afternoon$|bye$)",
+        "",
+        low,
+    )
+
+
     # Never intercept actual symptom or medical queries (Category 4 clinical items)
     if _SYMPTOM_OR_URGENT_RE.search(low):
         return None
@@ -114,6 +124,7 @@ def match_conversational_greeting(
         if not name.isalpha() or len(name) > 40:
             name = ""
 
+        name = name.capitalize() if name.islower() else name
         name_bit = f", {name}" if name else ""
         kind = basic.group(1)
 
@@ -130,7 +141,12 @@ def match_conversational_greeting(
             return f"Good evening{name_bit}! How are things with you today?", False
 
         if prior_chat:
-            return "I'm here. What would you like to talk about?", False
+            previous = _last_assistant_reply(history).lower()
+
+            if "nice to hear from you" in previous:
+                return "Hey! What's on your mind today?", False
+
+            return "Hi again! It's nice to hear from you.", False
 
         if kind.startswith("hello"):
             return f"Hello{name_bit}! It's nice to hear from you. How are you today?", False
@@ -382,10 +398,29 @@ def match_conversational_greeting(
         return "Good night! Take care and sleep well.", True
 
     # --- Category 2: Casual greetings ---
+
+    if re.fullmatch(
+        r"(?:what are you doing(?: now)?|what do you do|what are you up to)",
+        low,
+    ):
+        return "I'm here chatting with you and happy to help. How's your day going?", False
+
+    if re.fullmatch(
+        r"(?:how was your day|how is your day|how's your day)",
+        low,
+    ):
+        return "I'm here and ready to chat. How has your day been?", False
+
+    if re.fullmatch(
+        r"(?:bye|goodbye|see you later|see you soon|talk to you tomorrow)",
+        low,
+    ):
+        return "Bye! Take care of yourself.", False
+
     if re.match(r"^(?:what'?s\s+up|wassup|sup)$", low):
         return "Not much! How are you feeling today?", False
 
-    if re.match(r"^how\s+are\s+you(?:\s+doing|\s+today)?$", low):
+    if re.match(r"^how\s+are\s+you(?:\s+doing)?(?:\s+today)?$", low):
         return "I'm here and ready to help. How are you?", False
 
     if re.match(r"^how'?s\s+it\s+going$", low):

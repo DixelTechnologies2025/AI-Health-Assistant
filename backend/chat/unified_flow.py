@@ -115,15 +115,21 @@ def run_unified_turn(
 
     social_text = re.sub(
         r"[!.?,;:\s]+$", "", norm_raw.strip().lower()
-    )
+    ).replace(chr(8217), "'")
+
+    social_text = re.sub(r"\s+", " ", social_text)
 
     if allow_direct_shortcuts and re.fullmatch(
-        r"(?:hi+|hello+|hey+|hlo+|"
-        r"good morning|good afternoon|good evening|good night|"
-        r"how are you(?: doing| today)?|"
+        r"(?:hi+|hello+|hey+|hlo+)(?: again| there)?|"
+        r"(?:(?:and|okay|ok|well)[,\s]+)?"
+        r"(?:good morning|good afternoon|good evening|good night|bye|goodbye)|"
+        r"how are you(?: doing)?(?: today)?|"
+        r"what are you doing(?: now)?|what do you do|what are you up to|"
+        r"how was your day|how is your day|how's your day|"
+        r"what's up|how's it going|are you there|"
         r"thank you(?: so much| for helping me)?|"
         r"thanks(?: a lot)?|thank u|thx|"
-        r"bye|goodbye|see you later)",
+        r"see you later|see you soon|talk to you tomorrow",
         social_text,
     ):
         greeting = match_conversational_greeting(
@@ -140,7 +146,7 @@ def run_unified_turn(
     wellness_text = norm_raw.lower().replace(chr(8217), "'").strip(" .!?")
 
     if re.fullmatch(
-        r"(?:i am|i'm|im|i feel|i am feeling|i'm feeling|feeling)"
+        r"(?:i am|iam|i'm|im|i feel|i am feeling|i'm feeling|feeling)"
         r"\s+(?:very\s+|much\s+|completely\s+)?"
         r"(?:healthy|well|fine|good|better|great|alright|okay)"
         r"(?:\s+(?:now|today|again))?",
@@ -152,7 +158,11 @@ def run_unified_turn(
 
         return UnifiedFlowResult(
             norm_raw,
-            "I'm glad you're feeling better. Take care, and let me know if you need any help.",
+            (
+                "I'm glad you're feeling better. Take care of yourself."
+                if cur_topic and re.search(r"\\bbetter\\b", wellness_text)
+                else "That's lovely to hear! I'm glad you're doing well."
+            ),
             "The user reports feeling well. Preserve previously recorded facts as historical information.",
             True,
             None,
