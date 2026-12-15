@@ -326,7 +326,7 @@ async def generate_voice_turn_reply(
     from backend.chat.patient_identity import patient_response_instruction
 
     identity, st = select_patient_state(
-        session_id, raw_text
+        session_id, raw_text, name=user_name
     )
 
     if st is None:
@@ -360,6 +360,7 @@ async def generate_voice_turn_reply(
         fallback_topic=st.topic,
         enable_deterministic_stages=_is_en,
         allow_direct_shortcuts=_is_en,
+        history=get_patient_history(patient_session_id, identity.patient),
     )
     norm = _uf.norm_text
     dialog_notes = _uf.dialog_notes

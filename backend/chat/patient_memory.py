@@ -63,7 +63,7 @@ def select_patient_state(
         state = memory.switch_patient(identity.patient)
         state.active_patient_identity = identity.patient
 
-        if name:
+        if name and identity.patient == 'self':
             state.name = name
 
         return identity, state

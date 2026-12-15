@@ -32,3 +32,4 @@ typing-extensions==4.11.0
 gTTS==2.5.4
 edge-tts>=6.1.12
 psycopg[binary]==3.2.9
+psycopg-pool==3.2.6

@@ -915,6 +915,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 history=history,
                 active_conversation_id=active_conversation_id,
                 mode=mode,
+                user_name=str((profile or {}).get('name') or '').strip()
+                if isinstance(profile, dict) else '',
             )
             elapsed_ms = (_time.perf_counter() - t0) * 1000.0
             if elapsed_ms > LATENCY_WARN_MS:
@@ -1069,6 +1071,7 @@ async def _process_chat_message(
     history: list[dict],
     active_conversation_id: str,
     mode: str,
+    user_name: str = '',
 ) -> None:
     """Process a chat message through agent or pipeline."""
     assistant_reply_parts: list[str] = []
@@ -1118,7 +1121,7 @@ async def _process_chat_message(
                 answer = BLOCKED_MESSAGES[gr_res.category]
             else:
                 identity, dialog = select_patient_state(
-                    active_conversation_id, question
+                    active_conversation_id, question, name=user_name
                 )
 
                 selected_patient = identity.patient
@@ -1143,7 +1146,7 @@ async def _process_chat_message(
                         .replace("do you my name", "do you know my name")
                         .replace("Do you my name", "Do you know my name")
                     )
-                    uf = run_unified_turn(cleaned_q, dialog)
+                    uf = run_unified_turn(cleaned_q, dialog, history=clinical_history)
                     if not uf.in_scope:
                         name_bit = f" {dialog.name}" if dialog.name else ""
                         answer = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"

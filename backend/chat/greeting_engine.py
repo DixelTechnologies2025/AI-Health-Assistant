@@ -101,6 +101,46 @@ def match_conversational_greeting(
 
     prior_chat = _has_prior_assistant_turn(history)
 
+    # Personalized, context-aware basic greetings.
+    basic = re.fullmatch(
+        r"(hi+|hlo+|hello+|hey+|good morning|good afternoon|good evening|good night)",
+        low,
+    )
+
+    if basic:
+        name = str(getattr(state, "name", "") or "").strip()
+        name = name.split()[0] if name else ""
+
+        if not name.isalpha() or len(name) > 40:
+            name = ""
+
+        name_bit = f", {name}" if name else ""
+        kind = basic.group(1)
+
+        if kind == "good night":
+            return f"Good night{name_bit}. Take care and rest well.", False
+
+        if kind == "good morning":
+            return f"Good morning{name_bit}! How are you feeling this morning?", False
+
+        if kind == "good afternoon":
+            return f"Good afternoon{name_bit}! How has your day been so far?", False
+
+        if kind == "good evening":
+            return f"Good evening{name_bit}! How are things with you today?", False
+
+        if prior_chat:
+            return "I'm here. What would you like to talk about?", False
+
+        if kind.startswith("hello"):
+            return f"Hello{name_bit}! It's nice to hear from you. How are you today?", False
+
+        if kind.startswith("hey"):
+            return f"Hey{name_bit}! How are things going?", False
+
+        return f"Hi{name_bit}! How are you feeling today?", False
+
+
     # --- Category 8 / Section 6: Negative & frustrated conversations (typo/punctuation tolerant, context-preserving) ---
     _clean_neg = re.sub(r"[^a-z0-9'\s]", " ", low)
     _clean_neg = re.sub(r"\s+", " ", _clean_neg).strip()

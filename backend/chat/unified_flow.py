@@ -55,6 +55,7 @@ def run_unified_turn(
     fallback_topic: Optional[str] = None,
     enable_deterministic_stages: bool = True,
     allow_direct_shortcuts: bool = True,
+    history: Optional[list] = None,
 ) -> UnifiedFlowResult:
     norm_raw = normalize_spoken_health_text(raw_text)
     cur_topic = getattr(st, "topic", None) or fallback_topic
@@ -126,7 +127,7 @@ def run_unified_turn(
         social_text,
     ):
         greeting = match_conversational_greeting(
-            norm_raw, state=st
+            norm_raw, history=history, state=st
         )
 
         if greeting is not None:

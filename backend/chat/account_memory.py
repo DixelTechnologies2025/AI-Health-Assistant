@@ -13,17 +13,47 @@ from typing import Any
 
 
 
+from threading import RLock
+
+_POSTGRES_POOLS = {}
+_POOL_LOCK = RLock()
+_SCHEMA_LOCK = RLock()
+_INITIALIZED_SCHEMAS = set()
+
+
+def _get_postgres_pool(url):
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    with _POOL_LOCK:
+        pool = _POSTGRES_POOLS.get(url)
+
+        if pool is None:
+            pool = ConnectionPool(
+                conninfo=url,
+                min_size=1,
+                max_size=3,
+                timeout=20,
+                max_idle=300,
+                max_lifetime=1800,
+                kwargs={
+                    "sslmode": "require",
+                    "connect_timeout": 15,
+                    "row_factory": dict_row,
+                },
+                open=False,
+            )
+            pool.open()
+            _POSTGRES_POOLS[url] = pool
+
+        return pool
+
+
 class _PostgresConnection:
     def __init__(self, url):
-        import psycopg
-        from psycopg.rows import dict_row
-
-        self.conn = psycopg.connect(
-            url,
-            sslmode="require",
-            connect_timeout=15,
-            row_factory=dict_row
-        )
+        self.pool = _get_postgres_pool(url)
+        self.conn = self.pool.getconn()
+        self._released = False
 
     def execute(self, sql, params=()):
         import psycopg
@@ -45,7 +75,9 @@ class _PostgresConnection:
         self.conn.rollback()
 
     def close(self):
-        self.conn.close()
+        if not self._released:
+            self._released = True
+            self.pool.putconn(self.conn)
 
     def __enter__(self):
         return self
@@ -57,7 +89,7 @@ class _PostgresConnection:
             else:
                 self.conn.rollback()
         finally:
-            self.conn.close()
+            self.close()
 
 
 def _default_db_path() -> str:
@@ -69,11 +101,27 @@ def _connect(db_path: str | None = None):
 
     if database_url and db_path is None:
         conn = _PostgresConnection(database_url)
+
+        try:
+            with _SCHEMA_LOCK:
+                if database_url not in _INITIALIZED_SCHEMAS:
+                    _initialize_account_tables(conn)
+                    _INITIALIZED_SCHEMAS.add(database_url)
+            return conn
+        except Exception:
+            conn.close()
+            raise
     else:
         path = db_path or _default_db_path()
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(path)
         conn.row_factory = sqlite3.Row
+
+    _initialize_account_tables(conn)
+    return conn
+
+
+def _initialize_account_tables(conn):
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS users (
@@ -122,7 +170,6 @@ def _connect(db_path: str | None = None):
         """
     )
     conn.commit()
-    return conn
 
 
 def _hash_password(password: str, salt: str) -> str:
