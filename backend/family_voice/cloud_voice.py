@@ -102,6 +102,7 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
         "audio/wav" if low_fn.endswith(".wav")
         else "audio/mp4" if low_fn.endswith((".m4a", ".mp4"))
         else "audio/ogg" if low_fn.endswith(".ogg")
+        else "audio/mpeg" if low_fn.endswith(".mp3")
         else "audio/webm"
     )
     client = _get_groq_http_client()
@@ -134,7 +135,15 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
     else:
         text = (payload.get("text") or "").strip()
 
+    import logging
+    logging.getLogger(__name__).info(
+        "[GROQ STT] segments=%s accepted_chars=%s",
+        len(segments), len(text)
+    )
     if is_whisper_hallucination(text):
+        logging.getLogger(__name__).info(
+            "[GROQ STT] Transcript rejected by hallucination filter"
+        )
         return ""
     from backend.chat.intent_understanding import normalize_spoken_health_text
     return normalize_spoken_health_text(text)

@@ -306,8 +306,25 @@ async def voice_turn(
     transcript = ""
     try:
         transcript = await transcribe_with_groq(audio_bytes, audio.filename or "voice.wav", language=language)
-    except Exception:
+    except Exception as exc:
+        import logging
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        logging.getLogger(__name__).warning(
+            "[VOICE STT] Failed: type=%s status=%s bytes=%s",
+            type(exc).__name__, status, len(audio_bytes)
+        )
+        hint = (transcript_hint or "").strip()
+        if not hint or is_whisper_hallucination(hint):
+            raise HTTPException(
+                status_code=503,
+                detail="Speech recognition temporarily unavailable. Please try again."
+            ) from None
         transcript = ""
+    import logging
+    logging.getLogger(__name__).info(
+        "[VOICE STT] Completed: bytes=%s transcript_chars=%s",
+        len(audio_bytes), len(transcript)
+    )
     hint = (transcript_hint or "").strip()
     if hint and not is_whisper_hallucination(hint) and len(hint) > len(transcript.strip()):
         transcript = hint
