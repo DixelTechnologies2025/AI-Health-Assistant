@@ -1058,3 +1058,456 @@ summary:focus-visible {
   width: 100%;
   text-align: left;
 }
+
+
+/* CAREPULSE RESPONSIVE V3 */
+
+html, body {
+  margin: 0;
+  width: 100%;
+  overflow-x: hidden;
+}
+
+body .onboard-shell {
+  height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px !important;
+  align-items: flex-start;
+}
+
+body .onboard-panel {
+  width: 100%;
+  max-width: 440px !important;
+  margin: auto;
+  padding: 24px !important;
+  border-radius: 20px;
+  flex-shrink: 0;
+}
+
+body .onboard-header {
+  margin-bottom: 12px;
+}
+
+body .onboard-panel h1 {
+  font-size: clamp(23px, 4vw, 28px);
+  line-height: 1.2;
+}
+
+body .onboard-lead {
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+
+body .auth-card {
+  padding: 12px !important;
+  margin-bottom: 12px !important;
+  box-shadow: none;
+}
+
+body .auth-fields,
+body .form-stack {
+  gap: 10px;
+}
+
+body .onboard-panel .grid-2 {
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+  gap: 10px;
+}
+
+body .onboard-panel input,
+body .onboard-panel select {
+  min-width: 0;
+  font-size: 16px;
+}
+
+body .auth-submit-btn {
+  min-height: 44px;
+}
+
+body .portal-shell {
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body header.portal-nav {
+  height: auto;
+  min-height: 56px;
+  padding: 8px 14px !important;
+  gap: 8px !important;
+}
+
+body .nav-left,
+body .nav-right {
+  min-width: 0;
+  gap: 8px;
+}
+
+body .nav-tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body .nav-tabs > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+body .stage-scroll,
+body .subpage-scroll {
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow-y: auto;
+  padding: 16px !important;
+}
+
+body .hero-chat-focus {
+  width: 100%;
+  max-width: 680px;
+  padding: clamp(20px, 5vh, 48px) 8px 16px;
+  gap: 16px;
+}
+
+body .hero-chat-focus .hero-title {
+  font-size: clamp(24px, 4vw, 38px) !important;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+body .hero-chat-focus .hero-subtitle {
+  display: block !important;
+  font-size: 15px;
+  margin: 0;
+}
+
+body .hero-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+}
+
+body .chat-stream {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  gap: 12px;
+}
+
+body .msg-ai-wrap,
+body .msg-user-wrap {
+  gap: 8px;
+  margin-bottom: 0;
+}
+
+body .msg-ai {
+  padding: 10px 14px !important;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body .msg-ai-meta {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+body .msg-markdown,
+body .msg-user {
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body .msg-user {
+  padding: 10px 14px !important;
+}
+
+body .msg-markdown p {
+  margin: 4px 0;
+}
+
+body .dock-wrap {
+  position: relative !important;
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 6px 12px 8px !important;
+}
+
+body .dock-bar,
+body .reply-chips {
+  width: 100%;
+  max-width: 860px;
+}
+
+body .dock-input {
+  min-width: 0;
+  flex: 1;
+}
+
+body .reply-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+body .reply-chip {
+  flex-shrink: 0;
+}
+
+body .mode-toggle-wrap {
+  margin: 0 auto 6px !important;
+}
+
+body .voice-mode-overlay {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100dvh !important;
+  padding: max(12px, env(safe-area-inset-top))
+           16px
+           max(12px, env(safe-area-inset-bottom)) !important;
+  overflow: hidden;
+  gap: 12px;
+}
+
+body .voice-mode-header {
+  width: 100%;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+body .voice-mode-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body .voice-mode-center {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 760px;
+  gap: 12px;
+  justify-content: center;
+}
+
+body .voice-orb {
+  width: clamp(64px, 16vh, 120px) !important;
+  height: clamp(64px, 16vh, 120px) !important;
+  flex-shrink: 0;
+}
+
+body .voice-state-label {
+  margin: 0;
+  font-size: 15px;
+}
+
+body .voice-transcript-box {
+  width: 100%;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+
+body .voice-transcript-box > div {
+  flex-shrink: 0;
+}
+
+body .voice-mode-controls {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+body .voice-ctrl-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 1100px) {
+  body .avatar-label,
+  body .brand-text small {
+    display: none;
+  }
+  body .tab-btn {
+    padding: 0 9px;
+  }
+}
+
+@media (max-width: 767px) {
+  body .onboard-shell {
+    padding: 10px !important;
+  }
+
+  body .onboard-panel {
+    padding: 18px !important;
+    border-radius: 16px;
+  }
+
+  body header.portal-nav {
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+    padding: 6px 10px !important;
+    min-height: 52px;
+  }
+
+  body .nav-left {
+    flex: 1;
+  }
+
+  body .nav-right {
+    flex-shrink: 0;
+  }
+
+  body .brand-text strong {
+    font-size: 14px !important;
+  }
+
+  body header.portal-nav .nav-tabs {
+    display: none !important;
+  }
+
+  body header.portal-nav .lang-pill {
+    display: none !important;
+  }
+
+  body .back-home-pill span {
+    display: none;
+  }
+
+  body .stage-scroll,
+  body .subpage-scroll {
+    padding: 10px !important;
+  }
+
+  body .chat-stream {
+    gap: 10px;
+  }
+
+  body .msg-ai {
+    padding: 9px 11px !important;
+  }
+
+  body .ai-emblem,
+  body .user-emblem {
+    width: 28px;
+    height: 28px;
+  }
+
+  body .hero-cta-row > button {
+    flex: 1 1 130px;
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  body .dock-wrap {
+    padding: 4px 8px !important;
+  }
+
+  body .dock-bar {
+    display: grid !important;
+    grid-template-columns: minmax(0,1fr) 44px 44px;
+    gap: 5px !important;
+    padding: 6px !important;
+    border-radius: 16px !important;
+  }
+
+  body .dock-tools {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 6px;
+  }
+
+  body .dock-bar .dock-tool {
+    width: auto !important;
+    min-height: 36px;
+    padding: 0 10px !important;
+  }
+
+  body .dock-tool span {
+    display: inline !important;
+    font-size: 12px;
+  }
+
+  body .dock-input {
+    width: 100%;
+    font-size: 16px !important;
+  }
+
+  body .dock-bar .icon-circle {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  body .dock-bar .voice-mode-btn {
+    display: none !important;
+  }
+
+  body .dock-footnote {
+    display: block !important;
+    font-size: 10px;
+    line-height: 1.35;
+    margin-top: 4px;
+  }
+
+  body .mobile-bottom-nav {
+    position: relative !important;
+    flex-shrink: 0;
+    padding: 2px 4px max(4px, env(safe-area-inset-bottom));
+  }
+
+  body .mobile-bottom-nav .m-tab {
+    min-height: 44px;
+  }
+
+  body .subpage-box {
+    padding: 14px !important;
+  }
+
+  body .subpage-head,
+  body .item-btns,
+  body .record-upload-actions {
+    flex-wrap: wrap;
+  }
+
+  body .voice-mode-overlay {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  body .status-chip {
+    padding: 3px 5px !important;
+    font-size: 10px !important;
+  }
+
+  body .onboard-panel {
+    padding: 14px !important;
+  }
+
+  body .pill-tag {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body .voice-orb,
+  body .anim-fade-up,
+  body .anim-msg-in {
+    animation: none !important;
+    transition: none !important;
+  }
+}

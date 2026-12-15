@@ -11,9 +11,9 @@
         <span class="pill-tag">Personal Clinical Companion</span>
       </div>
 
-      <h1>Set Up Your Care Profile</h1>
+      <h1>{{ authMode() === 'login' ? 'Welcome back' : 'Create your account' }}</h1>
       <p class="onboard-lead">
-        Your profile personalizes symptom triage, allergy safety checks, and condition-safe Indian nutrition guidance.
+        {{ authMode() === 'login' ? 'Sign in to continue your care journey.' : 'Set up your personal health profile in a few simple steps.' }}
       </p>
 
       <div class="auth-card">
@@ -59,7 +59,7 @@
               </svg>
               <input
                 type="text"
-                placeholder="Username"
+                placeholder="Username" autocomplete="username" aria-label="Username"
                 [value]="authUsername()"
                 (input)="authUsername.set($any($event.target).value)"
                 (keydown.enter)="authMode() === 'login' ? loginAccount() : null"
@@ -73,7 +73,9 @@
               </svg>
               <input
                 [type]="showPassword() ? 'text' : 'password'"
-                placeholder="Password (min 6 chars)"
+                [placeholder]="authMode() === 'login' ? 'Password' : 'Password (min 6 characters)'"
+                 [attr.autocomplete]="authMode() === 'login' ? 'current-password' : 'new-password'"
+                 aria-label="Password"
                 [value]="authPassword()"
                 (input)="authPassword.set($any($event.target).value)"
                 (keydown.enter)="authMode() === 'login' ? loginAccount() : null"
@@ -512,7 +514,7 @@
           <input
             type="text"
             class="dock-input"
-            placeholder="Describe symptoms, temperature, or question..."
+            placeholder="Ask a health question..."
             [value]="question()"
             (input)="question.set($any($event.target).value)"
             [disabled]="busy() || !connected()"
@@ -910,7 +912,7 @@
       </p>
 
       @if (voiceMode.liveInterimTranscript() || voiceMode.lastTranscript() || voiceMode.transcriptHistory().length > 0 || voiceMode.lastReply()) {
-        <div class="voice-transcript-box" style="max-height: 44vh; overflow-y: auto; width: min(680px, 92vw); text-align: left; display: flex; flex-direction: column; gap: 10px;">
+        <div class="voice-transcript-box" >
           @if (voiceMode.liveInterimTranscript() && (voiceMode.state() === 'listening' || voiceMode.state() === 'processing')) {
             <div style="background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(96, 165, 250, 0.45); border-radius: 12px; padding: 10px 14px;">
               <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.8; margin-bottom: 4px;">

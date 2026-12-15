@@ -487,21 +487,18 @@ export class App {
 
   protected getTimeGreeting(): string {
     const hour = this.currentHour();
-    let label = 'Good night';
-    let emoji = 'ðŸŒ™';
-    if (hour >= 5 && hour < 12) {
-      label = 'Good morning';
-      emoji = '☀️';
-    } else if (hour >= 12 && hour < 17) {
-      label = 'Good afternoon';
-      emoji = 'ðŸŒ¤ï¸';
-    } else if (hour >= 17 && hour < 21) {
-      label = 'Good evening';
-      emoji = 'ðŸŒ†';
-    }
+    const label = hour >= 5 && hour < 12
+      ? 'Good morning'
+      : hour >= 12 && hour < 17
+      ? 'Good afternoon'
+      : hour >= 17 && hour < 21
+      ? 'Good evening'
+      : 'Good night';
+
     const rawName = (this.userName().trim() || this.authLoggedInUser() || '').trim();
-    const firstName = rawName ? rawName.split(/\s+/)[0] : '';
-    return firstName ? `${label}, ${firstName}! ${emoji}` : `${label}! ${emoji}`;
+    const firstName = rawName.split(/\s+/)[0] || '';
+    const name = firstName.charAt(0).toUpperCase() + firstName.slice(1);
+    return name ? `${label}, ${name}!` : `${label}!`;
   }
 
   protected startChat(): void {
