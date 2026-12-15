@@ -58,126 +58,6 @@ export class VoiceModeService {
   private analyser?: AnalyserNode;
   private processor?: ScriptProcessorNode;
   private pcmChunks: Float32Array[] = [];
-  private nativeRecorder?: MediaRecorder;
-  private nativeChunks: Blob[] = [];
-  private finishingRecording = false;
-
-  private stopNativeRecorder(): void {
-    const recorder = this.nativeRecorder;
-    this.nativeRecorder = undefined;
-    if (recorder) {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      recorder.onerror = null;
-      if (recorder.state !== 'inactive') {
-        try { recorder.stop(); } catch {}
-      }
-    }
-    this.nativeChunks = [];
-    this.finishingRecording = false;
-  }
-
-  private startNativeRecorder(): void {
-    this.stopNativeRecorder();
-    if (!this.stream || typeof MediaRecorder === 'undefined') return;
-
-    try {
-      const mime = [
-        'audio/webm;codecs=opus',
-        'audio/mp4',
-        'audio/webm',
-        'audio/ogg;codecs=opus'
-      ].find(m => MediaRecorder.isTypeSupported(m));
-
-      const recorder = mime
-        ? new MediaRecorder(this.stream, {
-            mimeType: mime,
-            audioBitsPerSecond: 32000
-          })
-        : new MediaRecorder(this.stream);
-
-      this.nativeRecorder = recorder;
-
-      recorder.ondataavailable = event => {
-        if (event.data.size && this.nativeRecorder === recorder) {
-          this.nativeChunks.push(event.data);
-        }
-      };
-
-      recorder.onerror = () => {
-        if (this.nativeRecorder === recorder) {
-          this.stopNativeRecorder();
-        }
-      };
-
-      recorder.start();
-    } catch {
-      this.stopNativeRecorder();
-    }
-  }
-
-  private finishRecording(): void {
-    if (this.finishingRecording ||
-        this.state() !== 'listening') return;
-
-    this.finishingRecording = true;
-    this.clearTimers();
-
-    const wav = this.encodeWav16k(
-      this.pcmChunks,
-      this.audioCtx?.sampleRate || 48000
-    );
-
-    const recorder = this.nativeRecorder;
-
-    const submit = (blob: Blob) => {
-      if (!this.active() ||
-          this.state() !== 'listening') return;
-
-      this.stopNativeRecorder();
-      this.pcmChunks = [];
-
-      if (blob.size < 1200) {
-        this.errorMessage.set(
-          'Speech was too quiet. Please speak again.'
-        );
-        this.startListening();
-        return;
-      }
-
-      void this.transcribeAndSend(blob);
-    };
-
-    if (!recorder || recorder.state === 'inactive') {
-      submit(wav);
-      return;
-    }
-
-    recorder.onstop = () => {
-      if (this.nativeRecorder !== recorder) return;
-
-      const blob = new Blob(this.nativeChunks, {
-        type: recorder.mimeType ||
-              this.nativeChunks[0]?.type ||
-              'audio/webm'
-      });
-
-      submit(blob.size >= 1200 ? blob : wav);
-    };
-
-    try {
-      recorder.stop();
-    } catch {
-      submit(wav);
-    }
-
-    setTimeout(() => {
-      if (this.nativeRecorder === recorder &&
-          this.finishingRecording) {
-        submit(wav);
-      }
-    }, 1500);
-  }
   private liveSpeechRec?: any;
   private wakeWordRec?: any;
   readonly wakeWordActive = signal(false);
@@ -270,7 +150,6 @@ export class VoiceModeService {
     this.noiseFloor = 0.005;
     this.stream.getAudioTracks().forEach(t => t.enabled = true);
     this.stopLiveCaptions();
-    this.startNativeRecorder();
     this.monitorVolume();
   }
 
@@ -338,7 +217,6 @@ export class VoiceModeService {
   private monitorVolume(): void {
     if (!this.analyser || this.state() !== 'listening') return;
     const data = new Uint8Array(this.analyser.frequencyBinCount);
-    let recordingStartedAt = Date.now();
     const tick = () => {
       if (!this.analyser || this.state() !== 'listening') return;
       this.analyser.getByteTimeDomainData(data);
@@ -367,23 +245,21 @@ export class VoiceModeService {
           this.silenceTimer = undefined;
         }
       } else if (this.hasSpoken && !this.silenceTimer) {
-        this.silenceTimer = setTimeout(() => {
-          this.finishRecording();
-        }, 550);
+        const elapsed = Date.now() - this.speechStartAt; if (elapsed >= 10000 && !this.silenceTimer) { const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000); this.pcmChunks = []; if (wavBlob.size >= 3200) { void this.transcribeAndSend(wavBlob); } return; }
+        if (elapsed >= 450) {
+          this.silenceTimer = setTimeout(() => {
+            if (this.state() === 'listening') {
+              const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000);
+              this.pcmChunks = [];
+              if (wavBlob.size < 3200) {
+                this.startListening();
+                return;
+              }
+              void this.transcribeAndSend(wavBlob);
+            }
+          }, 550);
+        }
       }
-
-      if (this.hasSpoken &&
-          Date.now() - this.speechStartAt >= 15000) {
-        this.finishRecording();
-        return;
-      }
-
-      if (!this.hasSpoken &&
-          Date.now() - recordingStartedAt >= 8000) {
-        this.startNativeRecorder();
-        recordingStartedAt = Date.now();
-      }
-
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
@@ -512,13 +388,7 @@ export class VoiceModeService {
     try {
       const { userId, userName } = this.getUserContext();
       const form = new FormData();
-      const mime = blob.type.toLowerCase();
-      const ext = mime.includes('wav') ? 'wav'
-        : mime.includes('mp4') ? 'm4a'
-        : mime.includes('ogg') ? 'ogg'
-        : 'webm';
-
-      form.append('audio', blob, `voice.${ext}`);
+      form.append('audio', blob, 'voice.wav');
       form.append('user_id', userId);
       form.append('session_id', this.familySessionId);
       if (userName) form.append('user_name', userName);
@@ -552,9 +422,6 @@ export class VoiceModeService {
       const text = (turn.transcript || '').trim();
       const meaningful = text.replace(/[.,!??\-_'"\s]/g, '');
       if (turn.ignored_silence || meaningful.length < 2 || !turn.reply_text?.trim()) {
-        this.errorMessage.set(
-          'I could not understand the audio. Please speak again.'
-        );
         this.startListening();
         return;
       }
@@ -903,7 +770,6 @@ export class VoiceModeService {
   }
 
   private stopRecordingOnly(): void {
-    this.stopNativeRecorder();
     this.turnController?.abort();
     this.turnController = undefined;
     this.stream?.getAudioTracks().forEach(t => t.enabled = false);
