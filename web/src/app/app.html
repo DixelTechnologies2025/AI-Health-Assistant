@@ -282,10 +282,10 @@
           type="button"
           class="avatar-pill"
           (click)="selectSection('Settings')"
-          [title]="'Signed in as ' + (userName() || 'User') + ' • ' + displayTokensUsed() + ' tokens used'"
+          [title]="'Signed in as ' + (userName().trim() || authLoggedInUser() || 'User') + ' • ' + displayTokensUsed() + ' tokens used'"
         >
-          <span class="avatar-circle">{{ userName().slice(0, 2).toUpperCase() || 'PT' }}</span>
-          <span class="avatar-label">{{ userName() || 'User' }} &bull; {{ displayTokensUsed() }} tokens</span>
+          <span class="avatar-circle">{{ (userName().trim() || authLoggedInUser() || 'PT').slice(0, 2).toUpperCase() }}</span>
+          <span class="avatar-label">{{ userName().trim() || authLoggedInUser() || 'User' }} &bull; {{ displayTokensUsed() }} tokens</span>
         </button>
       </div>
     </header>
@@ -310,13 +310,42 @@
                 <span>Start Consultation</span>
                 <span aria-hidden="true">&rarr;</span>
               </button>
-              <button
-                type="button"
-                class="btn-outline-teal"
+
+            </div>
+
+
+            <div class="care-quick-grid">
+              <button type="button" class="care-quick-card"
+                (click)="startVoiceConversation()"
+                [disabled]="busy() || !connected()">
+                <span class="care-quick-icon">&#127897;</span>
+                <strong>Voice Consultation</strong>
+                <small>Talk to your assistant</small>
+              </button>
+
+              <button type="button" class="care-quick-card"
                 (click)="mealPickerOpen.set(!mealPickerOpen())"
-                [disabled]="busy()"
-              >
-                Food Suggestions
+                [disabled]="busy()">
+                <span class="care-quick-icon">&#127860;</span>
+                <strong>Food Suggestions</strong>
+                <small>Find suitable meals</small>
+              </button>
+
+              <label class="care-quick-card">
+                <span class="care-quick-icon">&#128247;</span>
+                <strong>Skin &amp; Lab</strong>
+                <small>Upload a photo or report</small>
+                <input type="file"
+                  accept="image/*,.pdf,.docx,.txt"
+                  (change)="onSkinPhotoSelected($event)"
+                  [disabled]="busy()" hidden />
+              </label>
+
+              <button type="button" class="care-quick-card"
+                (click)="selectSection('Health Reports')">
+                <span class="care-quick-icon">&#128203;</span>
+                <strong>Health Records</strong>
+                <small>Reports and medicines</small>
               </button>
             </div>
 
@@ -360,7 +389,7 @@
                     <div>{{ msg.text }}</div>
                   </div>
                   <div class="user-emblem" aria-hidden="true">
-                    {{ userName().slice(0, 1).toUpperCase() || 'U' }}
+                    {{ (userName().trim() || authLoggedInUser() || 'U').slice(0, 1).toUpperCase() }}
                   </div>
                 </div>
               } @else {
@@ -880,7 +909,7 @@
       <span class="voice-mode-title">
         CarePulse AI
         <small style="display:block; font-size:12px; font-weight:500; opacity:0.82;">
-          {{ userName() || 'User' }} &bull; {{ displayTokensUsed() }} tokens used
+          {{ userName().trim() || authLoggedInUser() || 'User' }} &bull; {{ displayTokensUsed() }} tokens used
         </small>
       </span>
       <div class="voice-nav-tabs">
@@ -899,6 +928,15 @@
         [style.transform]="'scale(' + (1 + voiceMode.audioLevel() / 300) + ')'"
         (click)="voiceMode.state() === 'speaking' ? voiceMode.interrupt() : null"
       ></div>
+
+
+      <div class="care-voice-wave"
+        [class.is-active]="voiceMode.state() === 'listening' || voiceMode.state() === 'speaking'"
+        aria-hidden="true">
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
+        <span></span>
+      </div>
 
       <p class="voice-state-label">
         @switch (voiceMode.state()) {
