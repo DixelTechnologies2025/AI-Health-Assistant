@@ -152,18 +152,45 @@ async def _process_turn(
     LAST_USAGE["prompt_tokens"] = 0
     LAST_USAGE["completion_tokens"] = 0
     LAST_USAGE["total_tokens"] = 0
-    last_sess = await asyncio.to_thread(get_recent_chat_session, user_id, session_id)
+    from backend.chat.account_memory import get_recovery_preference
+    from backend.chat.recovery_memory import (
+        build_previous_consultation_reply,
+        is_recovery_greeting,
+    )
+
+    last_sess = None
+    recovery_reply = None
+
+    if not hist and is_recovery_greeting(clean_in):
+        token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+
+        if await asyncio.to_thread(get_recovery_preference, token):
+            last_sess = await asyncio.to_thread(
+                get_recent_chat_session,
+                user_id,
+                session_id,
+            )
+
+            recovery_reply = build_previous_consultation_reply(
+                last_sess, resolved_name
+            )
 
     try:
-        clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
-            raw_text=clean_in,
-            session_id=session_id,
-            history=hist,
-            user_name=resolved_name,
-            memory="",
-            language=language,
-            last_session=None,
-        )
+        if recovery_reply:
+            clean_text = clean_in
+            reply = recovery_reply
+            topic = None
+            is_emergency = False
+        else:
+            clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
+                raw_text=clean_in,
+                session_id=session_id,
+                history=hist,
+                user_name=resolved_name,
+                memory="",
+                language=language,
+                last_session=last_sess,
+            )
     except Exception:
         clean_text = clean_in
         reply = (
@@ -181,7 +208,24 @@ async def _process_turn(
     del hist[:-40]
 
     st = get_state(f"fv:{session_id}")
+    from backend.chat.patient_memory import get_patient_session_snapshot
+
+    snapshot = get_patient_session_snapshot(session_id)
     turn_usage = dict(LAST_USAGE)
+
+    async def _persist_shared_session():
+        if not snapshot or not snapshot["turns"]:
+            return 0
+
+        return await asyncio.to_thread(
+            save_chat_session_turn,
+            user_id,
+            session_id,
+            snapshot["topic"],
+            snapshot["facts"],
+            snapshot["turns"],
+            turn_usage["total_tokens"],
+        )
     async def _noop_audio() -> str:
         return ""
 
@@ -197,15 +241,7 @@ async def _process_turn(
             turn_usage["completion_tokens"],
             turn_usage["total_tokens"],
         ),
-        asyncio.to_thread(
-            save_chat_session_turn,
-            user_id,
-            session_id,
-            st.topic or topic or "",
-            st.facts,
-            hist,
-            turn_usage["total_tokens"],
-        ),
+        _persist_shared_session(),
         _persist_health(),
         synthesize_cloud_mp3_base64(reply, language=language) if include_audio else _noop_audio(),
     )

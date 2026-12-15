@@ -74,3 +74,37 @@ def clear_patient_memory(session_id: str) -> bool:
         return _SESSION_PATIENT_MEMORY.pop(
             session_id, None
         ) is not None
+
+
+def get_patient_session_snapshot(session_id: str):
+    """Read the shared patient state without creating or switching patients."""
+    from copy import deepcopy
+    from backend.chat.patient_history import get_patient_history
+
+    with _MEMORY_LOCK:
+        memory = _SESSION_PATIENT_MEMORY.get(session_id)
+
+        if memory is None:
+            return None
+
+        patient = memory.active_patient
+        state = memory.patients.get(patient)
+
+        if state is None:
+            return None
+
+        facts = deepcopy(state.facts or {})
+        facts["_patient_identity"] = patient
+
+        return {
+            "patient": patient,
+            "topic": state.topic or "",
+            "facts": facts,
+            "turns": [
+                {
+                    "role": item["role"],
+                    "text": item["content"],
+                }
+                for item in get_patient_history(session_id, patient)
+            ],
+        }

@@ -60,6 +60,43 @@ def run_unified_turn(
     norm_raw = normalize_spoken_health_text(raw_text)
     cur_topic = getattr(st, "topic", None) or fallback_topic
 
+    from backend.chat.fever_safety import high_fever_reply
+
+    fever_warning = high_fever_reply(
+        norm_raw,
+        topic=cur_topic,
+        pending=getattr(st, "pending", None),
+    )
+
+
+    from backend.chat.dialog_state import _check_session_fact_recall
+
+    if not fever_warning and allow_direct_shortcuts:
+        recall = _check_session_fact_recall(norm_raw, st)
+
+        if recall:
+            return UnifiedFlowResult(
+                norm_raw, recall, "", True, None, cur_topic
+            )
+
+    if fever_warning:
+        from backend.chat.dialog_state import extract_facts
+
+        st.topic = "fever"
+        st.pending = "temp"
+
+        extract_facts(norm_raw, st)
+
+        st.pending = None
+        st.next_question = None
+        st.stage = "done"
+
+        return UnifiedFlowResult(
+            norm_raw, fever_warning, "", True, None,
+            "fever"
+        )
+
+
 
     # Answer explicit temperature recall from current patient facts.
     import re

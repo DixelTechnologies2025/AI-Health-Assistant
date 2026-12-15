@@ -373,7 +373,7 @@ def detect_topic(text: str) -> str | None:
 
 
 _TEMP_F = re.compile('\\b((?:9[5-9]|10[0-7])(?:\\.\\d+)?)(?:\\s*\\u00b0?\\s*(?:fahrenheit|f)\\b|\\b(?![\\d.]|\\s*(?:\\u00b0?\\s*(?:celsius|c)\\b|mg\\b|mmol\\b)))', re.I)
-_TEMP_C = re.compile(r"\b(3[5-9]|4[0-2])(?:\.\d)?\s*(?:c\b|°c|degrees?|celsius)", re.I)
+_TEMP_C = re.compile(r"\b((?:3[5-9]|4[0-2])(?:\.\d+)?)(?![\d.])\s*(?:\u00b0\s*)?(?:celsius|c\b|degrees?)", re.I)
 _BP = re.compile(r"\b(\d{2,3})\s*(?:/|by|over)\s*(\d{2,3})\b", re.I)
 _SUGAR = re.compile(r"\b(\d{2,3})\b")
 _SINCE = re.compile(r"(day before yesterday|yesterday|today|last night|this morning|since \w+|\d+\s*(?:day|days|hour|"
@@ -489,26 +489,91 @@ def _fix_voice_homophones(text: str) -> str:
 
 
 
+
 def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
-    low = norm.lower().strip(" ?!.")
-    hist_facts = getattr(state, "all_facts", None) or {}
-    merged = {**hist_facts, **(state.facts or {})}
-    if any(k in low for k in ("my fever temperature", "my temperature", "what is temperature", "what temperature", "tell my temperature", "tell me my temperature", "what was my temp", "my temp")):
-        temp = merged.get("temp")
-        if temp:
-            return f"Your recorded fever temperature in this chat was {temp}."
-        return "You have not shared your temperature reading yet. What is your temperature right now?"
-    if any(k in low for k in ("where the head pain", "where is my headache", "where was my head pain", "head pain for me")):
-        loc = merged.get("loc") or merged.get("location")
+    low = norm.lower().replace(chr(8217), "'").strip(" ?!.")
+    low = re.sub(r"\s+", " ", low)
+
+    if getattr(state, "active_patient_identity", "self") != "self":
+        return None
+
+    facts = state.facts or {}
+
+    if re.fullmatch(
+        r"(?:what is|what's|tell me|do you know|do you remember) my name|who am i",
+        low,
+    ):
+        name = str(state.name or "").strip()
+
+        if name:
+            return f"Your name is {name.title()}."
+
+        return "I don't have your name yet. What should I call you?"
+
+    if re.fullmatch(
+        r"(?:what is|what's|tell me|do you remember|do you know) my age|how old am i|my age|age",
+        low,
+    ):
+        age = getattr(state, "profile_age", None) or facts.get("age")
+
+        if age:
+            return f"You told me you are {age} years old."
+
+        return "I don't have your age yet. How old are you?"
+
+    if re.fullmatch(
+        r"(?:what is|what was|what's|tell me|do you remember) my (?:fever )?(?:temperature|temp)",
+        low,
+    ):
+        temp = facts.get("temp")
+
+        if temp and state.topic == "fever":
+            temp = str(temp)
+
+            if re.fullmatch(r"\d+(?:\.\d+)?[FC]", temp):
+                temp = temp[:-1] + chr(176) + temp[-1]
+
+            return f"Your last reported temperature was {temp}."
+
+        return "I don't have a confirmed temperature reading in this consultation."
+
+    if re.fullmatch(
+        r"what (?:other )?symptoms (?:did i (?:tell you|mention|report)|do i have)|what are my symptoms|do you remember my symptoms",
+        low,
+    ):
+        symptoms = facts.get("assoc")
+
+        if symptoms:
+            return f"You mentioned {symptoms}."
+
+        return "I don't have any additional symptoms recorded in this consultation."
+
+    if re.fullmatch(
+        r"when did my (?:fever|headache|cough|pain|symptoms) start|how long have i had (?:a |my )?(?:fever|headache|cough|pain)",
+        low,
+    ):
+        since = facts.get("since")
+
+        if since:
+            return f"You previously reported the duration as {since}."
+
+        return "I don't have the symptom duration recorded yet."
+
+    if any(k in low for k in (
+        "where the head pain",
+        "where is my headache",
+        "where was my head pain",
+        "head pain for me",
+    )):
+        loc = facts.get("loc") or facts.get("location")
+
         if loc:
             return f"You mentioned your headache pain was on your {loc}."
-        return "You have not shared the exact spot yet. Is the pain on one side, forehead, or all over?"
-    if low in ("age", "my age", "what is my age", "how old am i"):
-        age = merged.get("age")
-        if age:
-            return f"Your saved age is {age}."
-        return "I do not have your age saved yet. How old are you?"
+
+        return "You have not shared the exact spot yet."
+
     return None
+
 
 def _snapshot_facts(state):
     if getattr(state, 'facts', None):

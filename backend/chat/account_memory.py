@@ -96,6 +96,17 @@ def _default_db_path() -> str:
     return os.getenv("CAREPULSE_ACCOUNT_DB_PATH", "data/account_memory.db")
 
 
+
+class _ClosingSQLiteConnection(sqlite3.Connection):
+    """Commit or rollback transactions and always close the connection."""
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 def _connect(db_path: str | None = None):
     database_url = os.getenv("CAREPULSE_DATABASE_URL", "").strip()
 
@@ -114,7 +125,10 @@ def _connect(db_path: str | None = None):
     else:
         path = db_path or _default_db_path()
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path)
+        conn = sqlite3.connect(
+            path,
+            factory=_ClosingSQLiteConnection,
+        )
         conn.row_factory = sqlite3.Row
 
     _initialize_account_tables(conn)
@@ -623,3 +637,57 @@ def list_user_chat_sessions(user_id: str, limit: int = 20, db_path: str | None =
             }
             for r in rows
         ]
+
+
+def _ensure_recovery_preferences(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS recovery_preferences (
+            user_id TEXT PRIMARY KEY,
+            enabled INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (user_id)
+                REFERENCES users(user_id) ON DELETE CASCADE
+        )
+    """)
+
+
+def set_recovery_preference(
+    auth_token, enabled, db_path=None
+):
+    uid = authenticate_token(auth_token, db_path=db_path)
+
+    if not uid:
+        raise PermissionError("Authentication required")
+
+    if not isinstance(enabled, bool):
+        raise ValueError("Boolean preference required")
+
+    with _connect(db_path) as conn:
+        _ensure_recovery_preferences(conn)
+
+        conn.execute("""
+            INSERT INTO recovery_preferences (user_id, enabled)
+            VALUES (?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                enabled = excluded.enabled
+        """, (uid, int(enabled)))
+
+        conn.commit()
+
+    return enabled
+
+
+def get_recovery_preference(auth_token, db_path=None):
+    uid = authenticate_token(auth_token, db_path=db_path)
+
+    if not uid:
+        return False
+
+    with _connect(db_path) as conn:
+        _ensure_recovery_preferences(conn)
+
+        row = conn.execute(
+            "SELECT enabled FROM recovery_preferences WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+
+        return bool(row["enabled"]) if row else False

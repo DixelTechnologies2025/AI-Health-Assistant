@@ -881,9 +881,36 @@ async def websocket_chat(websocket: WebSocket) -> None:
 
             # Build session history with profile and authenticated account memory
             session_history = await _build_session_history(history, profile)
-            from backend.chat.account_memory import build_account_memory_context, build_recovery_followup_hint
-            if not history and question.strip().lower().rstrip("!.?") in {"hi", "hello", "hey", "namaste", "hi carepulse", "hello carepulse"}:
-                recovery_hint = build_recovery_followup_hint(payload.get("authToken"))
+            from backend.chat.account_memory import (
+                build_account_memory_context,
+                authenticate_token,
+                get_recovery_preference,
+                get_recent_chat_session,
+            )
+            from backend.chat.recovery_memory import (
+                build_previous_consultation_reply,
+                is_recovery_greeting,
+            )
+
+            if not history and is_recovery_greeting(question):
+                recovery_hint = None
+                token = payload.get("authToken")
+
+                if await asyncio.to_thread(get_recovery_preference, token):
+                    uid = await asyncio.to_thread(authenticate_token, token)
+
+                    if uid:
+                        previous = await asyncio.to_thread(
+                            get_recent_chat_session,
+                            uid,
+                            active_conversation_id,
+                        )
+
+                        name = str((profile or {}).get("name") or "").strip() if isinstance(profile, dict) else ""
+
+                        recovery_hint = build_previous_consultation_reply(
+                            previous, name
+                        )
                 if recovery_hint:
                     await websocket.send_text(json.dumps({"type": "token", "text": recovery_hint}))
                     await websocket.send_text(json.dumps({"type": "done"}))
@@ -917,6 +944,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 mode=mode,
                 user_name=str((profile or {}).get('name') or '').strip()
                 if isinstance(profile, dict) else '',
+                user_age=profile.get("age") if isinstance(profile, dict) else None,
             )
             elapsed_ms = (_time.perf_counter() - t0) * 1000.0
             if elapsed_ms > LATENCY_WARN_MS:
@@ -954,15 +982,20 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 for m in history[-24:]
                 if m.get("role") in ("user", "assistant")
             ]
-            await asyncio.to_thread(
-                save_chat_session_turn,
-                effective_uid,
-                active_conversation_id,
-                st.active_topic or dst.topic or "",
-                dst.facts or {},
-                norm_turns,
-                turn_t,
-            )
+            from backend.chat.patient_memory import get_patient_session_snapshot
+
+            snapshot = get_patient_session_snapshot(active_conversation_id)
+
+            if snapshot and snapshot["turns"]:
+                await asyncio.to_thread(
+                    save_chat_session_turn,
+                    effective_uid,
+                    active_conversation_id,
+                    snapshot["topic"],
+                    snapshot["facts"],
+                    snapshot["turns"],
+                    turn_t,
+                )
             await websocket.send_text(json.dumps({
                 "type": "usage",
                 "total_user_tokens": user_totals["total_tokens"],
@@ -1072,6 +1105,7 @@ async def _process_chat_message(
     active_conversation_id: str,
     mode: str,
     user_name: str = '',
+    user_age=None,
 ) -> None:
     """Process a chat message through agent or pipeline."""
     assistant_reply_parts: list[str] = []
@@ -1125,6 +1159,15 @@ async def _process_chat_message(
                 )
 
                 selected_patient = identity.patient
+
+                if dialog is not None and selected_patient == "self":
+                    try:
+                        age = int(str(user_age).strip())
+
+                        if 0 <= age <= 120:
+                            dialog.profile_age = age
+                    except (ValueError, TypeError):
+                        pass
                 clinical_history = (
                     list(get_patient_history(
                         active_conversation_id, selected_patient
