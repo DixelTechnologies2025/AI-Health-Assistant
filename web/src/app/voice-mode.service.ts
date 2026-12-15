@@ -66,6 +66,9 @@ export class VoiceModeService {
   private rafId?: number;
   private silenceTimer?: ReturnType<typeof setTimeout>;
   private hasSpoken = false;
+  private noiseFloor = 0.005;
+  private turnController?: AbortController;
+  private playbackTimer?: ReturnType<typeof setTimeout>;
   private speechStartAt = 0;
   private onTranscriptCb?: (text: string) => void;
   private onTurnCompleteCb?: (turn: FamilyVoiceTurnResponse) => void;
@@ -108,10 +111,18 @@ export class VoiceModeService {
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 512;
 
-      this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
+      this.processor = this.audioCtx.createScriptProcessor(2048, 1, 1);
       this.processor.onaudioprocess = (e) => {
         if (this.state() === 'listening') {
           this.pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+          if (!this.hasSpoken) {
+            const keep = Math.ceil(
+              e.inputBuffer.sampleRate * 0.6 / e.inputBuffer.length
+            );
+            while (this.pcmChunks.length > keep) {
+              this.pcmChunks.shift();
+            }
+          }
         }
       };
 
@@ -136,7 +147,9 @@ export class VoiceModeService {
     this.pcmChunks = [];
     this.liveInterimTranscript.set('');
     this.state.set('listening');
-    this.startLiveCaptions();
+    this.noiseFloor = 0.005;
+    this.stream.getAudioTracks().forEach(t => t.enabled = true);
+    this.stopLiveCaptions();
     this.monitorVolume();
   }
 
@@ -215,7 +228,14 @@ export class VoiceModeService {
       const rms = Math.sqrt(sum / data.length);
       this.audioLevel.set(Math.min(100, Math.round(rms * 400)));
 
-      if (rms > 0.022) {
+      const threshold = Math.max(
+        0.009, Math.min(0.035, this.noiseFloor * 2.5)
+      );
+      if (!this.hasSpoken && rms < threshold) {
+        this.noiseFloor = this.noiseFloor * 0.97 + rms * 0.03;
+      }
+
+      if (rms > threshold) {
         if (!this.hasSpoken) {
           this.hasSpoken = true;
           this.speechStartAt = Date.now();
@@ -237,7 +257,7 @@ export class VoiceModeService {
               }
               void this.transcribeAndSend(wavBlob);
             }
-          }, 650);
+          }, 550);
         }
       }
       this.rafId = requestAnimationFrame(tick);
@@ -334,7 +354,16 @@ export class VoiceModeService {
     try {
       const audio = this.activeAudio ?? new Audio();
       this.activeAudio = audio;
+      this.stream?.getAudioTracks().forEach(t => t.enabled = false);
       audio.src = `data:${mime || 'audio/mpeg'};base64,${base64}`;
+
+      this.playbackTimer = setTimeout(() => {
+        if (this.active() && reqId === this.speakRequestId &&
+            this.state() === 'speaking') {
+          audio.pause();
+          this.startListening();
+        }
+      }, Math.max(20000, fallbackText.length * 120));
       audio.onended = () => {
         if (this.active() && this.state() === 'speaking') {
           this.startListening();
@@ -367,17 +396,28 @@ export class VoiceModeService {
       form.append('language', this.selectedVoiceId().startsWith('te_') ? 'Telugu' : 'simple English');
 
       const token = this.getAuthToken();
+      const controller = new AbortController();
+      this.turnController = controller;
+      const startedAt = performance.now();
+      const timeout = setTimeout(() => controller.abort(), 45000);
+
       const res = await fetch(`${API_BASE}/api/family-voice/voice-turn`, {
+        signal: controller.signal,
         method: 'POST',
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: form,
-      });
+      }).finally(() => clearTimeout(timeout));
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
         throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 120)}`);
       }
       const turn = (await res.json()) as FamilyVoiceTurnResponse;
-      if (!this.active()) return;
+      if (!this.active() || controller.signal.aborted ||
+          this.turnController !== controller ||
+          this.state() !== 'processing') return;
+
+      console.info('[CarePulse Voice] API response ms:',
+        Math.round(performance.now() - startedAt));
 
       const text = (turn.transcript || '').trim();
       const meaningful = text.replace(/[.,!??\-_'"\s]/g, '');
@@ -414,13 +454,14 @@ export class VoiceModeService {
         }, 2600);
       }
     } catch (err) {
+      if (!this.active() || this.state() !== 'processing') return;
       const msg = err instanceof Error ? err.message : 'Voice request failed';
       this.errorMessage.set(`Voice error (${msg}). Retrying...`);
       setTimeout(() => {
-        if (this.active()) {
+        if (this.active() && this.state() === 'processing') {
           this.startListening();
         }
-      }, 2000);
+      }, 1000);
     }
   }
 
@@ -729,6 +770,9 @@ export class VoiceModeService {
   }
 
   private stopRecordingOnly(): void {
+    this.turnController?.abort();
+    this.turnController = undefined;
+    this.stream?.getAudioTracks().forEach(t => t.enabled = false);
     this.stopLiveCaptions();
     this.clearTimers();
     this.pcmChunks = [];
@@ -736,7 +780,13 @@ export class VoiceModeService {
 
   private stopPlaybackOnly(): void {
     this.speakRequestId++;
+    if (this.playbackTimer) {
+      clearTimeout(this.playbackTimer);
+      this.playbackTimer = undefined;
+    }
     if (this.activeAudio) {
+      this.activeAudio.onended = null;
+      this.activeAudio.onerror = null;
       this.activeAudio.pause();
       this.activeAudio.removeAttribute('src');
     }
