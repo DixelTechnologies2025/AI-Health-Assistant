@@ -58,9 +58,297 @@ def run_unified_turn(
     history: Optional[list] = None,
 ) -> UnifiedFlowResult:
     norm_raw = normalize_spoken_health_text(raw_text)
+
+    import re as _intent_re
+
+    language_fixes = [
+        (r"\biam\b", "I am"),
+        (r"\bihave\b", "I have"),
+        (r"\bheadche\b", "headache"),
+        (r"\bfevr\b", "fever"),
+        (r"\byestraday\b", "yesterday"),
+        (r"\bremedis\b", "remedies"),
+        (r"\bremidies\b", "remedies"),
+        (r"\bwhat i am eat\b", "what should I eat"),
+        (r"\bwhat i eat\b", "what should I eat"),
+        (r"\bdo you know name\b", "do you know my name"),
+        (r"\btell my name\b", "tell me my name"),
+    ]
+
+    for pattern, replacement in language_fixes:
+        norm_raw = _intent_re.sub(
+            pattern, replacement, norm_raw,
+            flags=_intent_re.I
+        )
+
+    simple_intent = norm_raw.lower().strip(" .!?")
+
+    food_requests = {
+        "i am hungry": "suggest food",
+        "hungry": "suggest food",
+        "tell food": "suggest food",
+        "tell me food": "suggest food",
+        "tell food in home": "suggest homemade food",
+        "home food": "suggest homemade food",
+        "what food": "what food should I eat",
+        "food please": "suggest food",
+    }
+
+    norm_raw = food_requests.get(simple_intent, norm_raw)
+
+    if (
+        allow_direct_shortcuts
+        and not st.topic
+        and not fallback_topic
+        and not st.facts
+        and not st.pending
+        and getattr(st, "active_patient_identity", "self") == "self"
+        and norm_raw.lower().strip(" .!?") in {
+            "suggest food",
+            "suggest homemade food",
+            "what should i eat",
+            "what food should i eat",
+        }
+    ):
+        meals = {
+            "morning": "Try homemade idli, upma or oats.",
+            "afternoon": "Try rice with dal and vegetables.",
+            "evening": "Try poha, fruit or homemade upma.",
+            "night": "Try chapati with dal or soft khichdi.",
+        }
+
+        reply = meals[_time_slot_ist()]
+
+        return UnifiedFlowResult(
+            norm_raw, reply, "", True, None, st.topic
+        )
+
+
+
+
     cur_topic = getattr(st, "topic", None) or fallback_topic
 
     from backend.chat.fever_safety import high_fever_reply
+
+
+
+    pending_correction = st.facts.get("_temp_correction")
+
+    if cur_topic == "fever" and pending_correction:
+        confirmation = permission_answer(norm_raw)
+
+        if confirmation == "yes":
+            st.facts["temp"] = pending_correction
+            st.facts.pop("_temp_correction", None)
+            st.facts.pop("_high_fever_alert", None)
+
+            st.topic = "fever"
+            st.stage = "triage"
+            st.pending = "assoc"
+            st.next_question = "Do you have any other symptoms?"
+
+            display_temp = (
+                pending_correction[:-1]
+                + chr(176)
+                + pending_correction[-1]
+            )
+
+            reply = (
+                f"Thanks for confirming {display_temp}. "
+                + st.next_question
+            )
+
+            return UnifiedFlowResult(
+                norm_raw, reply, "", True, None, "fever"
+            )
+
+        if confirmation == "no":
+            st.facts.pop("_temp_correction", None)
+            st.stage = "done"
+            st.pending = None
+            st.next_question = ""
+
+            reply = (
+                "The earlier high reading may still be valid. "
+                "Please seek urgent medical care now."
+            )
+
+            return UnifiedFlowResult(
+                norm_raw, reply, "", True, None, "fever"
+            )
+
+    correction = _intent_re.fullmatch(
+        r"(?:no|not|sorry|actually)[,\s]+"
+        r"(?:(?:its|it's|it is|my temperature is)\s+)?"
+        r"(\d{2,3}(?:\.\d+)?)\s*"
+        r"(?:\u00b0\s*)?(f|c|fahrenheit|celsius)?",
+        norm_raw.lower().strip(" .!?"),
+    )
+
+    if correction and cur_topic == "fever":
+        value = float(correction.group(1))
+        unit = correction.group(2)
+
+        if not unit:
+            if 95 <= value <= 115:
+                unit = "f"
+            elif 35 <= value <= 46:
+                unit = "c"
+
+        if unit:
+            unit = unit[0].upper()
+            reading = f"{value:g}{unit}"
+            fahrenheit = (
+                value * 9 / 5 + 32
+                if unit == "C" else value
+            )
+
+            if 95 <= fahrenheit <= 115:
+                warning = high_fever_reply(
+                    "temperature " + reading,
+                    topic="fever",
+                    pending="temp",
+                )
+
+                if warning:
+                    st.facts["temp"] = reading
+                    st.facts["_high_fever_alert"] = True
+                    st.facts.pop("_temp_correction", None)
+                    st.stage = "done"
+                    st.pending = None
+                    st.next_question = ""
+
+                    return UnifiedFlowResult(
+                        norm_raw, warning, "", True, None, "fever"
+                    )
+
+                previous = str(st.facts.get("temp", ""))
+
+                previous_warning = high_fever_reply(
+                    "temperature " + previous,
+                    topic="fever",
+                    pending="temp",
+                )
+
+                if previous_warning or st.facts.get("_high_fever_alert"):
+                    st.facts["_temp_correction"] = reading
+                    st.next_question = (
+                        f"Was the earlier high reading a mistake, "
+                        f"and is {reading} the correct reading?"
+                    )
+
+                    reply = (
+                        st.next_question +
+                        " If the earlier very high reading was real, "
+                        "please seek urgent medical care."
+                    )
+
+                    return UnifiedFlowResult(
+                        norm_raw, reply, "", True, None, "fever"
+                    )
+
+                st.facts["temp"] = reading
+                st.topic = "fever"
+                st.pending = "assoc"
+                st.stage = "triage"
+                st.next_question = "Do you have any other symptoms?"
+
+                return UnifiedFlowResult(
+                    norm_raw,
+                    f"Got it, {reading}. " + st.next_question,
+                    "", True, None, "fever"
+                )
+
+
+
+    hypothetical_fever = _intent_re.fullmatch(
+        r"(?:what should i eat|what should i do|"
+        r"what food should i eat) if i have (?:a )?fever"
+        r"\s*(?:of\s*)?"
+        r"(\d{2,3}(?:\.\d+)?)\s*"
+        r"(?:\u00b0\s*)?(f|c|fahrenheit|celsius)?",
+        norm_raw.lower().strip(" .!?"),
+    )
+
+    if hypothetical_fever:
+        value = float(hypothetical_fever.group(1))
+        unit = hypothetical_fever.group(2)
+
+        if not unit:
+            unit = "c" if 35 <= value <= 46 else "f"
+
+        reading = f"{value:g}{unit[0].upper()}"
+
+        warning = high_fever_reply(
+            "temperature " + reading,
+            topic="fever",
+            pending="temp",
+        )
+
+        if warning:
+            reply = "If that is your actual temperature, " + (
+                "please seek medical care promptly."
+            ) + " " + warning
+        else:
+            reply = (
+                "If you have a fever, try light meals and "
+                "drink water if allowed."
+            )
+
+        return UnifiedFlowResult(
+            norm_raw, reply, "", True, None, st.topic
+        )
+
+    reported_temp = _intent_re.search(
+        r"\b(?:i have (?:a )?fever|my fever|my temperature|my temp)"
+        r"\s*(?:(?:is|its|it's|it is|of)\s*)?"
+        r"(\d{2,3}(?:\.\d+)?)\s*"
+        r"(?:\u00b0\s*)?"
+        r"(fahrenheit|celsius|f\b|c\b)?"
+        r"(?![\d.])",
+        norm_raw.lower(),
+    )
+
+    if reported_temp:
+        value = float(reported_temp.group(1))
+        unit = reported_temp.group(2)
+
+        if not unit:
+            if 95 <= value <= 115:
+                unit = "f"
+            elif 35 <= value <= 46:
+                unit = "c"
+
+        if unit:
+            unit = unit[0].upper()
+            fahrenheit = (
+                value * 9 / 5 + 32
+                if unit == "C" else value
+            )
+
+            if 95 <= fahrenheit <= 115:
+                reading = f"{value:g}{unit}"
+
+                warning = high_fever_reply(
+                    "temperature " + reading,
+                    topic="fever",
+                    pending="temp",
+                )
+
+                if warning:
+                    if st.topic != "fever":
+                        st.facts = {}
+
+                    st.topic = "fever"
+                    st.facts["temp"] = reading
+                    st.facts["_high_fever_alert"] = True
+                    st.pending = None
+                    st.stage = "done"
+                    st.next_question = ""
+
+                    return UnifiedFlowResult(
+                        norm_raw, warning, "", True, None, "fever"
+                    )
 
     fever_warning = high_fever_reply(
         norm_raw,
@@ -86,6 +374,8 @@ def run_unified_turn(
         st.pending = "temp"
 
         extract_facts(norm_raw, st)
+        st.facts["_high_fever_alert"] = True
+
 
         st.pending = None
         st.next_question = None
@@ -238,11 +528,37 @@ def run_unified_turn(
         if intent_kind == "smalltalk" and direct_ans:
             return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
         if intent_kind == "action_query" and direct_ans:
+
+            if (
+                reported_temp
+                and resolved_topic == "fever"
+                and unit
+                and 95 <= fahrenheit <= 115
+            ):
+                if st.topic != "fever":
+                    st.facts = {}
+
+                st.facts["temp"] = reading
+
+
             st.topic = resolved_topic or st.topic
             st.stage = "confirm_food"
             st.pending = None
             return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
         if intent_kind in ("food_query", "remedy_query") and direct_ans:
+
+            if (
+                reported_temp
+                and resolved_topic == "fever"
+                and unit
+                and 95 <= fahrenheit <= 115
+            ):
+                if st.topic != "fever":
+                    st.facts = {}
+
+                st.facts["temp"] = reading
+
+
             st.topic = resolved_topic or st.topic
             st.stage = "done"
             st.pending = None
@@ -264,6 +580,57 @@ def run_unified_turn(
             st.extras = []
             st.pending = None
             st.advised = False
+
+
+    permission = permission_answer(norm_raw)
+    current_stage = getattr(st, "stage", None)
+
+    if (
+        enable_deterministic_stages
+        and allow_direct_shortcuts
+        and permission in ("yes", "no")
+        and current_stage in (
+            "confirm_solution",
+            "confirm_food",
+            "confirm_remedy",
+        )
+    ):
+        tkey = st.topic or fallback_topic or "general"
+        st.pending = None
+
+        if current_stage == "confirm_solution":
+            st.stage = "confirm_food"
+            st.next_question = "Shall I suggest some food?"
+
+            if permission == "yes":
+                advice = SOLUTION_TEXT.get(
+                    tkey, SOLUTION_TEXT["general"]
+                )
+                reply = advice + " " + st.next_question
+            else:
+                reply = "Okay. " + st.next_question
+
+        elif current_stage == "confirm_food":
+            st.stage = "confirm_remedy"
+            st.next_question = "Shall I suggest a home remedy?"
+
+            if permission == "yes":
+                reply = _pick_time_food(tkey) + " " + st.next_question
+            else:
+                reply = "Okay. " + st.next_question
+
+        else:
+            st.stage = "done"
+            st.next_question = ""
+
+            if permission == "yes":
+                reply = _pick_single_remedy(tkey)
+            else:
+                reply = "Okay, take care!"
+
+        return UnifiedFlowResult(
+            norm_raw, reply, "", True, None, st.topic
+        )
 
     prev_stage = getattr(st, "stage", None)
     norm, dialog_notes, in_scope = prepare_turn(norm_raw, st)
@@ -300,7 +667,7 @@ def run_unified_turn(
             from backend.chat.patient_identity import patient_intake_question
 
             patient = getattr(st, "active_patient_identity", "self")
-            ack = "I'm sorry you're dealing with that." if not st.facts else "Got it."
+            ack = "Sorry to hear that." if not st.facts else "Got it."
 
             if patient != "self" and not st.facts:
                 ack = f"I'm sorry your {patient} is dealing with that."
@@ -318,7 +685,7 @@ def run_unified_turn(
                 )
             return UnifiedFlowResult(
                 norm,
-                f"{prob} Would you like me to share the solution?",
+                f"{prob} Shall I tell you what to do?",
                 dialog_notes,
                 True,
                 None,
@@ -340,7 +707,7 @@ def run_unified_turn(
             sol = SOLUTION_TEXT.get(tkey, SOLUTION_TEXT["general"])
             return UnifiedFlowResult(
                 norm,
-                f"{sol} Would you like a time-based food suggestion?",
+                f"{sol} Shall I suggest some food?",
                 dialog_notes,
                 True,
                 None,
@@ -353,7 +720,7 @@ def run_unified_turn(
             if is_no:
                 return UnifiedFlowResult(
                     norm,
-                    "Okay, no food suggestions. Would you like one simple home remedy?",
+                    "Okay, no food suggestions. Shall I suggest a home remedy?",
                     dialog_notes,
                     True,
                     None,
@@ -362,7 +729,7 @@ def run_unified_turn(
             meal = _pick_time_food(tkey)
             return UnifiedFlowResult(
                 norm,
-                f"{meal} Would you like one simple home remedy as well?",
+                f"{meal} Shall I suggest a home remedy?",
                 dialog_notes,
                 True,
                 None,

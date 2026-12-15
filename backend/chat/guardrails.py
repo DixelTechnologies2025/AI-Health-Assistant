@@ -95,13 +95,13 @@ EMERGENCY_PATTERNS = [
     # High fever emergency
     # Explicit high temperature with Fahrenheit units.
     re.compile(
-        r"\b10[4-9](?:\.\d+)?\s*"
+        r"\b(?:10[4-9]|11[0-5])(?:\.\d+)?\s*"
         r"(?:degrees?\s*)?(?:\u00b0\s*)?(?:f|fahrenheit)\b"
     ),
 
     # Explicit high temperature with Celsius units.
     re.compile(
-        r"\b4[0-3](?:\.\d+)?\s*"
+        r"\b4[0-6](?:\.\d+)?\s*"
         r"(?:degrees?\s*)?(?:\u00b0\s*)?(?:c|celsius)\b"
     ),
 
@@ -110,7 +110,7 @@ EMERGENCY_PATTERNS = [
         r"\b(?:fever|temperature|body temperature)"
         r"\s*(?:reading|level)?\s*"
         r"(?:is|was|of|at|:|=)?\s*"
-        r"10[4-9](?:\.\d+)?\b"
+        r"(?:10[4-9]|11[0-5])(?:\.\d+)?\b"
         r"(?!\s*(?:mg\s*/\s*dl|mmol\s*/\s*l))"
     ),
 ]

@@ -304,6 +304,18 @@ async def generate_voice_turn_reply(
     )
 
     if not safety.allowed:
+        if safety.is_emergency:
+            try:
+                from backend.chat.patient_memory import remember_emergency_fever
+                remember_emergency_fever(
+                    session_id,
+                    raw_text,
+                    safety.reply_text,
+                    name=user_name,
+                )
+            except Exception:
+                pass
+
         return (
             raw_text,
             safety.reply_text,

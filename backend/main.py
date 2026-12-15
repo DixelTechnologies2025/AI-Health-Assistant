@@ -1149,6 +1149,18 @@ async def _process_chat_message(
 
             if not safety.allowed:
                 answer = safety.reply_text
+
+                if safety.is_emergency:
+                    try:
+                        from backend.chat.patient_memory import remember_emergency_fever
+                        remember_emergency_fever(
+                            active_conversation_id,
+                            question,
+                            answer,
+                            name=user_name,
+                        )
+                    except Exception:
+                        pass
             elif detect_emergency_symptoms(question):
                 answer = EMERGENCY_REPLY
             elif not gr_res.allowed and gr_res.category in {"self_harm", "emergency", "prescription", "medication_safety"}:

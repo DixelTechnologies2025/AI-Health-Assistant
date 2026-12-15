@@ -96,21 +96,21 @@ TIME_FOOD_BY_TOPIC: dict[str, dict[str, str]] = {
 }
 
 SINGLE_REMEDY_BY_TOPIC: dict[str, str] = {
-    "fever": "One simple remedy: place a cool, damp cloth on your forehead for 10 minutes and rest.",
-    "headache": "One simple remedy: rest your eyes in a dark room with a cool cloth on your forehead.",
-    "cold_cough": "One simple remedy: inhale warm steam for 5 minutes or gargle with warm salt water.",
-    "stomach": "One simple remedy: sip warm water slowly or take plain buttermilk with roasted cumin.",
-    "diabetes": "One simple habit: take a gentle 10-minute walk after your meal to steady blood sugar.",
-    "skin": "One simple remedy: apply a cool damp compress or plain aloe vera gel on the itchy area.",
-    "eye": "One simple remedy: rest away from screens and place a clean cool cloth over closed eyes.",
-    "bp": "One simple remedy: sit quietly and take slow, deep breaths for 5 minutes to relax.",
-    "body_pain": "One simple remedy: apply a warm compress to the aching muscles for 10 minutes and rest.",
+    'fever': 'Rest, wear light clothes and drink water if you have no fluid restrictions.',
+    'headache': 'Rest in a quiet, dim room and drink water if allowed.',
+    'cold_cough': 'Rest and drink warm fluids if allowed.',
+    'stomach': 'Sip water and eat small, light meals if you can.',
+    'diabetes': "Check your blood sugar and follow your doctor's care plan; home remedies cannot replace treatment.",
+    'skin': 'Avoid scratching and gently clean the affected skin.',
+    'eye': 'Rest your eyes and avoid rubbing them.',
+    'bp': 'Sit quietly and recheck your blood pressure after resting.',
+    'body_pain': 'Rest your sore muscles and avoid heavy activity.',
 }
 
 ACTION_SOLUTION_BY_TOPIC: dict[str, str] = {
     "fever": "rest in a cool room, sip water or ORS often, and use a lukewarm sponge; see a doctor if fever crosses 103°F or lasts over 3 days.",
     "headache": "rest in a quiet, dim room, drink plenty of plain water, and avoid screens; see a doctor if it is sudden, severe, or lasts over 2 days.",
-    "cold_cough": "rest well, sip warm fluids often, and inhale warm steam; see a doctor if high fever, wheezing, or trouble breathing develops.",
+    "cold_cough": "rest well, sip warm fluids if allowed; see a doctor if high fever, wheezing, or trouble breathing develops.",
     "stomach": "sip water or ORS in small amounts, eat only light bland food, and rest; see a doctor for severe pain, repeated vomiting, or dehydration.",
     "diabetes": "check blood sugar, keep meal timing steady with high-fiber foods, and stay hydrated; consult a doctor if readings stay persistently high or low.",
     "skin": "keep the area clean and cool, avoid scratching or triggers, and wear loose cotton; seek urgent care if swelling or spreading rash appears.",
@@ -120,42 +120,15 @@ ACTION_SOLUTION_BY_TOPIC: dict[str, str] = {
 }
 
 PROBLEM_BY_TOPIC: dict[str, str] = {
-    "fever": (
-        "A fever is usually the body fighting a viral infection like seasonal flu or a mild bacterial infection. "
-        "See a doctor if it crosses 103°F or lasts over 3 days."
-    ),
-    "headache": (
-        "A headache is most often linked to tension, dehydration, poor sleep, eye strain, or sinus pressure. "
-        "See a doctor urgently if it is sudden and severe or comes with fever or stiff neck."
-    ),
-    "cold_cough": (
-        "Cold and cough are commonly caused by a viral upper respiratory infection or throat irritation. "
-        "See a doctor if you get a high fever, chest pain, or trouble breathing."
-    ),
-    "stomach": (
-        "Stomach pain, gas, or loose motions are commonly caused by acidity, indigestion, or a mild stomach bug. "
-        "Seek medical care for severe pain, persistent vomiting, or dehydration."
-    ),
-    "diabetes": (
-        "Fluctuating blood sugar can cause tiredness, frequent thirst, or dizziness and needs steady meal timing. "
-        "Consult your doctor if readings stay persistently high or very low."
-    ),
-    "skin": (
-        "Skin itching or rashes are commonly caused by a contact allergy, heat rash, or dry skin irritation. "
-        "Get urgent care if a rash spreads fast or causes lip or face swelling."
-    ),
-    "eye": (
-        "Redness or eye irritation is commonly caused by dryness, screen strain, allergy, or viral conjunctivitis. "
-        "See an eye doctor promptly for severe pain or blurred vision."
-    ),
-    "bp": (
-        "Blood pressure shifts can be linked to stress, high salt intake, dehydration, or missed medication. "
-        "Seek medical care if readings stay very high or come with chest pain or dizziness."
-    ),
-    "body_pain": (
-        "Body or muscle pain is commonly linked to viral fatigue, dehydration, or physical strain. "
-        "See a doctor if pain is severe, localized with swelling, or lasts several days."
-    ),
+    'fever': 'Fever can be caused by infections or other health problems; the exact cause needs more information.',
+    'headache': 'Headaches can be caused by stress, poor sleep, dehydration or other health problems.',
+    'cold_cough': 'Cough and cold symptoms may come from infections, allergies or irritation.',
+    'stomach': 'Stomach problems may come from indigestion, infections or other causes.',
+    'diabetes': 'Blood sugar changes can be related to food, illness, activity or medicines.',
+    'skin': 'Skin problems may come from allergies, irritation or infections.',
+    'eye': 'Eye problems may come from irritation, allergies, infection or other causes.',
+    'bp': 'Blood pressure can change due to stress, activity, medicines or health problems.',
+    'body_pain': 'Body pain may come from muscle strain, infections or other health problems.',
 }
 
 _FOOD_Q_RE = re.compile(

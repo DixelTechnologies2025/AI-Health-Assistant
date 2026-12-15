@@ -108,3 +108,78 @@ def get_patient_session_snapshot(session_id: str):
                 for item in get_patient_history(session_id, patient)
             ],
         }
+
+
+def remember_emergency_fever(
+    session_id, text, reply, name=None
+):
+    """Save explicit current self-reported high fever safely."""
+    import re
+    from backend.chat.fever_safety import high_fever_reply
+    from backend.chat.patient_history import append_patient_turn
+
+    clean = text.lower().strip()
+
+    match = re.fullmatch(
+        r"(?:i have (?:a )?fever|my fever|my temperature)"
+        r"\s*(?:(?:is|its|it's|it is|of)\s*)?"
+        r"(\d{2,3}(?:\.\d+)?)\s*"
+        r"(?:\u00b0\s*)?"
+        r"(fahrenheit|celsius|f|c)?"
+        r"(?:\s+(?:now|suggest food|suggest home remedy|"
+        r"what should i eat|what should i do))?",
+        clean.rstrip(" .!?"),
+    )
+
+    if not match:
+        return False
+
+    value = float(match.group(1))
+    unit = match.group(2)
+
+    if not unit:
+        if 95 <= value <= 115:
+            unit = "f"
+        elif 35 <= value <= 46:
+            unit = "c"
+        else:
+            return False
+
+    unit = unit[0].upper()
+    reading = f"{value:g}{unit}"
+    fahrenheit = value * 9 / 5 + 32 if unit == "C" else value
+
+    if not 104 <= fahrenheit <= 115:
+        return False
+
+    if not high_fever_reply(
+        "temperature " + reading,
+        topic="fever",
+        pending="temp",
+    ):
+        return False
+
+    with _MEMORY_LOCK:
+        identity, state = select_patient_state(
+            session_id, "I have fever", name=name
+        )
+
+        if state is None or identity.patient != "self":
+            return False
+
+        if state.topic != "fever":
+            state.facts = {}
+
+        state.topic = "fever"
+        state.facts["temp"] = reading
+        state.facts["_high_fever_alert"] = True
+        state.facts.pop("_temp_correction", None)
+        state.stage = "done"
+        state.pending = None
+        state.next_question = ""
+
+        append_patient_turn(
+            session_id, identity.patient, text, reply
+        )
+
+    return True

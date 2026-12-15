@@ -117,18 +117,18 @@ LABEL = {
 }
 
 SLOT_ASK = {
-    "since": "Since when do you have it?",
+    "since": "When did it start?",
     "temp": "What is your temperature?",
     "reading": "What was your last sugar reading?",
     "where": "Which part of the body is it on?",
-    "assoc": "Are you having any other symptoms with it?",
+    "assoc": "Do you have any other symptoms?",
     "detail": "Can you describe the main symptom briefly?",
 }
 SLOT_ASK_BY_TOPIC = {
-    ("fever", "since"): "Since when do you have the fever?",
+    ("fever", "since"): "When did your fever start?",
     ("fever", "temp"): "What is your temperature right now?",
-    ("fever", "assoc"): "Are you having any body pain, chills, or sore throat?",
-    ("headache", "since"): "Since when do you have the headache?",
+    ("fever", "assoc"): "Do you have body pain, chills, or a sore throat?",
+    ("headache", "since"): "When did your headache start?",
     ("headache", "detail"): "Is the pain on one side, forehead, or all over?",
     ("headache", "assoc"): "Do you have any nausea, eye strain, or light sensitivity?",
     ("diabetes", "reading"): "What was your last sugar reading, fasting or after food?",
@@ -137,13 +137,13 @@ SLOT_ASK_BY_TOPIC = {
     ("stomach", "detail"): "Is it mostly acidity, gas, stomach pain, or loose motion?",
     ("stomach", "assoc"): "Did it start after spicy or outside food, or do you have nausea?",
     ("skin_allergy", "where"): "Which part of the body has the skin allergy?",
-    ("skin_allergy", "since"): "Since when do you have it?",
+    ("skin_allergy", "since"): "When did it start?",
     ("skin_allergy", "assoc"): "Is it itching or swelling, or did you use a new soap or food?",
     ("eye_problem", "since"): "Since when do you have this eye problem?",
     ("eye_problem", "detail"): "Are your eyes red, watery, itchy, painful, or blurry?",
     ("eye_problem", "assoc"): "Did you have heavy screen time, dust exposure, or discharge?",
     ("skin", "where"): "Which part of the skin is affected?",
-    ("skin", "since"): "Since when do you have it?",
+    ("skin", "since"): "When did it start?",
     ("skin", "assoc"): "Is it itching, burning, or spreading?",
     ("cold_cough", "since"): "Since when do you have the cough or cold?",
     ("cold_cough", "detail"): "Is the cough dry or with phlegm?",
@@ -164,14 +164,14 @@ FOOD_REQUIRED = {"fever": ["temp"]}
 
 PROBLEM_SUMMARY = {
     "fever": "With fever alone, the cause is not yet clear.",
-    "diabetes": "This points to a blood sugar fluctuation that needs steady routine care.",
-    "headache": "This sounds like a tension or strain-related headache.",
-    "skin_allergy": "This looks like a localized contact or allergic skin reaction.",
-    "stomach": "This sounds like acute gastritis or indigestion.",
-    "eye_problem": "This sounds like mild eye irritation or strain.",
-    "skin": "This looks like a localized skin irritation.",
-    "cold_cough": "This sounds like a common upper respiratory cold and cough.",
-    "general": "This sounds like a mild acute health issue that needs rest and monitoring.",
+    "diabetes": "Your symptoms may be related to blood sugar, but more information is needed.",
+    "headache": "Headaches can be caused by stress, dehydration, or other health problems.",
+    "skin_allergy": "Skin symptoms may be caused by an allergy or irritation.",
+    "stomach": "Stomach problems can have several causes, including indigestion.",
+    "eye_problem": "Eye symptoms can have several causes, including irritation or infection.",
+    "skin": "Skin symptoms can have several causes, and the exact cause is unclear.",
+    "cold_cough": "Cough and cold symptoms can have several causes, including infections.",
+    "general": "There are several possible causes, and I cannot confirm the cause yet.",
 }
 
 SOLUTION_TEXT = {
@@ -238,15 +238,15 @@ TIME_FOOD_BY_TOPIC = {
 }
 
 SINGLE_REMEDY = {
-    "fever": "One simple remedy: place a cool, damp cotton cloth on your forehead for 10 minutes to bring down heat comfortably.",
-    "diabetes": "One simple remedy: soak 1 teaspoon of fenugreek (methi) seeds overnight and drink the water in the morning.",
-    "headache": "One simple remedy: place a cool damp cloth on your forehead and rest your eyes in a dark room for 15 minutes.",
-    "skin_allergy": "One simple remedy: hold a clean, cool damp cloth gently over the itchy skin for 10 minutes to calm redness.",
-    "stomach": "One simple remedy: sip warm water boiled with half a teaspoon of crushed jeera (cumin) after meals.",
-    "eye_problem": "One simple remedy: close your eyes and rest a clean, cool damp cotton pad over your eyelids for 10 minutes.",
-    "skin": "One simple remedy: apply a thin layer of pure soothing aloe vera gel on clean, dry skin.",
-    "cold_cough": "One simple remedy: inhale plain warm steam for 5 minutes or gargle with warm salt water.",
-    "general": "One simple remedy: sip warm water slowly and rest quietly for 20 minutes.",
+    'fever': 'Rest, wear light clothes and drink water if you have no fluid restrictions.',
+    'diabetes': "Check your blood sugar and follow your doctor's care plan; home remedies cannot replace treatment.",
+    'headache': 'Rest in a quiet, dim room and drink water if allowed.',
+    'skin_allergy': 'Place a clean, cool cloth on the itchy skin.',
+    'stomach': 'Sip water and eat small, light meals if you can.',
+    'eye_problem': 'Rest your eyes and avoid rubbing them.',
+    'skin': 'Avoid scratching and gently clean the affected skin.',
+    'cold_cough': 'Rest and drink warm fluids if allowed.',
+    'general': 'Rest and drink water if you have no fluid restrictions.',
 }
 
 TIPS = {k: [v] for k, v in SOLUTION_TEXT.items()}
@@ -748,7 +748,7 @@ def prepare_turn(user_text: str, state: DialogState):
         state.advice_now = True
         state.advised = True
         state.stage = "confirm_remedy"
-        q = "Would you like one simple home remedy as well?"
+        q = "Shall I suggest a home remedy?"
         state.next_question = q
         notes.append(_format_note(f'give ONLY this single time-based food suggestion: "{meal}" (do not add extra foods)', q))
         return norm, "\n".join(notes), True
@@ -781,7 +781,7 @@ def prepare_turn(user_text: str, state: DialogState):
             elif extra_label:
                 instr = f"acknowledge the {extra_label} gently in a few words"
             elif first_mention:
-                instr = 'express brief warmth like "Oh no, I am sorry you are dealing with that"'
+                instr = 'express brief warmth like "Sorry to hear that"'
             elif answering:
                 instr = "acknowledge briefly in two words"
             else:
@@ -797,7 +797,7 @@ def prepare_turn(user_text: str, state: DialogState):
         prob = PROBLEM_SUMMARY.get(topic_key, PROBLEM_SUMMARY["general"])
         if topic_key == "fever" and state.facts.get("associated") and str(state.facts.get("associated")).lower() not in ("no", "none"):
             prob = "Fever can have several causes, including infections. The exact cause cannot be confirmed from symptoms alone."
-        q = "Would you like me to share the solution?"
+        q = "Shall I tell you what to do?"
         state.next_question = q
         notes.append(_format_note(f'state the likely problem clearly in 1 line: "{prob}"', q))
         return norm, "\n".join(notes), True
@@ -834,7 +834,7 @@ def prepare_turn(user_text: str, state: DialogState):
         state.advice_now = True
         state.advised = True
         state.stage = "confirm_food"
-        q = "Would you like a time-based food suggestion?"
+        q = "Shall I suggest some food?"
         state.next_question = q
         notes.append(_format_note(f'share this concise solution: "{sol}"', q))
         return norm, "\n".join(notes), True
@@ -844,14 +844,14 @@ def prepare_turn(user_text: str, state: DialogState):
         topic_key = state.topic or "general"
         if is_no:
             state.stage = "confirm_remedy"
-            q = "Okay, no food suggestions. Would you like one simple home remedy?"
+            q = "Okay, no food suggestions. Shall I suggest a home remedy?"
             state.next_question = q
             notes.append(_format_note("acknowledge politely in 2 words without listing foods", q))
             return norm, "\n".join(notes), True
         meal = TIME_FOOD_BY_TOPIC.get(topic_key, TIME_FOOD_BY_TOPIC["general"])[_time_slot_ist()]
         state.advice_now = True
         state.stage = "confirm_remedy"
-        q = "Would you like one simple home remedy as well?"
+        q = "Shall I suggest a home remedy?"
         state.next_question = q
         notes.append(_format_note(f'give ONLY this 1 time-based food suggestion: "{meal}"', q))
         return norm, "\n".join(notes), True
