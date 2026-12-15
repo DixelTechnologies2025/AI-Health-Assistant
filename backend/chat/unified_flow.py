@@ -178,7 +178,7 @@ def run_unified_turn(
             )
 
     correction = _intent_re.fullmatch(
-        r"(?:no|not|sorry|actually)[,\s]+"
+        r"(?:(?:no|not|sorry|actually)[,\s]+)+"
         r"(?:(?:its|it's|it is|my temperature is)\s+)?"
         r"(\d{2,3}(?:\.\d+)?)\s*"
         r"(?:\u00b0\s*)?(f|c|fahrenheit|celsius)?",
@@ -441,6 +441,40 @@ def run_unified_turn(
                     "fever",
                 )
 
+
+    # Recall measurements and locations without calling the LLM.
+    recall_query = norm_raw.lower().strip(" ?!.")
+
+    if allow_direct_shortcuts:
+        recall_key = None
+        recall_label = None
+
+        if cur_topic == "diabetes" and _intent_re.fullmatch(
+            r"(?:what (?:is|was) my (?:last )?(?:blood sugar|sugar reading|glucose reading)|tell me my (?:blood sugar|sugar reading))",
+            recall_query,
+        ):
+            recall_key = "reading"
+            recall_label = "blood sugar reading"
+
+        elif cur_topic == "headache" and _intent_re.fullmatch(
+            r"(?:which side is my headache|which side (?:do i have|is) (?:my )?(?:headache|pain)|where is my headache)",
+            recall_query,
+        ):
+            recall_key = "detail"
+            recall_label = "headache location"
+
+        if recall_key:
+            value = str(st.facts.get(recall_key) or "").strip()
+
+            if value.lower() in ("", "unknown", "not known", "none"):
+                reply = f"I do not have a confirmed {recall_label} yet."
+            else:
+                reply = f"Your last reported {recall_label} was {value}."
+
+            return UnifiedFlowResult(
+                norm_raw, reply, "", True, None, st.topic
+            )
+
     # Answer explicit temperature recall from current patient facts.
     import re
 
@@ -577,6 +611,9 @@ def run_unified_turn(
         current_topic=cur_topic,
     )
 
+    if st.topic == "eye_problem" and resolved_topic == "eye":
+        resolved_topic = st.topic
+
     if allow_direct_shortcuts:
         if intent_kind == "smalltalk" and direct_ans:
             return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
@@ -626,7 +663,8 @@ def run_unified_turn(
         st.stage = "done"
         st.pending = None
     elif getattr(st, "stage", None) == "done":
-        if detect_explicit_topic(norm_raw):
+        new_topic = detect_explicit_topic(norm_raw)
+        if new_topic and new_topic != st.topic:
             st.stage = "triage"
             st.topic = None
             st.facts = {}

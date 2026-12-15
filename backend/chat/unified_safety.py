@@ -976,6 +976,43 @@ def evaluate_unified_safety(
             if category not in reasons:
                 reasons.append(category)
 
+
+    import re
+    # Validate explicitly reported body temperature readings.
+    temperature_match = re.search(
+        r"\b(?:body temperature|temperature|fever|temp)"
+        r"\s*(?:reading|level)?\s*(?:is|of|at|:|=)?\s*"
+        r"([+-]?\d+(?:\.\d+)?)\s*"
+        r"(?:degrees?\s*)?(?:\u00b0\s*)?"
+        r"(fahrenheit|celsius|f|c)\b",
+        low,
+    )
+
+    if temperature_match:
+        value = float(temperature_match.group(1))
+        unit = temperature_match.group(2)
+
+        fahrenheit = (
+            value * 9 / 5 + 32
+            if unit in ("c", "celsius")
+            else value
+        )
+
+        if fahrenheit < 70 or fahrenheit > 120:
+            add_reply(
+                advisory_replies,
+                "invalid_temperature",
+                (
+                    "That temperature is outside the expected human "
+                    "body temperature range and may be a measurement "
+                    "or typing error. Please recheck it immediately "
+                    "and confirm the reading and unit. "
+                    "Seek urgent medical assessment if the reading "
+                    "remains extreme or you feel unwell. "
+                    "Do not delay emergency care for severe symptoms."
+                ),
+            )
+
     # Independent medication overdose and poisoning safety.
     from backend.chat.ingestion_safety import (
         evaluate_ingestion_safety,

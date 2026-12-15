@@ -162,6 +162,39 @@ _ACTION_Q_RE = re.compile(
     re.I,
 )
 
+
+# Expanded natural English question variants.
+_FOOD_Q_RE = re.compile(
+    _FOOD_Q_RE.pattern
+    + r"|\b(?:suggest|recommend|give|tell)\s+(?:me\s+)?(?:some\s+|any\s+|healthy\s+|suitable\s+)?(?:foods?|diet|meals?)\b"
+    + r"|\bwhat\s+i\s+(?:am|can|should)\s+eat\b"
+    + r"|\bwhich\s+foods?\s+(?:can|should)\s+i\s+eat\b",
+    re.I,
+)
+
+_PROBLEM_Q_RE = re.compile(
+    _PROBLEM_Q_RE.pattern
+    + r"|\bwhat\s+(?:could|might|can|would)\s+be\s+(?:the\s+)?(?:reason|cause)\b"
+    + r"|\bwhy\s+(?:is\s+)?(?:this|it)\s+happening\b"
+    + r"|\bwhat\s+(?:is|are)\s+the\s+(?:reason|reasons|causes?)\b",
+    re.I,
+)
+
+_REMEDY_Q_RE = re.compile(
+    _REMEDY_Q_RE.pattern
+    + r"|\b(?:suggest|give|recommend|tell)\s+(?:me\s+)?(?:some\s+|any\s+)?(?:natural\s+|home\s+)?remed(?:y|ies|is)\b"
+    + r"|\b(?:any|natural|home)\s+remedis\b",
+    re.I,
+)
+
+_ACTION_Q_RE = re.compile(
+    _ACTION_Q_RE.pattern
+    + r"|\b(?:tell|give|suggest)\s+(?:me\s+)?(?:the\s+|a\s+|some\s+)?solutions?\b"
+    + r"|\bhow\s+(?:can|do|should)\s+i\s+get\s+relief\b"
+    + r"|\bhow\s+can\s+i\s+feel\s+better\b",
+    re.I,
+)
+
 _SMALLTALK_RULES: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(r"^\s*(?:what\s+(?:are|r)\s+(?:you|u)\s+doing|whatcha\s+doing|what'?s\s+up)\s*[?!.]*\s*$", re.I),
@@ -281,8 +314,18 @@ def resolve_direct_question(
     if _SAFETY_BYPASS_RE.search(clean):
         return None, None, current_topic, None
 
+    # Translate dialogue topics to intent lookup keys.
+    topic_aliases = {
+        "eye_problem": "eye",
+        "eye_problems": "eye",
+        "gastric": "stomach",
+        "cough_cold": "cold_cough",
+    }
+    original_topic = current_topic
+    current_topic = topic_aliases.get(current_topic, current_topic)
+
     explicit = detect_explicit_topic(clean)
-    unlisted = (explicit is None) and _has_unlisted_condition(clean)
+    unlisted = (explicit is None) and not current_topic and _has_unlisted_condition(clean)
     topic = explicit if explicit else (None if unlisted else (current_topic if current_topic in TIME_FOOD_BY_TOPIC else None))
     slot = current_time_slot_ist()
 

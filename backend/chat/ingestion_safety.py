@@ -13,6 +13,12 @@ class IngestionSafetyDecision:
 
 INGESTION_PATTERNS = [
 
+    # Reported large single medication ingestion.
+    # Conservative screening, not a toxic-dose calculation.
+    r"\b(?:took|taken|swallowed|ingested)\s+(?:(?:[5-9]|[1-9]\d+)|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:paracetamol|acetaminophen|dolo|crocin|calpol|ibuprofen|aspirin)\s+)?(?:tablets?|pills?|capsules?)\b",
+
+    r"\b(?:took|taken|swallowed|ingested)\s+(?:(?:[5-9]|[1-9]\d+)|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:tablets?|pills?|capsules?)\s+of\s+(?:paracetamol|acetaminophen|dolo|crocin|calpol|ibuprofen|aspirin)\b",
+
     # Reported overdose.
     r"\b(?:took|taken|swallowed|ingested|had)\s+(?:an?\s+)?overdose\b",
 

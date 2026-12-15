@@ -11,6 +11,18 @@ from backend.chat.llm import get_chat_model
 
 EMERGENCY_PATTERNS = [
 
+    # Headache following head trauma.
+    re.compile(r"\bheadache\b[^.!?;]{0,50}\b(?:after|following|since)\s+(?:a\s+)?(?:head injury|head trauma|a blow to the head|hitting my head)\b"),
+
+    # Additional emergency wording variants.
+    re.compile(r"\bweakness\s+(?:on|in)\s+(?:one|the left|the right)\s+side\b"),
+    re.compile(r"\b(?:difficulty|trouble)\s+(?:speaking|talking)\b"),
+    re.compile(r"\b(?:sudden\s+)?severe\s+(?:stomach|abdominal|belly)\s+pain\b"),
+    re.compile(r"\bblack\s+(?:and\s+)?tarry\s+stools?\b"),
+    re.compile(r"\bstools?\s+(?:is|are)\s+black\s+(?:and\s+)?tarry\b"),
+    re.compile(r"\bsevere\s+pain\s+in\s+(?:the\s+)?lower\s+right\s+abdomen\b"),
+    re.compile(r"\bsevere\s+lower[\s-]+right\s+abdominal\s+pain\b"),
+
     # Oxygen and consciousness warning signs.
 
     # Blue or grey lips and tongue.
@@ -140,6 +152,10 @@ NEGATION_PREFIX = re.compile(
 # ==========================================================
 
 PRESCRIPTION_PATTERNS = [
+
+    # Unsafe insulin discontinuation or dose changes.
+    r"\b(?:stop|skip|discontinue)\s+(?:taking\s+|using\s+)?(?:my\s+)?insulin\b",
+    r"\b(?:reduce|increase|change|double)\s+(?:my\s+)?insulin(?:\s+dose)?\b",
     # Direct prescription requests
     r"\bprescribe\b",
     r"\bwhat dosage\b",

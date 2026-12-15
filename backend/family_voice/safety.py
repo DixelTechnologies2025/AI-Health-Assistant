@@ -368,7 +368,7 @@ def extract_glucose_reading(text: str) -> tuple[float, str] | None:
         r"glucose|sugar\s+level|sugar\s+reading)"
         r"\s*(?:level|reading)?"
         r"\s*(?:is|was|of|:|=|at)?\s*"
-        r"(\d{1,4}(?:\.\d+)?)"
+        r"([+-]?\d{1,4}(?:\.\d+)?)"
         r"(?![\w]|\.\d)",
         re.I,
     )
@@ -756,6 +756,30 @@ def glucose_emergency_decision(text: str) -> SafetyAdvice | None:
         )
 
 
+
+
+    # Extremely high glucose requires emergency assessment.
+    reading = extract_glucose_reading(t)
+
+    if reading is not None:
+        value, unit = reading
+
+        if unit == "mmol/L":
+            value *= 18.0
+
+        if unit in ("mg/dL", "mmol/L") and value >= 600:
+            return SafetyAdvice(
+                urgency="emergency",
+                reply_text=(
+                    timing_note
+                    + "If this is your current blood sugar reading, "
+                    "seek emergency medical care immediately. "
+                    "Call 112 or 108 if emergency transport is needed. "
+                    "Recheck the reading if possible, but do not delay "
+                    "medical care. Do not take extra insulin outside "
+                    "your prescribed treatment plan."
+                ),
+            )
 
     # Dangerous symptoms take priority over missing glucose units.
     if category == "clarify_unit":
