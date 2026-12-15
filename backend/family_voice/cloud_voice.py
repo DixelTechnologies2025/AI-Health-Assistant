@@ -83,6 +83,9 @@ def _get_groq_http_client() -> httpx.AsyncClient:
     return _GROQ_HTTP_CLIENT
 
 
+_STT_COOLDOWN: dict[str, float] = {}
+
+
 async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str = "simple English") -> str:
     """
     Transcribes audio via Groq Whisper without keyword-stuffing prompts (which cause echo hallucinations)
@@ -105,19 +108,48 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
         else "audio/mpeg" if low_fn.endswith(".mp3")
         else "audio/webm"
     )
+    import time
+    import logging
+
     client = _get_groq_http_client()
-    resp = await client.post(
-        "https://api.groq.com/openai/v1/audio/transcriptions",
-        headers={"Authorization": f"Bearer {api_key}"},
-        data={
-            "model": "whisper-large-v3-turbo",
-            "language": iso,
-            "response_format": "verbose_json",
-            "temperature": "0.0",
-        },
-        files={"file": (fname, audio_bytes, mime)},
-    )
-    resp.raise_for_status()
+    logger = logging.getLogger(__name__)
+    resp = None
+
+    for model in ("whisper-large-v3-turbo", "whisper-large-v3"):
+        if _STT_COOLDOWN.get(model, 0) > time.monotonic():
+            continue
+
+        resp = await client.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            data={
+                "model": model,
+                "language": iso,
+                "response_format": "verbose_json",
+                "temperature": "0.0",
+            },
+            files={"file": (fname, audio_bytes, mime)},
+        )
+
+        if resp.status_code == 429:
+            try:
+                retry_after = max(1.0, float(resp.headers.get("retry-after", "60")))
+            except (ValueError, TypeError):
+                retry_after = 60.0
+
+            _STT_COOLDOWN[model] = time.monotonic() + retry_after
+            logger.warning(
+                "[GROQ STT] Rate limited: model=%s cooldown=%s",
+                model, retry_after
+            )
+            continue
+
+        resp.raise_for_status()
+        logger.info("[GROQ STT] Success: model=%s", model)
+        break
+    else:
+        raise RuntimeError("All speech recognition models are cooling down.")
+
     payload = resp.json()
 
     segments = payload.get("segments") or []
