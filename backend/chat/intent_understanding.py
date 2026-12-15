@@ -494,6 +494,60 @@ def is_health_education_question(text: str) -> bool:
     return bool(re.fullmatch(pattern, clean, re.I))
 
 
+
+def interpret_contextual_answer(text, history=None, state=None):
+    """Interpret short positive answers without inventing symptoms."""
+    clean = re.sub(r"\s+", " ", text.lower().replace(chr(8217), "'")).strip(" .!?")
+
+    if not re.fullmatch(
+        r"(?:(?:it is|it's|its|i am|iam|i'm|im|i feel|"
+        r"i am feeling|i'm feeling|feeling|my day is)\s+)?"
+        r"(?:very\s+|much\s+|completely\s+|pretty\s+)?"
+        r"(?:fine|good|great|well|better|healthy|alright|okay)"
+        r"(?:\s+(?:now|today|again|thanks|thank you))?",
+        clean,
+    ):
+        return None
+
+    previous = ""
+    for message in reversed(history or []):
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            previous = str(message.get("content") or "").lower()
+            break
+
+    previous = previous.replace(chr(8217), "'")
+
+    if re.search(r"(?:how.*your day|how.*day.*going)", previous):
+        return "Glad to hear that! Is there anything else on your mind?"
+
+    stage = getattr(state, "stage", None)
+    pending = getattr(state, "pending", None)
+
+    if stage in ("confirm_solution", "confirm_food", "confirm_remedy"):
+        if clean == "okay":
+            return None
+        return "Would you like me to continue with that suggestion?"
+
+    if stage == "triage" and pending:
+        if pending == "temp":
+            return "Glad to hear that. What temperature did you measure, if you know?"
+
+        return (
+            "Thanks for letting me know. Are you feeling better, "
+            "or are your earlier symptoms still present?"
+        )
+
+    if getattr(state, "topic", None) and getattr(
+        state, "active_patient_identity", "self"
+    ) != "self":
+        return "Glad to hear that. How is your family member feeling?"
+
+    if clean == "okay":
+        return "Of course. Let me know if you need anything."
+
+    return "That's lovely to hear! I'm glad you're doing well."
+
+
 def classify_user_intent(
     text: str,
     current_topic: Optional[str] = None,

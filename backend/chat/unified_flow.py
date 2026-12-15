@@ -142,28 +142,18 @@ def run_unified_turn(
                 norm_raw, reply, "", True, None, st.topic
             )
 
-    # Handle explicit wellness updates before extracting medical facts.
-    wellness_text = norm_raw.lower().replace(chr(8217), "'").strip(" .!?")
+    # Interpret short answers using conversation context.
+    from backend.chat.intent_understanding import interpret_contextual_answer
 
-    if re.fullmatch(
-        r"(?:i am|iam|i'm|im|i feel|i am feeling|i'm feeling|feeling)"
-        r"\s+(?:very\s+|much\s+|completely\s+)?"
-        r"(?:healthy|well|fine|good|better|great|alright|okay)"
-        r"(?:\s+(?:now|today|again))?",
-        wellness_text,
-    ):
-        st.stage = "done"
-        st.pending = None
-        st.next_question = ""
+    contextual_reply = interpret_contextual_answer(
+        norm_raw, history=history, state=st
+    )
 
+    if allow_direct_shortcuts and contextual_reply is not None:
         return UnifiedFlowResult(
             norm_raw,
-            (
-                "I'm glad you're feeling better. Take care of yourself."
-                if cur_topic and re.search(r"\\bbetter\\b", wellness_text)
-                else "That's lovely to hear! I'm glad you're doing well."
-            ),
-            "The user reports feeling well. Preserve previously recorded facts as historical information.",
+            contextual_reply,
+            "",
             True,
             None,
             st.topic,
