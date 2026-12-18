@@ -59,6 +59,27 @@ def run_unified_turn(
 ) -> UnifiedFlowResult:
     norm_raw = normalize_spoken_health_text(raw_text)
 
+    from backend.chat.greetings import greeting_response
+
+    if allow_direct_shortcuts:
+        greeting = greeting_response(
+            raw_text,
+            name=getattr(st, "name", None),
+            active=bool(
+                st.topic
+                or fallback_topic
+                or st.pending
+                or st.facts
+                or getattr(st, "active_patient_identity", "self") != "self"
+            ),
+        )
+
+        if greeting:
+            return UnifiedFlowResult(
+                norm_raw, greeting, "", True, None, st.topic
+            )
+
+
     import re as _intent_re
 
     language_fixes = [
