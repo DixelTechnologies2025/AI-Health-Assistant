@@ -31,18 +31,8 @@ _LANG_TO_EDGE_VOICE = {
 
 # Common Whisper hallucinations on silence / background noise / speaker bleed
 _WHISPER_HALLUCINATIONS = {
-    "thank you",
-    "thank you.",
-    "thanks",
-    "thanks.",
-    "thank you very much",
-    "thank you very much.",
     "thanks for watching",
     "thanks for watching.",
-    "bye",
-    "bye.",
-    "goodbye",
-    "goodbye.",
     "you",
     "you.",
     "the end",

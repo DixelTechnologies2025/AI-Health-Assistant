@@ -12,6 +12,10 @@ class IngestionSafetyDecision:
 
 
 INGESTION_PATTERNS = [
+    # Screen large reported tablet ingestion even when STT
+    # misspells the medication name.
+    r"\b(?:took|taken|swallowed|ingested)\s+(?:[5-9]|[1-9]\d+|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:[a-z][a-z0-9-]*\s+){0,3}(?:tablets?|pills?|capsules?)\b",
+
 
     # Reported large single medication ingestion.
     # Conservative screening, not a toxic-dose calculation.

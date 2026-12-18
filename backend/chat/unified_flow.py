@@ -378,6 +378,30 @@ def run_unified_turn(
     )
 
 
+    # Preserve unresolved high-fever alerts before routine routing.
+    if not fever_warning and st.facts.get("_high_fever_alert"):
+        st.stage = "done"
+        st.pending = None
+        st.next_question = ""
+
+        reply = (
+            "Your earlier very high temperature is still a concern. "
+            "Please seek urgent medical assessment now. "
+            "If you have confusion, difficulty breathing, a seizure, "
+            "or difficulty staying awake, call emergency services immediately."
+        )
+
+        if st.facts.get("_temp_correction"):
+            reading = st.facts["_temp_correction"]
+            reply += (
+                f" Was the earlier high reading a mistake, "
+                f"and is {reading} the correct reading?"
+            )
+
+        return UnifiedFlowResult(
+            norm_raw, reply, "", True, None, "fever"
+        )
+
     from backend.chat.dialog_state import _check_session_fact_recall
 
     if not fever_warning and allow_direct_shortcuts:

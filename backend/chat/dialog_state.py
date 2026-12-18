@@ -95,6 +95,8 @@ def normalize_input(text: str) -> str:
 
 
 TOPIC_KEYS = {
+    "body_pain": ["body pain", "body pains", "body ache", "body aches", "muscle pain"],
+
     "fever": ["fever", "temperature", "jwaram"],
     "diabetes": ["diabetes", "diabetic", "sugar", "blood sugar"],
     "headache": ["headache", "head ache", "migraine", "head pain", "thala noppi", "my head", "head hurt",
@@ -109,6 +111,8 @@ TOPIC_KEYS = {
     "cold_cough": ["cold", "cough", "runny nose", "sneez", "sore throat", "jalubu", "daggu", "phlegm"],
 }
 LABEL = {
+    "body_pain": "body pain",
+
     "cold_cough": "cough and cold",
     "stomach": "gastric problem",
     "skin_allergy": "skin allergy",
@@ -125,11 +129,15 @@ SLOT_ASK = {
     "detail": "Can you describe the main symptom briefly?",
 }
 SLOT_ASK_BY_TOPIC = {
+    ("body_pain", "detail"): "Is the pain all over your body or in a particular area?",
+    ("body_pain", "since"): "How long have you had this body pain?",
+    ("body_pain", "assoc"): "Do you also have fever, weakness, or swelling?",
+
     ("fever", "since"): "When did your fever start?",
     ("fever", "temp"): "What is your temperature right now?",
     ("fever", "assoc"): "Do you have body pain, chills, or a sore throat?",
-    ("headache", "since"): "When did your headache start?",
-    ("headache", "detail"): "Is the pain on one side, forehead, or all over?",
+    ("headache", "since"): "How long have you had this headache?",
+    ("headache", "detail"): "Where exactly are you feeling the headache?",
     ("headache", "assoc"): "Do you have any nausea, eye strain, or light sensitivity?",
     ("diabetes", "reading"): "What was your last sugar reading, fasting or after food?",
     ("diabetes", "assoc"): "Are you feeling very thirsty, tired, or dizzy?",
@@ -150,9 +158,11 @@ SLOT_ASK_BY_TOPIC = {
     ("cold_cough", "assoc"): "Do you also have fever or throat pain?",
 }
 REQUIRED = {
+    "body_pain": ["detail", "since", "assoc"],
+
     "fever": ["since", "temp", "assoc"],
     "diabetes": ["reading", "assoc"],
-    "headache": ["since", "detail", "assoc"],
+    "headache": ["detail", "since", "assoc"],
     "skin_allergy": ["where", "since", "assoc"],
     "stomach": ["since", "detail", "assoc"],
     "eye_problem": ["since", "detail", "assoc"],
@@ -163,6 +173,8 @@ REQUIRED = {
 FOOD_REQUIRED = {"fever": ["temp"]}
 
 PROBLEM_SUMMARY = {
+    "body_pain": "Body pain can have several causes, including muscle strain or infection. The exact cause is not yet clear.",
+
     "fever": "With fever alone, the cause is not yet clear.",
     "diabetes": "Your symptoms may be related to blood sugar, but more information is needed.",
     "headache": "Headaches can be caused by stress, dehydration, or other health problems.",
@@ -175,6 +187,8 @@ PROBLEM_SUMMARY = {
 }
 
 SOLUTION_TEXT = {
+    "body_pain": "Rest and avoid strenuous activity. Seek medical care if the pain is severe, worsening, or persistent.",
+
     "fever": "Rest in a cool room, sip water or ORS often, and use a lukewarm sponge; see a doctor if fever crosses 103F or lasts over 3 days.",
     "diabetes": "Take your prescribed medicine on time, keep regular meal intervals, and take a 10-minute walk after meals; call a doctor if sugar swings sharply.",
     "headache": "Rest in a quiet, dim room away from screens and drink a full glass of water; seek urgent care if pain is sudden and severe or blurs vision.",
@@ -238,6 +252,8 @@ TIME_FOOD_BY_TOPIC = {
 }
 
 SINGLE_REMEDY = {
+    "body_pain": "Rest your sore muscles and avoid heavy activity.",
+
     'fever': 'Rest, wear light clothes and drink water if you have no fluid restrictions.',
     'diabetes': "Check your blood sugar and follow your doctor's care plan; home remedies cannot replace treatment.",
     'headache': 'Rest in a quiet, dim room and drink water if allowed.',
@@ -275,6 +291,7 @@ class DialogState:
     pending: str | None = None
     stage: str = "triage"  # triage -> confirm_solution -> confirm_food -> confirm_remedy -> done
     facts: dict = field(default_factory=dict)
+    symptom_memory: dict = field(default_factory=dict)
     extras: list = field(default_factory=list)
     advised: bool = False
     food_flow: bool = False
@@ -376,7 +393,7 @@ _TEMP_F = re.compile('\\b((?:9[5-9]|10[0-7])(?:\\.\\d+)?)(?:\\s*\\u00b0?\\s*(?:f
 _TEMP_C = re.compile(r"\b((?:3[5-9]|4[0-2])(?:\.\d+)?)(?![\d.])\s*(?:\u00b0\s*)?(?:celsius|c\b|degrees?)", re.I)
 _BP = re.compile(r"\b(\d{2,3})\s*(?:/|by|over)\s*(\d{2,3})\b", re.I)
 _SUGAR = re.compile(r"\b(\d{2,3})\b")
-_SINCE = re.compile(r"(day before yesterday|yesterday|today|last night|this morning|since \w+|\d+\s*(?:day|days|hour|"
+_SINCE = re.compile(r"(day before yesterday|yesterday|today|last night|this morning|since\s+(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|few|a few|couple of)\s+(?:days?|hours?|weeks?|months?|years?)\b|day before yesterday|last night|this morning|yesterday|today|\w+)|\d+\s*(?:day|days|hour|"
                     r"hours|week|weeks|month|months)|two days|three days|a day|a week|few days)", re.I)
 _WHERE = re.compile(r"\b(face|hands?|arms?|legs?|back|neck|chest|stomach|scalp|feet|foot|body|thighs?|armpit|groin|"
                     r"fingers?|toes?|eyes?|lips?)\b", re.I)
@@ -413,6 +430,7 @@ def extract_facts(text: str, state: DialogState):
     }
 
     detail_patterns = {
+        "body_pain": r"\b(?:all over|whole body|entire body|arms?|legs?|back|shoulders?|muscles?|joints?)\b",
         "headache": r"\b(?:one side|left side|right side|forehead|all over|back of (?:my |the )?head)\b",
         "cold_cough": r"\b(?:dry cough|dry|phlegm|mucus|wet cough)\b",
         "stomach": r"\b(?:acidity|gas|stomach pain|loose motions?|diarrhea|constipation|bloating|heartburn)\b",
@@ -525,9 +543,9 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         r"(?:what is|what was|what's|tell me|do you remember) my (?:fever )?(?:temperature|temp)",
         low,
     ):
-        temp = facts.get("temp")
+        temp = get_symptom_facts(state, "fever").get("temp")
 
-        if temp and state.topic == "fever":
+        if temp and str(temp).lower() not in ("unknown", "not known", "none"):
             temp = str(temp)
 
             if re.fullmatch(r"\d+(?:\.\d+)?[FC]", temp):
@@ -549,10 +567,22 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         return "I don't have any additional symptoms recorded in this consultation."
 
     if re.fullmatch(
-        r"when did (?:my )?(?:fever|headache|cough|pain|symptoms) start|how long have i had (?:a |my )?(?:fever|headache|cough|pain)",
+        r"when did (?:my )?(?:fever|headache|cough|body pain|pain|symptoms) start|how long have i had (?:a |my )?(?:fever|headache|cough|body pain|pain)",
         low,
     ):
-        since = facts.get("since")
+        recall_topic = state.topic
+
+        for word, topic in (
+            ("fever", "fever"),
+            ("headache", "headache"),
+            ("cough", "cold_cough"),
+            ("body pain", "body_pain"),
+        ):
+            if word in low:
+                recall_topic = topic
+                break
+
+        since = get_symptom_facts(state, recall_topic).get("since")
 
         if since:
             return f"You previously reported the duration as {since}."
@@ -565,7 +595,13 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         "where was my head pain",
         "head pain for me",
     )):
-        loc = facts.get("loc") or facts.get("location")
+        facts = get_symptom_facts(state, "headache")
+
+        loc = (
+            facts.get("loc")
+            or facts.get("location")
+            or facts.get("detail")
+        )
 
         if loc:
             return f"You mentioned your headache pain was on your {loc}."
@@ -573,6 +609,32 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         return "You have not shared the exact spot yet."
 
     return None
+
+
+
+def save_symptom_memory(state):
+    if not state.topic:
+        return
+
+    from copy import deepcopy
+
+    state.symptom_memory[state.topic] = {
+        "facts": deepcopy(state.facts),
+        "pending": state.pending,
+        "stage": state.stage,
+        "asked": set(state.asked),
+        "ask_count": dict(state.ask_count),
+    }
+
+
+def get_symptom_facts(state, topic):
+    from copy import deepcopy
+
+    if state.topic == topic:
+        return deepcopy(state.facts)
+
+    saved = state.symptom_memory.get(topic, {})
+    return deepcopy(saved.get("facts", {}))
 
 
 def _snapshot_facts(state):
@@ -659,7 +721,12 @@ def prepare_turn(user_text: str, state: DialogState):
             "Do NOT ask when a symptom started. Do NOT give unsolicited tips."
         ), True
 
-    if state.pending == "since":
+    incoming_topic = detect_topic(norm)
+    has_new_topic = bool(
+        incoming_topic and incoming_topic != state.topic
+    )
+
+    if state.pending == "since" and not has_new_topic:
         _low_s = norm.lower().strip(" ?!.,")
         if re.search(r"\b(?:tomorrow|tommorow|tomorow|tommrow|next\s+day|next\s+week)\b", _low_s):
             q = "That sounds like a future time. When did it actually start — today, yesterday, or this morning?"
@@ -669,7 +736,10 @@ def prepare_turn(user_text: str, state: DialogState):
             r"\b(?:today|yesterday|yestraday|yesatraday|tonight|last\s+night|this\s+morning|this\s+evening|this\s+afternoon|morning|evening|afternoon|night|just\s+now|now|since|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|few|couple(?:\s+of)?)\s*(?:day|days|night|nights|hr|hrs|hour|hours|week|weeks|month|months)(?:\s+ago)?)\b",
             _low_s,
         ):
-            q = "When did it start — for example today, yesterday, or this morning?"
+            q = SLOT_ASK_BY_TOPIC.get(
+                (state.topic, "since"),
+                "How long have you had these symptoms?"
+            )
             state.next_question = q
             return norm, f'Say politely in 1 short line: "{q}"', True
 
@@ -709,8 +779,43 @@ def prepare_turn(user_text: str, state: DialogState):
     answered, first_mention, extra_label = state.pending, False, None
     if new_topic and new_topic != state.topic and not (state.pending and NEGATED.search(norm)):
         if state.topic and state.stage == "triage":
-            if new_topic not in state.extras:
-                state.extras.append(new_topic)
+            if (
+                state.facts.get("_high_fever_alert")
+                or state.facts.get("_temp_correction")
+            ):
+                if new_topic not in state.extras:
+                    state.extras.append(new_topic)
+                state.next_question = ""
+                return norm, "Prioritize the unresolved high temperature alert.", True
+
+            previous_topic = state.topic
+            save_symptom_memory(state)
+
+            saved = state.symptom_memory.get(new_topic, {})
+
+            from copy import deepcopy
+
+            state.topic = new_topic
+            state.last_topic = new_topic
+            state.facts = deepcopy(saved.get("facts", {}))
+            state.pending = None
+            state.stage = "triage"
+            state.asked = set(saved.get("asked", set()))
+            state.ask_count = {}
+            state.advised = False
+            state.food_flow = False
+            state.tip_index = 0
+            answered = None
+            first_mention = True
+
+            state.extras = [
+                topic for topic in state.extras
+                if topic != new_topic
+            ]
+
+            if previous_topic not in state.extras:
+                state.extras.append(previous_topic)
+
             extra_label = LABEL.get(new_topic, new_topic.replace("_", " "))
         else:
             state.topic, state.pending, state.facts, state.advised = new_topic, None, {}, False
