@@ -960,6 +960,18 @@ def evaluate_unified_safety(
     ):
         identified_patient = contexts[0].patient
 
+    if safety_state is not None:
+        from backend.chat.patient_identity import resolve_patient_identity
+
+        identity = resolve_patient_identity(
+            raw,
+            safety_state.emergency_active_patient or "self",
+        )
+
+        safety_state.emergency_active_patient = (
+            None if identity.ambiguous else identity.patient
+        )
+
     emergency_replies = []
     advisory_replies = []
     reasons = []
@@ -1096,6 +1108,46 @@ def evaluate_unified_safety(
     )
 
     if general_emergency:
+        from backend.chat.fever_safety import high_fever_reply
+
+        standalone_self_temperature = re.fullmatch(
+            r"my (?:temperature|fever)\s*"
+            r"(?:is\s*)?"
+            r"(\d{2,3}(?:\.\d+)?)\s*"
+            r"(?:\u00b0\s*)?"
+            r"(fahrenheit|celsius|f|c)?"
+            r"(?:\s+now)?",
+            low.strip(" .!?"),
+        )
+
+        handled_by_fever_memory = False
+
+        if standalone_self_temperature and identified_patient == "self":
+            value = float(standalone_self_temperature.group(1))
+            unit = standalone_self_temperature.group(2)
+
+            if not unit:
+                if 95 <= value <= 115:
+                    unit = "f"
+                elif 35 <= value <= 46:
+                    unit = "c"
+
+            if unit:
+                fahrenheit = (
+                    value * 9 / 5 + 32
+                    if unit.startswith("c") else value
+                )
+
+                handled_by_fever_memory = (
+                    104 <= fahrenheit <= 115
+                    and bool(high_fever_reply(raw))
+                )
+
+        if safety_state is not None and not handled_by_fever_memory:
+            safety_state.record_medical_emergency(
+                identified_patient
+            )
+
         add_reply(
             emergency_replies,
             "emergency",
@@ -1409,6 +1461,85 @@ def evaluate_unified_safety(
                 dict.fromkeys([category] + reasons)
             ),
         )
+
+    # Preserve emergency context for the relevant patient.
+    if (
+        safety_state is not None
+        and safety_state.medical_emergency_pending
+    ):
+        followup_text = " ".join(
+            low.replace(chr(8217), "'").split()
+        ).strip(" .,!?")
+
+        active_patient = safety_state.emergency_active_patient
+
+        relevant_emergency = (
+            active_patient in safety_state.medical_emergency_patients
+            or safety_state.medical_emergency_unknown_patient
+            or active_patient is None
+        )
+
+        acknowledgement = re.fullmatch(
+            r"(?:ok(?:ay)?|alright|thanks|thank you|"
+            r"(?:ok(?:ay)?|alright)[,\s]+(?:thanks|thank you)|"
+            r"got it|i feel better(?: now)?|"
+            r"i am fine(?: now)?|i'm fine(?: now)?)",
+            followup_text,
+        )
+
+        ambulance_called = re.fullmatch(
+            r"i (?:have )?called (?:an ambulance|emergency services)",
+            followup_text,
+        )
+
+        waiting_for_help = re.fullmatch(
+            r"(?:what should i do|what can i do) "
+            r"(?:while waiting|until help arrives|"
+            r"until the ambulance arrives)",
+            followup_text,
+        )
+
+        doctor_assessment = re.fullmatch(
+            r"(?:i have|i've|my (?:mother|father|wife|husband|"
+            r"sister|brother|son|daughter) has) "
+            r"been (?:examined|checked|assessed) by a doctor",
+            followup_text,
+        )
+
+        reply = None
+
+        if relevant_emergency and doctor_assessment:
+            reply = (
+                "Please follow the doctor's instructions. "
+                "If emergency symptoms persist or return, "
+                "seek urgent medical help. "
+                "Are the earlier symptoms still present?"
+            )
+
+        elif relevant_emergency and (ambulance_called or waiting_for_help):
+            reply = (
+                "Follow the emergency operator's instructions. "
+                "Ask someone nearby to stay with the patient "
+                "and keep the phone available. If symptoms "
+                "worsen, update emergency services immediately."
+            )
+
+        elif relevant_emergency and acknowledgement:
+            reply = (
+                "The earlier emergency concern still needs "
+                "urgent medical assessment. If emergency help "
+                "has not been arranged, please call your local "
+                "emergency service now."
+            )
+
+        if reply:
+            return UnifiedSafetyDecision(
+                allowed=False,
+                is_emergency=True,
+                category="emergency",
+                reply_text=reply,
+                reasons=["persistent_medical_emergency"],
+            )
 
     # 9. Preserve existing guardrails.
     if check_scope:

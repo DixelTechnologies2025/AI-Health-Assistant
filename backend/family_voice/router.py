@@ -389,6 +389,9 @@ async def forget(
     _STATES.pop(scoped_id, None)
     _STATES.pop(f"fv:{scoped_id}", None)
 
+    from backend.chat.safety_state import SAFETY_STATE_REGISTRY
+    SAFETY_STATE_REGISTRY.delete(scoped_id)
+
     clear_patient_memory(scoped_id)
     clear_patient_history(scoped_id)
 

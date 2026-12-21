@@ -16,6 +16,16 @@ class SafetySessionState:
     crisis_pending: bool = False
     poisoning_pending: bool = False
 
+    medical_emergency_pending: bool = False
+    medical_emergency_patient: str | None = None
+    medical_emergency_patients: set[str] = field(
+        default_factory=set
+    )
+    medical_emergency_unknown_patient: bool = False
+    emergency_active_patient: str | None = "self"
+
+
+
     patient_label: str | None = None
     patient_ambiguous: bool = False
 
@@ -47,6 +57,24 @@ class SafetySessionState:
     def record_poisoning(self) -> None:
         self.poisoning_pending = True
         self.active_reasons.add("possible_poisoning")
+        self.touch()
+
+    def record_medical_emergency(
+        self,
+        patient: str | None = None,
+    ) -> None:
+        self.medical_emergency_pending = True
+
+        if patient:
+            self.medical_emergency_patients.add(patient)
+            if len(self.medical_emergency_patients) == 1:
+                self.medical_emergency_patient = patient
+            else:
+                self.medical_emergency_patient = None
+        else:
+            self.medical_emergency_unknown_patient = True
+
+        self.active_reasons.add("medical_emergency")
         self.touch()
 
     def record_pending_question(
@@ -118,9 +146,26 @@ class SafetyStateRegistry:
             if state is None:
 
                 if len(self._states) >= self.max_sessions:
-                    raise RuntimeError(
-                        "Safety session capacity reached."
+                    removable = next(
+                        (
+                            key
+                            for key, existing in self._states.items()
+                            if not existing.has_pending_concern
+                            and not existing.medical_emergency_pending
+                        ),
+                        None,
                     )
+
+                    if removable is None:
+                        import logging
+
+                        logging.getLogger(__name__).warning(
+                            "Safety registry full; using temporary state."
+                        )
+
+                        return SafetySessionState(session_id=sid)
+
+                    del self._states[removable]
 
                 state = SafetySessionState(
                     session_id=sid

@@ -1027,6 +1027,9 @@ async def _handle_reset(
     from backend.chat.patient_history import clear_patient_history
 
     # Clear text-chat patient memory.
+    from backend.chat.safety_state import SAFETY_STATE_REGISTRY
+    SAFETY_STATE_REGISTRY.delete(conversation_id)
+
     clear_patient_memory(conversation_id)
     clear_patient_history(conversation_id)
 
@@ -1116,6 +1119,7 @@ async def _process_chat_message(
             from backend.family_voice.safety import EMERGENCY_SCRIPT as EMERGENCY_REPLY
 
             from backend.chat.unified_safety import evaluate_unified_safety
+            from backend.chat.safety_state import SAFETY_STATE_REGISTRY
             from backend.chat.conversation_state import get_or_create_state
 
             consultation = get_or_create_state(active_conversation_id)
@@ -1134,6 +1138,7 @@ async def _process_chat_message(
                 pending_slot=consultation.pending_slot,
                 state_conditions=consultation.conditions,
                 check_scope=False,
+                safety_state=SAFETY_STATE_REGISTRY.get_or_create(active_conversation_id),
             )
 
             gr_res = run_guardrails(question, history=session_history) if safety.allowed else safety

@@ -314,6 +314,7 @@ async def generate_voice_turn_reply(
     """
     import asyncio
     from backend.chat.unified_safety import evaluate_unified_safety
+    from backend.chat.safety_state import SAFETY_STATE_REGISTRY
     from backend.chat.conversation_state import get_or_create_state
 
     consultation = get_or_create_state(f"fv:{session_id}")
@@ -334,6 +335,7 @@ async def generate_voice_turn_reply(
         pending_slot=consultation.pending_slot,
         state_conditions=consultation.conditions,
         check_scope=False,
+        safety_state=SAFETY_STATE_REGISTRY.get_or_create(session_id),
     )
 
     if not safety.allowed:
