@@ -12,7 +12,16 @@ except Exception:
     _DEFAULT_MODEL = "openai/gpt-oss-20b"
 
 CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", _DEFAULT_MODEL)
-_FALLBACK_MODELS = list(dict.fromkeys([CHAT_MODEL, "openai/gpt-oss-20b", "llama-3.1-8b-instant"]))
+_FALLBACK_MODELS = list(dict.fromkeys([
+    CHAT_MODEL,
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
+]))
+_FALLBACK_MODELS = [
+    model for model in _FALLBACK_MODELS
+    if model != "llama-3.1-8b-instant"
+]
 _groq = None
 LAST_USAGE: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
@@ -30,10 +39,43 @@ from backend.chat.caretaker_prompt import SHARED_CARETAKER_PROMPT
 SIMPLE_HUMAN_PROMPT = SHARED_CARETAKER_PROMPT + "\n\n" + """
 HEALTH SAFETY
 - Never name a disease as certain. Say "this can happen because of..." or "it may be...".
-- Never give medicine doses. Say what a doctor or the medicine label says.
+- Never prescribe medication or provide personalized medicine doses.
+- Do not introduce specific medicine names in general symptom, food or home remedy answers.
+- A general question such as what should I do is not a medication request.
+- Discuss specific medicines only when relevant to an explicit medication question or an existing medication safety concern.
+- For medication questions, provide general safety information rather than prescribing treatment.
+- Consider age, pregnancy, allergies, existing medicines and medical conditions.
+- Do not assume an over-the-counter medicine is safe for every patient.
+- Recommend checking with a doctor or pharmacist when medication suitability is uncertain.
+- Never advise stopping or changing prescribed medication without professional guidance.
+- Never delay emergency care to discuss medication.
 - Home remedies and food tips only help comfort. They do not replace medicine or a doctor.
-- Always say when to see a doctor. For emergency signs (chest pain, trouble breathing, fainting,
+- Recommend medical assessment when symptoms, risk factors, severity, duration or uncertainty warrant it.
+- Do not add medical warnings to greetings, appreciation or unrelated routine questions.
+- Explain relevant warning signs calmly without exaggerating or minimizing risk.
+- Distinguish self-care, routine medical assessment, urgent assessment and emergency care.
+- Persistent mild symptoms alone do not automatically require an ambulance.
+- Recommend emergency services for genuine emergency warning signs.
+- Do not group ordinary persistent symptoms with emergency warning signs.
+- When symptoms persist, reassess severity and relevant risk factors.
+- Keep routine health guidance concise and avoid repeating long warning lists.
+- Give essential safety guidance before optional details.
+- Finish every medical explanation and safety instruction completely.
+- For emergency signs (chest pain, trouble breathing, fainting,
   stroke signs, heavy bleeding), tell them to call 108 or 112 right now.
+- Answer the actual question before offering additional guidance when medically safe.
+- Do not automatically offer food, home remedies or another consultation question.
+- Use previously reported patient details without asking for them again.
+- Consider age, allergies, existing conditions, medications and dietary restrictions when relevant.
+- Treat reported food allergies as dietary safety restrictions, not automatically as skin diseases.
+- Never recommend a known allergen or foods containing it.
+- Respect previously reported allergies and food restrictions throughout the conversation.
+- Distinguish allergy history from an active allergic reaction.
+- Prioritize emergency care for severe allergic reaction warning signs.
+- If important medical information is missing, ask one focused question rather than guessing.
+- Keep simple answers brief, but preserve complete medical explanations and safety advice.
+- If symptoms persist or worsen, reassess instead of repeating the same advice.
+- Respect the user's decision to decline suggestions or end the conversation.
 """.strip()
 
 
@@ -129,18 +171,19 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
     if detailed_meals:
         short = False
 
-    tokens = 180 if short else 420
+    tokens = 320 if short else 900
 
     if detailed_meals:
-        tokens = 480
+        tokens = 1000
 
 
     if os.getenv("GEMINI_API_KEY", "").strip():
         try:
             text = await _gemini_chat_reply(msgs, tokens)
-            if short:
-                return enforce_short_reply(text, fallback_q)
-            return simplify_reply(text, voice=voice)
+            reply = simplify_reply(text or "", voice=voice)
+            if not reply:
+                raise RuntimeError("Gemini returned an empty usable response")
+            return reply
         except Exception:
             if not os.getenv("GROQ_API_KEY", "").strip():
                 raise
@@ -155,9 +198,38 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
                 top_p=0.9,
                 max_tokens=tokens,
             )
+            choices = getattr(resp, "choices", None)
+
+            finish_reason = (
+                getattr(choices[0], "finish_reason", None)
+                if choices else None
+            )
+
+            if finish_reason in ("length", "content_filter"):
+                last_exc = RuntimeError(
+                    "Model response incomplete or filtered"
+                )
+                resp = None
+                continue
+
+            text = (
+                getattr(choices[0].message, "content", "")
+                if choices else ""
+            ) or ""
+
+            reply = simplify_reply(text, voice=voice)
+
+            if not reply:
+                last_exc = RuntimeError(
+                    "Groq model returned an empty usable response"
+                )
+                resp = None
+                continue
+
             break
         except Exception as exc:
             last_exc = exc
+            resp = None
             continue
     if resp is None:
         raise last_exc or RuntimeError("All Groq models failed")
@@ -166,10 +238,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
         LAST_USAGE["prompt_tokens"] = int(getattr(usage, "prompt_tokens", 0) or 0)
         LAST_USAGE["completion_tokens"] = int(getattr(usage, "completion_tokens", 0) or 0)
         LAST_USAGE["total_tokens"] = int(getattr(usage, "total_tokens", 0) or 0)
-    text = resp.choices[0].message.content or ""
-    if short:
-        return enforce_short_reply(text, fallback_q)
-    return simplify_reply(text, voice=voice)
+    return reply
 
 
 JARGON = {
@@ -221,37 +290,13 @@ def simplify_reply(text: str, voice: bool = False) -> str:
 
 
 def enforce_short_reply(text: str, fallback_q: str = "", max_words: int = 55) -> str:
-    """Hard limit: one short line + ONE question. Safety/emergency text is never cut."""
-    t = simplify_reply(text, voice=False)
-    low = t.lower()
+    """Preserve complete answers and use fallback only for empty replies."""
+    reply = simplify_reply(text or "", voice=False)
 
-    # Never shorten responses containing medical warning guidance.
-    if any(w in low for w in (
-        "doctor", "urgent", "medical attention", "medical care",
-        "warning signs", "trouble breathing", "chest pain",
-        "fainting", "confusion", "hospital", "emergency"
-    )):
-        return t
-    if any(w in low for w in ("call 108", "call 112", "108 or 112", "ambulance", "emergency")):
-        return t
-    sents = [x for x in re.split(r"(?<=[.!?])\s+", t) if x]
-    questions = [x for x in sents if x.endswith("?")]
-    statements = [x for x in sents if not x.endswith("?")]
-    q = questions[-1] if questions else fallback_q
-    urgent = [x for x in statements if any(w in x.lower() for w in ("108", "112", "emergency", "hospital", "ambulance"))]
-    pick = urgent[:1] or statements[:3]
-    room = max(max_words - len(q.split()), 12)
-    out, used = [], 0
-    for sent in pick:
-        words = sent.split()
-        if not out and len(words) > max(room, 32):
-            cut = " ".join(words[:max(room, 18)])
-            sent = cut.rstrip(",;: ") + "."
-            words = sent.split()
-        if used + len(words) <= room or not out:
-            out.append(sent)
-            used += len(words)
-    return " ".join(out + ([q] if q else [])).strip()
+    if reply:
+        return reply
+
+    return simplify_reply(fallback_q or "", voice=False)
 
 
 _WHISPER_JUNK = {"you", "thank you for watching", "thanks for watching", "subtitles by the amara.org community"}

@@ -647,6 +647,34 @@ def run_unified_turn(
         )
 
     # Shared intent understanding for voice and text.
+    # Respect standalone remedy refusals without another AI call.
+    preference_text = (raw_text or "").lower().replace(chr(8217), "'").strip(" .!?")
+    preference_text = " ".join(preference_text.split())
+
+    if (
+        allow_direct_shortcuts
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+        and re.fullmatch(
+            r"(?:i (?:don't|do not|dont) (?:want|need) (?:any )?(?:home )?remedies|"
+            r"no (?:home )?remedies(?: please| thanks)?|"
+            r"please (?:don't|do not) suggest (?:home )?remedies)",
+            preference_text,
+        )
+    ):
+        st.stage = "done"
+        st.pending = None
+        st.next_question = ""
+
+        return UnifiedFlowResult(
+            norm_raw.strip(),
+            "Of course. I won't suggest home remedies.",
+            "",
+            True,
+            None,
+            st.topic,
+        )
+
     user_intent = classify_user_intent(
         norm_raw,
         current_topic=cur_topic,
@@ -711,9 +739,23 @@ def run_unified_turn(
 
             st.topic = resolved_topic or st.topic
             st.advised = True
-            st.stage = "confirm_food"
+            st.stage = "done"
             st.pending = None
-            return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
+            st.next_question = ""
+
+            hint = (
+                "Answer the patient's current action question directly. "
+                "Use their reported symptoms, duration, measurements "
+                "and existing health conditions. "
+                "Give safe, practical guidance and relevant warning signs. "
+                "Do not diagnose or prescribe. "
+                "Do not automatically offer food or home remedies. "
+                "Ask one focused question only if medically necessary."
+            )
+
+            return UnifiedFlowResult(
+                norm_raw.strip(), None, hint, True, hint, st.topic
+            )
         if intent_kind in ("food_query", "remedy_query") and direct_ans:
 
             if (
@@ -731,12 +773,42 @@ def run_unified_turn(
             st.topic = resolved_topic or st.topic
             st.stage = "done"
             st.pending = None
-            return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
+            st.next_question = ""
+
+            hint = (
+                "Answer the exact food or home remedy question. "
+                "Consider all reported health conditions and symptoms, "
+                "not just the latest condition. "
+                "Respect allergies, dietary restrictions, medications, "
+                "age, food preferences and fluid restrictions. "
+                "Use relevant medical knowledge and conversation history. "
+                "Do not invent restrictions or claim that food or remedies "
+                "can cure a disease. "
+                "Ask for clarification if essential information is missing. "
+                "Do not automatically offer another suggestion."
+            )
+
+            return UnifiedFlowResult(
+                norm_raw.strip(), None, hint, True, hint, st.topic
+            )
         if intent_kind == "problem_query" and direct_ans:
             st.topic = resolved_topic or st.topic
-            st.stage = "confirm_solution"
+            st.stage = "done"
             st.pending = None
-            return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
+            st.next_question = ""
+
+            hint = (
+                "Understand whether the patient asks about causes, "
+                "severity, risk or the meaning of a symptom. "
+                "Answer that exact question using the reported facts. "
+                "Explain uncertainty and relevant warning signs calmly. "
+                "Do not claim a confirmed diagnosis or give false reassurance. "
+                "Do not automatically ask permission to provide another answer."
+            )
+
+            return UnifiedFlowResult(
+                norm_raw.strip(), None, hint, True, hint, st.topic
+            )
 
     if intent_kind in ("food_query", "remedy_query", "action_query", "problem_query", "open_question"):
         st.stage = "done"
@@ -905,21 +977,28 @@ def run_unified_turn(
             question = patient_intake_question(st.next_question, patient)
             return UnifiedFlowResult(norm, f"{ack} {question}", dialog_notes, True, None, st.topic)
 
-        # Triage just finished -> state likely problem and ask permission for solution
+        # Complete symptom intake with context-aware guidance.
         if prev_stage == "triage" and st.stage == "confirm_solution":
-            prob = PROBLEM_SUMMARY.get(tkey, PROBLEM_SUMMARY["general"])
-            if tkey == "fever":
-                prob = (
-                    "Fever can have several causes, including infections. "
-                    "The exact cause cannot be confirmed from symptoms alone."
-                )
+            st.stage = "done"
+            st.pending = None
+            st.next_question = ""
+
+            hint = (
+                "The patient has completed the initial symptom questions. "
+                "Use the reported symptoms, measurements, duration "
+                "and conversation history. "
+                "Explain possible causes without claiming a diagnosis. "
+                "Provide practical next steps and relevant safety advice. "
+                "Do not automatically ask permission to give advice, "
+                "suggest food or offer home remedies. "
+                "Ask a focused question only when medically necessary. "
+                "Keep the response calm, supportive and complete."
+            )
+
+            notes = (dialog_notes + "\n" + hint).strip()
+
             return UnifiedFlowResult(
-                norm,
-                f"{prob} Shall I tell you what to do?",
-                dialog_notes,
-                True,
-                None,
-                st.topic,
+                norm, None, notes, True, hint, st.topic
             )
 
         # Stage 2: Permission gate for solution

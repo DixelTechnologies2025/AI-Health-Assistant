@@ -101,7 +101,7 @@ TOPIC_KEYS = {
     "diabetes": ["diabetes", "diabetic", "sugar", "blood sugar"],
     "headache": ["headache", "head ache", "migraine", "head pain", "thala noppi", "my head", "head hurt",
                  "head is pain", "head paining"],
-    "skin_allergy": ["skin allergy", "allergy", "allergic", "hives", "urticaria", "allergic rash"],
+    "skin_allergy": ["skin allergy", "skin allergies", "allergic skin reaction", "hives", "urticaria", "allergic rash"],
     "stomach": ["stomach", "gastric", "gastritis", "acidity", "gas", "vomit", "vomiting", "diarrhea",
                 "loose motion", "constipation", "nausea", "indigestion", "bloating", "heartburn"],
     "eye_problem": ["eye problem", "eye pain", "red eye", "itchy eye", "watery eye", "blurry vision",
@@ -1044,27 +1044,23 @@ def prepare_turn(user_text: str, state: DialogState):
     if state.facts:
         notes.append("Already known (never ask again): " + "; ".join(f"{k}: {v}" for k, v in state.facts.items()))
 
-    # Direct explicit request for food or home remedy at any post-triage point
-    if wants_food and not answering:
-        topic_key = state.topic or "general"
-        meal = TIME_FOOD_BY_TOPIC.get(topic_key, TIME_FOOD_BY_TOPIC["general"])[_time_slot_ist()]
-        state.advice_now = True
-        state.advised = True
-        state.stage = "confirm_remedy"
-        q = "Shall I suggest a home remedy?"
-        state.next_question = q
-        notes.append(_format_note(f'give ONLY this single time-based food suggestion: "{meal}" (do not add extra foods)', q))
-        return norm, "\n".join(notes), True
-
-    if wants_remedy and not answering:
-        topic_key = state.topic or "general"
-        rem = SINGLE_REMEDY.get(topic_key, SINGLE_REMEDY["general"])
+    # Answer explicit food and remedy questions using patient context.
+    if (wants_food or wants_remedy) and not answering:
         state.advice_now = True
         state.advised = True
         state.stage = "done"
-        q = "Is there anything else troubling you?"
-        state.next_question = q
-        notes.append(_format_note(f'give ONLY this 1 home remedy: "{rem}" (do not add multiple remedies)', q))
+        state.pending = None
+        state.next_question = ""
+
+        notes.append(
+            "Answer the exact food or remedy question directly. "
+            "Consider all known conditions, allergies and restrictions. "
+            "Respect the patient's preferences. "
+            "Do not recommend unwanted remedies. "
+            "Do not force a fixed meal or offer another service. "
+            "Ask only if essential information is missing."
+        )
+
         return norm, "\n".join(notes), True
 
     # Stage 1: Triage (2-3 questions, 1 at a time)
@@ -1093,16 +1089,19 @@ def prepare_turn(user_text: str, state: DialogState):
             notes.append(_format_note(instr, q))
             return norm, "\n".join(notes), True
 
-        # Triage complete -> identify problem in 1 line and ask permission for solution
+        # Complete intake without forcing a permission question.
         state.pending = None
         state.stage = "confirm_solution"
-        topic_key = state.topic or "general"
-        prob = PROBLEM_SUMMARY.get(topic_key, PROBLEM_SUMMARY["general"])
-        if topic_key == "fever" and state.facts.get("associated") and str(state.facts.get("associated")).lower() not in ("no", "none"):
-            prob = "Fever can have several causes, including infections. The exact cause cannot be confirmed from symptoms alone."
-        q = "Shall I tell you what to do?"
-        state.next_question = q
-        notes.append(_format_note(f'state the likely problem clearly in 1 line: "{prob}"', q))
+        state.next_question = ""
+
+        notes.append(
+            "Use the reported symptoms and known patient details. "
+            "Explain possible causes without confirming a diagnosis. "
+            "Provide practical next steps and relevant warning signs. "
+            "Do not ask permission to provide guidance. "
+            "Do not automatically offer food or remedies."
+        )
+
         return norm, "\n".join(notes), True
 
     # Only explicit permission can advance confirmation stages.
@@ -1183,7 +1182,8 @@ def prepare_turn(user_text: str, state: DialogState):
         instr = f'explain briefly: "{PROBLEM_SUMMARY.get(topic_key, PROBLEM_SUMMARY["general"])}"'
     else:
         instr = "answer their question directly in 1–2 short, warm lines without repeating previous tips"
-    q = "Is there anything else I can help you with?"
-    state.next_question = q
-    notes.append(_format_note(instr, q))
+    state.next_question = ""
+    notes.append(
+        instr + ". Ask a follow-up question only when necessary."
+    )
     return norm, "\n".join(notes), True

@@ -11,7 +11,7 @@ _TOPIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("cold_cough", re.compile(r"\b(?:cold|cough|sore\s+throat|runny\s+nose|blocked\s+nose|sneezing|throat\s+pain)\b", re.I)),
     ("stomach", re.compile(r"\b(?:stomach|gastric|acidity|gas|indigestion|loose\s+motion|diarrh(?:o)?ea|constipation|vomit(?:ing)?|nausea)\b", re.I)),
     ("diabetes", re.compile(r"\b(?:diabetes|diabetic|blood\s+sugar|sugar\s+level|high\s+sugar)\b", re.I)),
-    ("skin", re.compile(r"\b(?:skin|rash|allergy|itching|itchy|hives|eczema|acne|pimple)\b", re.I)),
+    ("skin", re.compile(r"\b(?:skin|rash|itching|itchy|hives|eczema|acne|pimple)\b", re.I)),
     ("eye", re.compile(r"\b(?:eye|eyes|red\s+eye|eye\s+pain|watery\s+eye|conjunctivitis)\b", re.I)),
     ("bp", re.compile(r"\b(?:high\s+bp|low\s+bp|blood\s+pressure|hypertension|\bbp\b)\b", re.I)),
     ("body_pain", re.compile(r"\b(?:body\s+pain|muscle\s+pain|joint\s+pain|back\s+pain|body\s+ache|fatigue)\b", re.I)),
