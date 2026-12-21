@@ -329,6 +329,82 @@ def resolve_direct_question(
     topic = explicit if explicit else (None if unlisted else (current_topic if current_topic in TIME_FOOD_BY_TOPIC else None))
     slot = current_time_slot_ist()
 
+    # Context-sensitive requests must not receive unrelated fixed answers.
+    low = clean.lower().replace(chr(8217), "'")
+
+    food_preference = re.search(
+        r"\b(?:suggest|recommend|give|tell)\s+"
+        r"(?:me\s+)?(?:some\s+|any\s+)?"
+        r"(?:healthy|suitable|another|alternative|different)\s+"
+        r"(?:food|foods|meal|meals|diet)\b"
+        r"|\b(?:i\s+)?(?:don't|dont|do not)\s+have\s+"
+        r"(?:that|this|the)\s+food\b"
+        r"|\b(?:another|alternative|different)\s+food\b",
+        low,
+    )
+
+    if food_preference:
+        return (
+            "food_query", None, topic,
+            "Understand the user's food preference or availability. "
+            "Use the current patient context and dietary restrictions. "
+            "If the previous food is unavailable, suggest a different "
+            "suitable food. Do not repeat the unavailable suggestion."
+        )
+
+    if _REMEDY_NEG_RE.search(low):
+        return (
+            "open_question", None, current_topic,
+            "Respect the user's preference. Do not suggest unwanted "
+            "home remedies or repeatedly offer them."
+        )
+
+    if re.search(
+        r"\b(?:not|never)\s+(?:feeling\s+)?better\b"
+        r"|\b(?:feel|feeling)\s+(?:worse|the same)\b",
+        low,
+    ):
+        return (
+            "open_question", None, current_topic,
+            "The user has not recovered. Acknowledge their condition "
+            "calmly and assess relevant symptoms without assuming "
+            "improvement or repeating known questions."
+        )
+
+    matched_topics = [
+        name for name, pattern in _TOPIC_PATTERNS
+        if pattern.search(clean)
+    ]
+
+    if len(matched_topics) > 1 and (
+        _FOOD_Q_RE.search(clean)
+        or _REMEDY_Q_RE.search(clean)
+        or _ACTION_Q_RE.search(clean)
+        or _PROBLEM_Q_RE.search(clean)
+    ):
+        return (
+            "open_question", None, current_topic,
+            "Consider all reported conditions together. "
+            "Answer the actual question and respect relevant "
+            "medical and dietary restrictions. "
+            "Do not ignore a condition or assume a diagnosis."
+        )
+
+    if explicit is None and _has_unlisted_condition(clean):
+        if (
+            _FOOD_Q_RE.search(clean)
+            or _ACTION_Q_RE.search(clean)
+            or _REMEDY_Q_RE.search(clean)
+            or _PROBLEM_Q_RE.search(clean)
+        ):
+            return (
+                "open_question", None, None,
+                "Answer the condition explicitly requested by the user. "
+                "Do not substitute an unrelated previous condition. "
+                "Ask a short clarification only when necessary."
+            )
+
+
     # Step 3: Respect explicitly requested meal times.
     if _FOOD_Q_RE.search(clean):
         requested_meals = [
@@ -585,7 +661,10 @@ def classify_user_intent(
     if _GREETING_INTENT_RE.fullmatch(clean):
         return "greeting"
 
-    if _RECOVERY_RE.search(clean):
+    if _RECOVERY_RE.search(clean) and not re.search(
+        r"\b(?:not|never)\s+(?:feeling\s+)?better\b",
+        clean, re.I
+    ):
         return "recovery_update"
 
     kind, _, topic, _ = resolve_direct_question(

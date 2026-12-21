@@ -335,7 +335,7 @@ def get_state(session_id: str, name: str | None = None) -> DialogState:
     return st
 
 
-def detect_topic(text: str) -> str | None:
+def detect_reported_topics(text: str) -> list[str]:
     """Select a reported health topic, excluding explicit denials."""
     t = (text or "").lower().replace(chr(8217), "'")
 
@@ -382,10 +382,12 @@ def detect_topic(text: str) -> str | None:
                         (topic, len(candidates))
                     )
 
-    if candidates:
-        return candidates[0][0]
+    return list(dict.fromkeys(topic for topic, _ in candidates))
 
-    return None
+
+def detect_topic(text: str) -> str | None:
+    topics = detect_reported_topics(text)
+    return topics[0] if topics else None
 
 
 
@@ -559,12 +561,71 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         r"what (?:other )?symptoms (?:did i (?:tell you|mention|report)|do i have)|what are my symptoms|do you remember my symptoms",
         low,
     ):
-        symptoms = facts.get("assoc")
+        unknown = {"", "unknown", "not known", "none", "general"}
 
-        if symptoms:
-            return f"You mentioned {symptoms}."
+        active = []
+        resolved = []
+        historical = []
 
-        return "I don't have any additional symptoms recorded in this consultation."
+        def symptom_label(topic):
+            return {
+                "cold_cough": "cough or cold symptoms",
+                "stomach": "stomach symptoms",
+                "eye": "eye symptoms",
+                "bp": "blood pressure concerns",
+            }.get(topic, topic.replace("_", " "))
+
+        for topic in [state.topic] + list(state.extras):
+            if topic and topic not in unknown:
+                label = symptom_label(topic)
+                if label not in active:
+                    active.append(label)
+
+        for topic, saved in state.symptom_memory.items():
+            if not topic or topic in unknown:
+                continue
+
+            label = symptom_label(topic)
+
+            if label in active:
+                continue
+
+            if saved.get("reported_resolved"):
+                if label not in resolved:
+                    resolved.append(label)
+            elif label not in historical:
+                historical.append(label)
+
+        parts = []
+
+        if active:
+            parts.append(
+                "Your most recently recorded health concerns are "
+                + ", ".join(active) + "."
+            )
+
+        if resolved:
+            parts.append(
+                "You previously reported "
+                + ", ".join(resolved)
+                + ", which you said had settled."
+            )
+
+        if historical:
+            parts.append(
+                "You also previously mentioned "
+                + ", ".join(historical) + "."
+            )
+
+        assoc = str(facts.get("assoc") or "").strip()
+
+        if assoc.lower() not in unknown:
+            parts.append("Your recorded additional details: " + assoc + ".")
+
+        if parts:
+            return " ".join(parts)
+
+        return "I don't have any symptoms recorded in this consultation yet."
 
     if re.fullmatch(
         r"when did (?:my )?(?:fever|headache|cough|body pain|pain|symptoms) start|how long have i had (?:a |my )?(?:fever|headache|cough|body pain|pain)",
@@ -777,7 +838,24 @@ def prepare_turn(user_text: str, state: DialogState):
         return norm, "", False
 
     answered, first_mention, extra_label = state.pending, False, None
-    if new_topic and new_topic != state.topic and not (state.pending and NEGATED.search(norm)):
+
+    fever_denied = (
+        state.topic == "fever"
+        and new_topic
+        and new_topic != "fever"
+        and re.search(
+            r"\b(?:no fever|don't have fever|do not have fever|"
+            r"no longer have fever)\s*(?:now)?\s*"
+            r"(?:,?\s*but|,?\s*however)\b",
+            norm.lower().replace(chr(8217), "'"),
+        )
+        and not state.facts.get("_high_fever_alert")
+        and not state.facts.get("_temp_correction")
+    )
+
+    if new_topic and new_topic != state.topic and (
+        fever_denied or not (state.pending and NEGATED.search(norm))
+    ):
         if state.topic and state.stage == "triage":
             if (
                 state.facts.get("_high_fever_alert")
@@ -813,7 +891,13 @@ def prepare_turn(user_text: str, state: DialogState):
                 if topic != new_topic
             ]
 
-            if previous_topic not in state.extras:
+            if fever_denied:
+                state.extras = [
+                    topic for topic in state.extras
+                    if topic != previous_topic
+                ]
+                state.symptom_memory[previous_topic]["reported_resolved"] = True
+            elif previous_topic not in state.extras:
                 state.extras.append(previous_topic)
 
             extra_label = LABEL.get(new_topic, new_topic.replace("_", " "))

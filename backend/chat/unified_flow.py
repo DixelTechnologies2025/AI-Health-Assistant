@@ -665,6 +665,39 @@ def run_unified_turn(
         if intent_kind == "action_query" and direct_ans:
 
             if (
+                st.advised
+                and st.topic
+                and resolved_topic == st.topic
+                and not reported_temp
+                and not st.facts.get("_high_fever_alert")
+                and not st.facts.get("_temp_correction")
+            ):
+                hint = (
+                    "The patient has already received guidance for this "
+                    "health concern. Understand the current question "
+                    "using the conversation history. Do not automatically "
+                    "repeat the previous advice or offer food or remedies. "
+                    "If symptoms persist or worsen, reassess calmly, "
+                    "check relevant warning signs, and recommend appropriate "
+                    "medical evaluation when needed. Ask only a necessary "
+                    "question that has not already been answered. "
+                    "Repeat essential safety advice when medically necessary."
+                )
+
+                st.stage = "done"
+                st.pending = None
+                st.next_question = ""
+
+                return UnifiedFlowResult(
+                    norm_raw.strip(),
+                    None,
+                    hint,
+                    True,
+                    hint,
+                    st.topic,
+                )
+
+            if (
                 reported_temp
                 and resolved_topic == "fever"
                 and unit
@@ -677,6 +710,7 @@ def run_unified_turn(
 
 
             st.topic = resolved_topic or st.topic
+            st.advised = True
             st.stage = "confirm_food"
             st.pending = None
             return UnifiedFlowResult(norm_raw.strip(), direct_ans, "", True, None, st.topic)
@@ -734,6 +768,19 @@ def run_unified_turn(
         tkey = st.topic or fallback_topic or "general"
         st.pending = None
 
+        if permission == "no":
+            st.stage = "done"
+            st.next_question = ""
+
+            return UnifiedFlowResult(
+                norm_raw,
+                "Of course. I'm here if you need anything else.",
+                "",
+                True,
+                None,
+                st.topic,
+            )
+
         if current_stage == "confirm_solution":
             st.stage = "confirm_food"
             st.next_question = "Shall I suggest some food?"
@@ -768,8 +815,55 @@ def run_unified_turn(
             norm_raw, reply, "", True, None, st.topic
         )
 
+
+    # Recognize explicit resolved fever without clearing safety alerts.
+    resolved_fever = _intent_re.fullmatch(
+        r"i had (?:a )?fever "
+        r"(?:yesterday|last night|this morning) "
+        r"but (?:not now|it's gone now|it is gone now)",
+        norm_raw.lower().strip(" .!?"),
+    )
+
+    if (
+        allow_direct_shortcuts
+        and resolved_fever
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+    ):
+        if st.topic == "fever":
+            st.stage = "done"
+            st.pending = None
+            st.next_question = ""
+
+        return UnifiedFlowResult(
+            norm_raw,
+            "I'm glad your fever has settled. "
+            "Are you experiencing any other symptoms now?",
+            "The fever was reported as resolved, not current.",
+            True, None, st.topic,
+        )
+
     prev_stage = getattr(st, "stage", None)
     norm, dialog_notes, in_scope = prepare_turn(norm_raw, st)
+
+    # Preserve additional positively reported symptom topics.
+    if user_intent == "symptom_report" and st.topic:
+        from backend.chat.dialog_state import detect_reported_topics
+
+        reported_topics = detect_reported_topics(norm_raw)
+
+        for reported_topic in reported_topics:
+            if reported_topic != st.topic and reported_topic not in st.extras:
+                st.extras.append(reported_topic)
+
+        if len(reported_topics) > 1:
+            dialog_notes = (
+                (dialog_notes or "") +
+                "\nConsider all positively reported symptoms together: "
+                + ", ".join(reported_topics)
+                + ". Do not assume they have the same cause."
+            ).strip()
+
     if llm_hint:
         dialog_notes = (llm_hint + "\n" + (dialog_notes or "")).strip()
 
