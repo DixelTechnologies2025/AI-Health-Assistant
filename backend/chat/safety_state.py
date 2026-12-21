@@ -24,6 +24,22 @@ class SafetySessionState:
     medical_emergency_unknown_patient: bool = False
     emergency_active_patient: str | None = "self"
 
+    ambulance_requested_patients: set[str] = field(
+        default_factory=set
+    )
+
+    doctor_assessed_patients: set[str] = field(
+        default_factory=set
+    )
+
+    doctor_symptom_question_patients: set[str] = field(
+        default_factory=set
+    )
+
+    reported_improvement_patients: set[str] = field(
+        default_factory=set
+    )
+
 
 
     patient_label: str | None = None
@@ -66,6 +82,10 @@ class SafetySessionState:
         self.medical_emergency_pending = True
 
         if patient:
+            self.doctor_assessed_patients.discard(patient)
+            self.doctor_symptom_question_patients.discard(patient)
+            self.reported_improvement_patients.discard(patient)
+            self.ambulance_requested_patients.discard(patient)
             self.medical_emergency_patients.add(patient)
             if len(self.medical_emergency_patients) == 1:
                 self.medical_emergency_patient = patient

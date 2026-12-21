@@ -912,7 +912,13 @@ async def websocket_chat(websocket: WebSocket) -> None:
             from backend.chat.dialog_state import get_state as _init_d_state
             _early_uid = _auth_tok(payload.get("authToken"))
             _early_prof = str((profile or {}).get("name") or "").strip() if isinstance(profile, dict) else ""
-            _display_name = (_early_prof or _early_uid or "").strip()
+            from backend.chat.account_memory import get_account_username
+
+            _account_name = await asyncio.to_thread(
+                get_account_username, str(_early_uid or "")
+            )
+
+            _display_name = (_early_prof or _account_name or "").strip()
             if _display_name and _display_name.lower() != "web_guest":
                 _first_name = _display_name.split()[0].title()
                 _init_d_state(active_conversation_id, name=_first_name)
@@ -933,8 +939,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 history=history,
                 active_conversation_id=active_conversation_id,
                 mode=mode,
-                user_name=str((profile or {}).get('name') or '').strip()
-                if isinstance(profile, dict) else '',
+                user_name=_display_name,
                 user_age=profile.get("age") if isinstance(profile, dict) else None,
             )
             elapsed_ms = (_time.perf_counter() - t0) * 1000.0

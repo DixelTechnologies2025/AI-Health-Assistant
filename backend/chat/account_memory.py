@@ -252,6 +252,24 @@ def authenticate_token(token: str | None, db_path: str | None = None) -> str | N
         return str(row["user_id"]) if row else None
 
 
+
+def get_account_username(
+    user_id: str,
+    db_path: str | None = None,
+) -> str:
+    """Retrieve username for an authenticated account."""
+    if not user_id:
+        return ""
+
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT username FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+    return str(row["username"] or "").strip() if row else ""
+
+
 def revoke_auth_token(token: str | None, db_path: str | None = None) -> bool:
     if not token or not token.strip():
         return False

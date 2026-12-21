@@ -65,8 +65,11 @@ def _resolve_user_name(user_id: str, provided_name: str = "", auth_header: str =
             detail="Please sign in to continue."
         )
 
-    clean = (provided_name or "").strip()
-    name = clean.split()[0].title() if clean else ""
+    from backend.chat.account_memory import get_account_username
+
+    account_name = get_account_username(str(authenticated_uid))
+    clean = (provided_name or "").strip() or account_name
+    name = clean.strip()
 
     return str(authenticated_uid), name
 

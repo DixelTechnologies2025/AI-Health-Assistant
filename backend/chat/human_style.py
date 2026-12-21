@@ -103,12 +103,23 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
 FINAL RESPONSE POLICY:
 - Apply this policy to both text and voice.
 - For ordinary questions, answer in 1 or 2 short sentences.
-- Prefer fewer than 35 words. Simple acknowledgments can be shorter.
+- Target 15 to 30 words for ordinary health questions.
+- Simple greetings, acknowledgments and memory answers can be shorter.
+- Avoid long lists of possible diseases.
+- Do not repeat the entire consultation.
+- Include only relevant medical warnings.
+- Never shorten essential safety instructions.
 - Answer the current question, not the entire consultation.
 - Do not repeat previous advice without a relevant reason.
 - Do not introduce specific medicines unless explicitly asked or needed for medication safety.
 - Do not infer a likely diagnosis from insufficient information.
 - Give 2 or 3 suitable food options for ordinary food questions.
+- Check previous assistant messages before suggesting food.
+- If the user says suggested food is unavailable, never repeat those options.
+- Ask what foods are available at home if alternatives are uncertain.
+- Respect known allergies, medical conditions and dietary restrictions.
+- Do not recommend fever reducers or other medicines indirectly.
+- Distinguish emergency symptoms from routine doctor follow-up.
 - Do not add an automatic follow-up question.
 - If the user declines a suggestion, acknowledge their preference.
 - Medical safety takes priority over length.
@@ -210,20 +221,30 @@ def _has_unsolicited_medicine(reply, user_text, history):
         return False
 
     recommendation = (
-        r"\b(?:you can take|you may take|you could take|"
-        r"consider taking|try taking|recommend taking|"
-        r"take|use)\s+(?:some\s+)?"
+        r"\b(?:take|taking|use|using|try|consider|recommend|"
+        r"suggest|may help|can help|could help)\b"
     )
 
-    for match in re.finditer(recommendation + medicine, reply, re.I):
-        prefix = reply[max(0, match.start() - 40):match.start()]
-        if re.search(
-            r"(?:do not|don't|never|should not|must not|avoid)\s*$",
-            prefix,
-            re.I
-        ):
+    sentences = re.split(r"(?<=[.!?])\s+|\n", reply or "")
+
+    for sentence in sentences:
+        if not re.search(medicine, sentence, re.I):
             continue
-        return True
+
+        if not re.search(recommendation, sentence, re.I):
+            continue
+
+        for match in re.finditer(recommendation, sentence, re.I):
+            prefix = sentence[max(0, match.start() - 40):match.start()]
+
+            if re.search(
+                r"(?:do not|don't|never|should not|must not|avoid)\s*$",
+                prefix,
+                re.I,
+            ):
+                continue
+
+            return True
 
     return False
 

@@ -1509,6 +1509,20 @@ def evaluate_unified_safety(
         reply = None
 
         if relevant_emergency and doctor_assessment:
+            if active_patient:
+                safety_state.doctor_assessed_patients.add(
+                    active_patient
+                )
+                safety_state.ambulance_requested_patients.discard(
+                    active_patient
+                )
+                safety_state.reported_improvement_patients.discard(
+                    active_patient
+                )
+                safety_state.doctor_symptom_question_patients.add(
+                    active_patient
+                )
+
             reply = (
                 "Please follow the doctor's instructions. "
                 "If emergency symptoms persist or return, "
@@ -1517,19 +1531,90 @@ def evaluate_unified_safety(
             )
 
         elif relevant_emergency and (ambulance_called or waiting_for_help):
+            if ambulance_called and active_patient:
+                safety_state.ambulance_requested_patients.add(
+                    active_patient
+                )
+
+            if active_patient == "self":
+                reply = (
+                    "Follow the emergency operator's instructions. "
+                    "Keep your phone nearby and ask someone to stay "
+                    "with you. Report any worsening symptoms."
+                )
+            else:
+                reply = (
+                    "Follow the emergency operator's instructions. "
+                    "Stay with the patient if safe, and report "
+                    "any worsening symptoms."
+                )
+
+        elif relevant_emergency and (
+            active_patient in safety_state.doctor_assessed_patients
+        ):
+            pending_question = (
+                active_patient in
+                safety_state.doctor_symptom_question_patients
+            )
+
+            if pending_question and followup_text in (
+                "yes", "yes still", "still present"
+            ):
+                safety_state.doctor_symptom_question_patients.discard(
+                    active_patient
+                )
+                reply = (
+                    "Please seek urgent medical reassessment now. "
+                    "Tell the medical team that the emergency "
+                    "symptoms are still present."
+                )
+            elif pending_question and followup_text in (
+                "no", "no longer", "not anymore"
+            ):
+                safety_state.doctor_symptom_question_patients.discard(
+                    active_patient
+                )
+                safety_state.reported_improvement_patients.add(
+                    active_patient
+                )
+                reply = (
+                    "Thank you for the update. Follow the doctor's "
+                    "instructions and seek urgent help if those "
+                    "symptoms return."
+                )
+            elif (
+                active_patient in
+                safety_state.reported_improvement_patients
+                and acknowledgement
+            ):
+                reply = (
+                    "Take care and follow your doctor's instructions. "
+                    "Seek urgent help if emergency symptoms return."
+                )
+            else:
+                safety_state.doctor_symptom_question_patients.add(
+                    active_patient
+                )
+                reply = (
+                    "Before continuing, are the earlier emergency "
+                    "symptoms still present? Please follow your "
+                    "doctor's instructions."
+                )
+
+        elif relevant_emergency and (
+            active_patient in safety_state.ambulance_requested_patients
+        ):
             reply = (
-                "Follow the emergency operator's instructions. "
-                "Ask someone nearby to stay with the patient "
-                "and keep the phone available. If symptoms "
-                "worsen, update emergency services immediately."
+                "While waiting for medical help, follow the "
+                "emergency operator's instructions and report "
+                "any worsening symptoms."
             )
 
         elif relevant_emergency and acknowledgement:
             reply = (
                 "The earlier emergency concern still needs "
-                "urgent medical assessment. If emergency help "
-                "has not been arranged, please call your local "
-                "emergency service now."
+                "urgent medical assessment. If help has not "
+                "been arranged, call emergency services now."
             )
 
         if reply:
