@@ -1556,9 +1556,9 @@ body .hero-primary-cta {
 
 .care-quick-grid {
   width: 100%;
-  max-width: 560px;
+  max-width: 760px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin: 4px auto;
 }
@@ -1694,7 +1694,12 @@ body .voice-orb {
   }
 
   .care-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+
+  .care-quick-grid > .care-quick-card:last-child {
+    grid-column: 1 / -1;
   }
 
   .care-quick-card {
