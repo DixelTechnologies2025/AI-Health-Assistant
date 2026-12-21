@@ -58,7 +58,11 @@ HEALTH SAFETY
 - Recommend emergency services for genuine emergency warning signs.
 - Do not group ordinary persistent symptoms with emergency warning signs.
 - When symptoms persist, reassess severity and relevant risk factors.
-- Keep routine health guidance concise and avoid repeating long warning lists.
+- Keep routine answers to 1 or 2 short sentences, normally 15 to 35 words.
+- Answer the exact question without repeating earlier guidance.
+- Do not repeat warnings unless relevant to the current situation.
+- Avoid unsupported reassurance or assumptions about the cause of symptoms.
+- Never shorten essential medical safety instructions.
 - Give essential safety guidance before optional details.
 - Finish every medical explanation and safety instruction completely.
 - For emergency signs (chest pain, trouble breathing, fainting,
@@ -94,6 +98,23 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
             "and never echo raw tags like [USER PROFILE]):\n"
             f"{extra_notes}"
         )
+    system += """
+
+FINAL RESPONSE POLICY:
+- Apply this policy to both text and voice.
+- For ordinary questions, answer in 1 or 2 short sentences.
+- Prefer fewer than 35 words. Simple acknowledgments can be shorter.
+- Answer the current question, not the entire consultation.
+- Do not repeat previous advice without a relevant reason.
+- Do not introduce specific medicines unless explicitly asked or needed for medication safety.
+- Do not infer a likely diagnosis from insufficient information.
+- Give 2 or 3 suitable food options for ordinary food questions.
+- Do not add an automatic follow-up question.
+- If the user declines a suggestion, acknowledge their preference.
+- Medical safety takes priority over length.
+- Preserve all essential emergency instructions.
+- Give longer answers when medically necessary or explicitly requested.
+"""
     msgs = [{"role": "system", "content": system}]
     msgs += list(history)[-max_turns * 2:]
     msgs.append({"role": "user", "content": user_text})
@@ -134,7 +155,7 @@ async def _gemini_chat_reply(msgs: list[dict], max_tokens: int) -> str:
 
     cfg = types.GenerateContentConfig(
         system_instruction=system_instruction or None,
-        temperature=0.7,
+        temperature=0.2,
         top_p=0.9,
         max_output_tokens=max_tokens,
         **({"thinking_config": types.ThinkingConfig(thinking_budget=0)} if hasattr(types, "ThinkingConfig") else {}),
@@ -164,6 +185,49 @@ async def _gemini_chat_reply(msgs: list[dict], max_tokens: int) -> str:
     raise last_exc or RuntimeError("All Gemini models failed")
 
 
+
+def _has_unsolicited_medicine(reply, user_text, history):
+    """Screen common unsolicited medication recommendations."""
+    medicine = (
+        r"\b(?:paracetamol|acetaminophen|ibuprofen|aspirin|"
+        r"dolo(?:\s*650)?|antibiotics?)\b"
+    )
+
+    request = (
+        r"\b(?:medicine|medicines|medication|tablet|tablets|"
+        r"dose|dosage|prescription|drug|drugs)\b"
+    )
+
+    current = (user_text or "").lower()
+
+    if re.search(medicine, current, re.I):
+        return False
+
+    if re.search(request, current, re.I):
+        return False
+
+    if not re.search(medicine, reply or "", re.I):
+        return False
+
+    recommendation = (
+        r"\b(?:you can take|you may take|you could take|"
+        r"consider taking|try taking|recommend taking|"
+        r"take|use)\s+(?:some\s+)?"
+    )
+
+    for match in re.finditer(recommendation + medicine, reply, re.I):
+        prefix = reply[max(0, match.start() - 40):match.start()]
+        if re.search(
+            r"(?:do not|don't|never|should not|must not|avoid)\s*$",
+            prefix,
+            re.I
+        ):
+            continue
+        return True
+
+    return False
+
+
 async def chat_reply(history, user_text, rag_context="", memory="", extra_notes="", voice=False,
                      fallback_q="", short=True) -> str:
     msgs = build_messages(history, user_text, rag_context, memory, extra_notes)
@@ -183,6 +247,8 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
             reply = simplify_reply(text or "", voice=voice)
             if not reply:
                 raise RuntimeError("Gemini returned an empty usable response")
+            if _has_unsolicited_medicine(reply, user_text, history):
+                raise RuntimeError("Unrequested medicine recommendation")
             return reply
         except Exception:
             if not os.getenv("GROQ_API_KEY", "").strip():
@@ -194,7 +260,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
             resp = await _client().chat.completions.create(
                 model=model_name,
                 messages=msgs,
-                temperature=0.7,
+                temperature=0.2,
                 top_p=0.9,
                 max_tokens=tokens,
             )
@@ -223,6 +289,11 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
                 last_exc = RuntimeError(
                     "Groq model returned an empty usable response"
                 )
+                resp = None
+                continue
+
+            if _has_unsolicited_medicine(reply, user_text, history):
+                last_exc = RuntimeError("Unrequested medicine recommendation")
                 resp = None
                 continue
 

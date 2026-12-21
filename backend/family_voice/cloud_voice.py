@@ -173,11 +173,13 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
 
 CHATGPT_VOICE_STYLE = """
 NATURAL CONVERSATIONAL VOICE MODE (like ChatGPT Voice / Gemini Live):
-- Speak warmly, naturally, and fluidly in 3 to 5 connected spoken sentences (45 to 85 words).
+- Speak warmly and naturally in 1 or 2 short sentences, normally 15 to 35 words.
+- Follow the same concise response policy as text chat.
+- Allow longer answers when medically necessary or explicitly requested.
 - Address the user naturally by their first name occasionally (not every single turn) so it feels personal and caring.
 - Answer EVERY part of what the user just asked in one cohesive, natural response (for example, if they ask about food, water, and meat during a fever, address soft foods, fluids/water, and why heavy meat is best avoided until recovery).
 - Remember all facts already shared in this conversation and NEVER ask a question the user already answered (for example, if they already said when it started or their temperature, never ask again).
-- Do NOT append a mechanical or unrelated follow-up question at the end of every turn. Only ask ONE gentle, context-relevant question if you truly need a missing detail or want to check how they're feeling.
+- Do NOT append a mechanical or unrelated follow-up question at the end of every turn. Only ask ONE gentle, context-relevant question when essential information is missing or medical reassessment is necessary.
 - Plain spoken sentences only: zero markdown, zero bullet points, zero emojis, zero medical jargon.
 """.strip()
 
@@ -442,7 +444,7 @@ async def generate_voice_turn_reply(
     if _uf.direct_reply:
         return finish_patient_turn(norm, _uf.direct_reply, st.topic)
 
-    food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", "", force_meals=True)
+    food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", "", force_meals=False)
     lang_note = (
         f"Reply in {language} (Telugu in Roman letters if Telugu) using warm, simple everyday words."
         if language.lower().strip() not in ("", "simple english", "english")
@@ -485,16 +487,27 @@ async def generate_voice_turn_reply(
             f"Only acknowledge briefly in 2 to 5 warm words and ask: {st.next_question}"
         )
 
-    reply = await chat_reply(
-        llm_history,
-        norm,
-        rag_context=rag_ctx,
-        memory="",
-        extra_notes=extra_prompt + chr(10) + patient_response_instruction(identity.patient),
-        voice=True,
-        fallback_q="",
-        short=False,
-    )
+    try:
+        reply = await asyncio.wait_for(
+            chat_reply(
+                llm_history,
+                norm,
+                rag_context=rag_ctx,
+                memory="",
+                extra_notes=extra_prompt + chr(10) + patient_response_instruction(identity.patient),
+                voice=True,
+                fallback_q="",
+                short=False,
+            ),
+            timeout=12,
+        )
+    except Exception:
+        reply = (
+            "I'm having trouble preparing a reliable response right now. "
+            "Please try again. If your symptoms are severe or worsening, "
+            "seek medical attention."
+        )
+        return finish_patient_turn(norm, reply, st.topic)
     if (not (reply or "").strip() or "How are you feeling now?" in (reply or "")) and getattr(st, "next_question", ""):
         reply = st.next_question
 
