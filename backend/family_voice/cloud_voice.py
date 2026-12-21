@@ -185,31 +185,17 @@ NATURAL CONVERSATIONAL VOICE MODE (like ChatGPT Voice / Gemini Live):
 
 
 def clean_conversational_voice(text: str, facts: dict) -> str:
-    t = simplify_reply(text or "", voice=True)
-    if not t:
-        return "I'm right here with you. How are you feeling now?"
-    t = re.sub(r"^don'?t worry[.,!\s]*", "", t, flags=re.I).strip()
-    if t:
-        t = t[0].upper() + t[1:]
+    """Preserve complete medical guidance in text and voice."""
 
-    # Strip any sentence that re-asks a fact we already know (e.g. "when did the fever start?")
-    sentences = re.split(r"(?<=[.!?])\s+", t)
-    filtered: list[str] = []
-    for s in sentences:
-        low = s.lower()
-        if "since" in facts and any(p in low for p in ("when did", "since when", "how long have you had")):
-            continue
-        if "temp" in facts and any(p in low for p in ("your temperature", "what is the temp", "checked your temp")):
-            continue
-        filtered.append(s)
+    reply = simplify_reply(text or "", voice=True).strip()
 
-    out = " ".join(filtered).strip() or t
-    # Keep at most 1 question mark
-    if out.count("?") > 1:
-        parts = [p.strip().rstrip(".") for p in out.split("?") if p.strip()]
-        out = ". ".join(parts[:-1] + [parts[-1] + "?"])
-    return out
+    if not reply:
+        return (
+            "I couldn't prepare a reliable answer. "
+            "Could you please repeat your question?"
+        )
 
+    return reply
 
 
 def _deterministic_session_recap(
@@ -499,7 +485,7 @@ async def generate_voice_turn_reply(
                 extra_notes=extra_prompt + chr(10) + patient_response_instruction(identity.patient),
                 voice=True,
                 fallback_q="",
-                short=False,
+                short=True,
             ),
             timeout=12,
         )
@@ -510,7 +496,7 @@ async def generate_voice_turn_reply(
             "seek medical attention."
         )
         return finish_patient_turn(norm, reply, st.topic)
-    if (not (reply or "").strip() or "How are you feeling now?" in (reply or "")) and getattr(st, "next_question", ""):
+    if not (reply or "").strip() and getattr(st, "next_question", ""):
         reply = st.next_question
 
     reply = clean_conversational_voice(reply, st.facts)

@@ -4,6 +4,10 @@ Use it for BOTH the text chat (/ws/chat) and the Groq health pipeline behind the
 """
 import os
 import re
+import asyncio
+import logging
+
+logger = logging.getLogger(__name__)
 
 try:
     from backend import config as _cfg
@@ -30,7 +34,7 @@ def _client():
     global _groq
     if _groq is None:
         from groq import AsyncGroq
-        _groq = AsyncGroq(api_key=os.environ["GROQ_API_KEY"])
+        _groq = AsyncGroq(api_key=os.environ["GROQ_API_KEY"], timeout=4.0, max_retries=0)
     return _groq
 
 
@@ -101,6 +105,35 @@ def build_messages(history, user_text, rag_context="", memory="", extra_notes=""
     system += """
 
 FINAL RESPONSE POLICY:
+
+CONCISE INFORMATIVE CONVERSATION:
+- Apply the same conversational quality to text and voice.
+- Understand the latest user question and previous patient context.
+- Give a direct, useful answer in the first sentence.
+- Normally use 1 or 2 short sentences and 15 to 30 words.
+- Greetings and acknowledgments may be shorter.
+- Make each sentence informative rather than adding filler.
+- Ask at most one focused follow-up question per ordinary turn.
+- Ask about missing duration, severity, measurements or relevant symptoms only when useful.
+- Never ask again for information already provided.
+- Do not ask a follow-up question merely to continue the conversation.
+- For symptom reports, acknowledge briefly and ask the most useful missing question.
+- For problem explanations, explain possible causes without guessing a diagnosis.
+- For action questions, provide practical and medically appropriate guidance.
+- For food questions, suggest 2 or 3 suitable familiar Indian foods.
+- Respect allergies, age, medical conditions and dietary restrictions.
+- Consider the requested meal or current meal time when available.
+- Never repeat food options the user has rejected or cannot obtain.
+- Ask what food is available if suitable alternatives are uncertain.
+- For recovery updates, acknowledge improvement without claiming complete recovery.
+- For thanks and goodbye, respond naturally without another medical question.
+- Avoid automatic offers of food, remedies or further consultation.
+- Avoid repeated greetings, unnecessary headings and long disease lists.
+- Match the user's language and use simple everyday words.
+- Never omit essential warnings, uncertainty or necessary medical guidance.
+- Allow longer answers for emergencies, complex questions and explicitly requested details.
+
+
 - Apply this policy to both text and voice.
 - For ordinary questions, answer in 1 or 2 short sentences.
 - Target 15 to 30 words for ordinary health questions.
@@ -134,9 +167,9 @@ FINAL RESPONSE POLICY:
 
 _gemini_client = None
 _GEMINI_MODELS = list(dict.fromkeys([
-    os.getenv("GEMINI_CHAT_MODEL", "gemini-2.5-flash"),
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
+    os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite"),
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
 ]))
 
 
@@ -169,15 +202,13 @@ async def _gemini_chat_reply(msgs: list[dict], max_tokens: int) -> str:
         temperature=0.2,
         top_p=0.9,
         max_output_tokens=max_tokens,
-        **({"thinking_config": types.ThinkingConfig(thinking_budget=0)} if hasattr(types, "ThinkingConfig") else {}),
     )
 
     client = _get_gemini()
     last_exc = None
     for model_name in _GEMINI_MODELS:
         try:
-            resp = await asyncio.to_thread(
-                client.models.generate_content,
+            resp = await client.aio.models.generate_content(
                 model=model_name,
                 contents=contents,
                 config=cfg,
@@ -264,26 +295,34 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
 
     if os.getenv("GEMINI_API_KEY", "").strip():
         try:
-            text = await _gemini_chat_reply(msgs, tokens)
+            text = await asyncio.wait_for(_gemini_chat_reply(msgs, tokens), timeout=6.0)
             reply = simplify_reply(text or "", voice=voice)
             if not reply:
                 raise RuntimeError("Gemini returned an empty usable response")
             if _has_unsolicited_medicine(reply, user_text, history):
                 raise RuntimeError("Unrequested medicine recommendation")
             return reply
-        except Exception:
+        except Exception as exc:
+            logger.warning("Gemini fallback: %s", type(exc).__name__)
             if not os.getenv("GROQ_API_KEY", "").strip():
                 raise
     resp = None
     last_exc = None
+    deadline = asyncio.get_running_loop().time() + 5.0
     for model_name in _FALLBACK_MODELS:
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            break
         try:
-            resp = await _client().chat.completions.create(
+            resp = await asyncio.wait_for(
+                _client().chat.completions.create(
                 model=model_name,
                 messages=msgs,
                 temperature=0.2,
                 top_p=0.9,
                 max_tokens=tokens,
+                ),
+                timeout=min(4.0, remaining),
             )
             choices = getattr(resp, "choices", None)
 
@@ -320,6 +359,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
 
             break
         except Exception as exc:
+            logger.warning("Groq model %s failed: %s", model_name, type(exc).__name__)
             last_exc = exc
             resp = None
             continue

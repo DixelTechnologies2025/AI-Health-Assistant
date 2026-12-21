@@ -1226,7 +1226,7 @@ async def _process_chat_message(
                                     extra_notes=uf.dialog_notes + chr(10) + patient_response_instruction(selected_patient),
                                     voice=True,
                                     fallback_q=dialog.next_question or "",
-                                    short=(not bool(uf.llm_hint)),
+                                    short=True,
                                 ),
                                 timeout=12,
                             )

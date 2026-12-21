@@ -434,6 +434,67 @@ def run_unified_turn(
 
 
 
+
+    # Accept an explicitly measured temperature during fever intake.
+    standalone_temp = _intent_re.fullmatch(
+        r"(\d{2,3}(?:\.\d+)?)\s*(?:\u00b0\s*)?"
+        r"(fahrenheit|celsius|f|c)",
+        norm_raw.lower().strip(" .!?"),
+    )
+
+    if (
+        allow_direct_shortcuts
+        and st.topic == "fever"
+        and standalone_temp
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+    ):
+        value = float(standalone_temp.group(1))
+        unit = standalone_temp.group(2)[0].upper()
+        fahrenheit = value * 9 / 5 + 32 if unit == "C" else value
+
+        if 95 <= fahrenheit <= 115:
+            reading = f"{value:g}{unit}"
+            display = f"{value:g}{chr(176)}{unit}"
+
+            warning = high_fever_reply(
+                "temperature " + reading,
+                topic="fever",
+                pending="temp",
+            )
+
+            if warning:
+                st.facts["temp"] = reading
+                st.facts["_high_fever_alert"] = True
+                st.stage = "done"
+                st.pending = None
+                st.next_question = ""
+
+                return UnifiedFlowResult(
+                    norm_raw, warning, "", True, None, "fever"
+                )
+
+            st.facts["temp"] = reading
+
+            if st.stage == "triage":
+                if not st.facts.get("since"):
+                    st.pending = "since"
+                    st.next_question = "When did your fever start?"
+                elif st.pending in ("temp", "since"):
+                    st.pending = "assoc"
+                    st.next_question = "Do you have any other symptoms?"
+
+                reply = f"Your reported temperature is {display}."
+
+                if st.next_question:
+                    reply += " " + st.next_question
+            else:
+                reply = f"Your reported temperature is {display}."
+
+            return UnifiedFlowResult(
+                norm_raw, reply, "", True, None, "fever"
+            )
+
     # Update an existing fever reading without restarting consultation.
     temp_update = _intent_re.fullmatch(
         r"my (?:temperature|temp|fever)"
@@ -600,6 +661,35 @@ def run_unified_turn(
             return UnifiedFlowResult(
                 norm_raw, reply, "", True, None, st.topic
             )
+
+
+    # Acknowledge explicit improvement without repeating the question.
+    if (
+        allow_direct_shortcuts
+        and getattr(st, "active_patient_identity", "self") == "self"
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+        and re.fullmatch(
+            r"(?:i (?:am )?feel(?:ing)? better|"
+            r"i am better|i'm feeling better|"
+            r"i'm better|feeling better)"
+            r"(?: now| today| much)?",
+            social_text,
+        )
+    ):
+        st.stage = "done"
+        st.pending = None
+        st.next_question = ""
+
+        return UnifiedFlowResult(
+            norm_raw,
+            "I'm glad you're feeling better. "
+            "Let me know if your symptoms return or worsen.",
+            "The patient reports improvement, not confirmed recovery.",
+            True,
+            None,
+            st.topic,
+        )
 
     # Interpret short answers using conversation context.
     from backend.chat.intent_understanding import interpret_contextual_answer
@@ -853,38 +943,31 @@ def run_unified_turn(
                 st.topic,
             )
 
-        if current_stage == "confirm_solution":
-            st.stage = "confirm_food"
-            st.next_question = "Shall I suggest some food?"
+        requested_guidance = {
+            "confirm_solution": "practical health guidance",
+            "confirm_food": "suitable food suggestions",
+            "confirm_remedy": "safe supportive home care",
+        }[current_stage]
 
-            if permission == "yes":
-                advice = SOLUTION_TEXT.get(
-                    tkey, SOLUTION_TEXT["general"]
-                )
-                reply = advice + " " + st.next_question
-            else:
-                reply = "Okay. " + st.next_question
+        st.stage = "done"
+        st.pending = None
+        st.next_question = ""
 
-        elif current_stage == "confirm_food":
-            st.stage = "confirm_remedy"
-            st.next_question = "Shall I suggest a home remedy?"
-
-            if permission == "yes":
-                reply = _pick_time_food(tkey) + " " + st.next_question
-            else:
-                reply = "Okay. " + st.next_question
-
-        else:
-            st.stage = "done"
-            st.next_question = ""
-
-            if permission == "yes":
-                reply = _pick_single_remedy(tkey)
-            else:
-                reply = "Okay, take care!"
+        hint = (
+            "The patient accepted the previous offer of "
+            + requested_guidance + ". "
+            "Answer that request using the current patient context "
+            "and previous conversation. "
+            "Respect allergies, medical conditions, age, medicines "
+            "and dietary restrictions. "
+            "Normally use one or two short informative sentences. "
+            "Do not automatically offer another service or remedy. "
+            "Ask one relevant question only when necessary. "
+            "Preserve essential medical safety guidance."
+        )
 
         return UnifiedFlowResult(
-            norm_raw, reply, "", True, None, st.topic
+            norm_raw, None, hint, True, hint, st.topic
         )
 
 
@@ -1001,70 +1084,26 @@ def run_unified_turn(
                 norm, None, notes, True, hint, st.topic
             )
 
-        # Stage 2: Permission gate for solution
-        if prev_stage == "confirm_solution":
-            st.stage = "confirm_food"
-            if is_no:
-                return UnifiedFlowResult(
-                    norm,
-                    "No problem. Would you like a time-based food suggestion instead?",
-                    dialog_notes,
-                    True,
-                    None,
-                    st.topic,
-                )
-            sol = SOLUTION_TEXT.get(tkey, SOLUTION_TEXT["general"])
-            return UnifiedFlowResult(
-                norm,
-                f"{sol} Shall I suggest some food?",
-                dialog_notes,
-                True,
-                None,
-                st.topic,
-            )
-
-        # Stage 3: Permission gate for time-based food suggestion
-        if prev_stage == "confirm_food":
-            st.stage = "confirm_remedy"
-            if is_no:
-                return UnifiedFlowResult(
-                    norm,
-                    "Okay, no food suggestions. Shall I suggest a home remedy?",
-                    dialog_notes,
-                    True,
-                    None,
-                    st.topic,
-                )
-            meal = _pick_time_food(tkey)
-            return UnifiedFlowResult(
-                norm,
-                f"{meal} Shall I suggest a home remedy?",
-                dialog_notes,
-                True,
-                None,
-                st.topic,
-            )
-
-        # Stage 4: Permission gate for 1 home remedy
-        if prev_stage == "confirm_remedy":
+        # Avoid automatically chaining optional guidance stages.
+        if prev_stage in (
+            "confirm_solution", "confirm_food", "confirm_remedy"
+        ):
             st.stage = "done"
-            if is_no:
-                return UnifiedFlowResult(
-                    norm,
-                    "No problem! Take care and rest well. Let me know anytime if you need help with any health concern.",
-                    dialog_notes,
-                    True,
-                    None,
-                    st.topic,
-                )
-            rem = _pick_single_remedy(tkey)
+            st.pending = None
+            st.next_question = ""
+
+            hint = (
+                "Interpret the current answer using the previous "
+                "assistant question and patient history. "
+                "Respect the patient's preferences. "
+                "Do not automatically offer food or home remedies. "
+                "Keep the answer concise and medically safe."
+            )
+
+            notes = (dialog_notes + "\n" + hint).strip()
+
             return UnifiedFlowResult(
-                norm,
-                f"{rem} Is there anything else troubling you?",
-                dialog_notes,
-                True,
-                None,
-                st.topic,
+                norm, None, notes, True, hint, st.topic
             )
 
     return UnifiedFlowResult(norm, None, dialog_notes, True, llm_hint, st.topic)
