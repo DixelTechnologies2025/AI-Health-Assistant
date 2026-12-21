@@ -623,6 +623,8 @@ def test_stream_answer_enforces_concise_policy_and_preserves_emergency(monkeypat
     monkeypatch.setattr(generator, "answer_chain", _LongChain())
     monkeypatch.setattr(generator, "followup_chain", _LongChain())
     monkeypatch.setattr(generator, "nutrition_chain", _LongChain())
+    monkeypatch.setattr(generator, "guidance_chain", _LongChain())
+    monkeypatch.setattr(generator, "urgent_chain", _LongChain())
 
     hist = [SystemMessage(content="CONSULTATION STAGE: COMPLETE_GUIDANCE\nactive_topic: fever")]
     out = "".join(e["text"] for e in generator.stream_answer("I have a fever.", [], hist) if e.get("type") == "token")

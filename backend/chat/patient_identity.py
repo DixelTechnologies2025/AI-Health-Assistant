@@ -60,6 +60,53 @@ def resolve_patient_identity(
 
         return PatientIdentity(patient)
 
+    # Keep caregiver questions attached to the active patient.
+    if active_patient and active_patient != "self":
+        clean_question = t.rstrip(" ?!.")
+
+        caregiver_action = re.fullmatch(
+            r"what (?:should|can|could) i do"
+            r"(?: now| next| to help)?",
+            clean_question,
+        )
+
+        caregiver_reference = re.fullmatch(
+            r"(?:how|what) (?:can|should|could) i "
+            r"(?:help|give|feed|care for|support) "
+            r"(?:him|her)(?: now)?",
+            clean_question,
+        )
+
+        if caregiver_action:
+            return PatientIdentity(
+                active_patient, False, "caregiver_followup"
+            )
+
+        if caregiver_reference:
+            female_relations = {
+                "mother", "wife", "sister",
+                "daughter", "grandmother",
+            }
+            male_relations = {
+                "father", "husband", "brother",
+                "son", "grandfather",
+            }
+
+            if (
+                active_patient in female_relations
+                and re.search(r"\bhim\b", clean_question)
+            ) or (
+                active_patient in male_relations
+                and re.search(r"\bher\b", clean_question)
+            ):
+                return PatientIdentity(
+                    None, True, "conflicting_patient_reference"
+                )
+
+            return PatientIdentity(
+                active_patient, False, "caregiver_followup"
+            )
+
     # Recognize first-person questions before retaining patient context.
     if re.search(
         r"\b(?:should|can|could|may|must|do|did|am|will|would)\s+i\b",

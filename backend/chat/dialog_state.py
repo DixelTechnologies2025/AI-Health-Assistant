@@ -514,7 +514,121 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
     low = norm.lower().replace(chr(8217), "'").strip(" ?!.")
     low = re.sub(r"\s+", " ", low)
 
-    if getattr(state, "active_patient_identity", "self") != "self":
+    patient = getattr(state, "active_patient_identity", "self")
+
+    if patient != "self":
+        owner = r"my " + re.escape(patient) + r"'s"
+        subject = r"my " + re.escape(patient)
+        unknown = {"", "unknown", "not known", "none"}
+
+        if re.fullmatch(
+            r"(?:what is|what was|what's|tell me|do you remember) "
+            + owner + r" (?:last )?(?:fever )?(?:temperature|temp)",
+            low,
+        ):
+            temp = str(
+                get_symptom_facts(state, "fever").get("temp") or ""
+            ).strip()
+
+            if temp.lower() in unknown:
+                return (
+                    f"I don't have a confirmed temperature "
+                    f"reading for your {patient} yet."
+                )
+
+            if re.fullmatch(r"\d+(?:\.\d+)?[FC]", temp):
+                temp = temp[:-1] + chr(176) + temp[-1]
+
+            return (
+                f"Your {patient}'s last reported "
+                f"temperature was {temp}."
+            )
+
+        duration_match = re.fullmatch(
+            r"when did " + owner
+            + r" (fever|headache|cough|body pain|stomach pain) start",
+            low,
+        )
+
+        if duration_match:
+            topic = {
+                "cough": "cold_cough",
+                "body pain": "body_pain",
+                "stomach pain": "stomach",
+            }.get(duration_match.group(1), duration_match.group(1))
+
+            since = str(
+                get_symptom_facts(state, topic).get("since") or ""
+            ).strip()
+
+            if since.lower() in unknown:
+                return (
+                    f"I don't have the symptom duration "
+                    f"recorded for your {patient} yet."
+                )
+
+            return (
+                f"You previously reported your {patient}'s "
+                f"symptom duration as {since}."
+            )
+
+        if re.fullmatch(
+            r"where (?:is|was) " + owner + r" (?:headache|head pain)",
+            low,
+        ):
+            saved = get_symptom_facts(state, "headache")
+
+            loc = str(
+                saved.get("loc")
+                or saved.get("location")
+                or saved.get("detail")
+                or ""
+            ).strip()
+
+            if loc.lower() in unknown:
+                return (
+                    f"You haven't shared your {patient}'s "
+                    f"exact headache location yet."
+                )
+
+            return (
+                f"Your {patient}'s reported headache "
+                f"location was {loc.lower()}."
+            )
+
+        if re.fullmatch(
+            r"what symptoms does " + subject + r" have",
+            low,
+        ):
+            labels = {
+                "cold_cough": "cough or cold symptoms",
+                "stomach": "stomach symptoms",
+                "eye": "eye symptoms",
+                "eye_problem": "eye symptoms",
+                "bp": "blood pressure concerns",
+            }
+
+            topics = list(dict.fromkeys(
+                topic for topic in [state.topic] + list(state.extras)
+                if topic and topic not in unknown and topic != "general"
+            ))
+
+            if topics:
+                concerns = ", ".join(
+                    labels.get(topic, topic.replace("_", " "))
+                    for topic in topics
+                )
+                return (
+                    f"Your {patient}'s most recently recorded "
+                    f"health concerns are {concerns}."
+                )
+
+            return (
+                f"I don't have any symptoms recorded "
+                f"for your {patient} yet."
+            )
+
+        # Keep personal profile recall restricted to self.
         return None
 
     facts = state.facts or {}

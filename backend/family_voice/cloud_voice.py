@@ -467,7 +467,7 @@ async def generate_voice_turn_reply(
         dict(message)
         for message in get_patient_history(
             session_id, identity.patient
-        )[-12:]
+        )
     ]
 
     from backend.chat.shared_rag import retrieve_health_context_async
