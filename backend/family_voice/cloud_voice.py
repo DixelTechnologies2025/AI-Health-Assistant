@@ -489,7 +489,12 @@ async def generate_voice_turn_reply(
             ),
             timeout=12,
         )
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).error(
+            "[VOICE GENERATION] Failed: %s",
+            type(exc).__name__,
+        )
         reply = (
             "I'm having trouble preparing a reliable response right now. "
             "Please try again. If your symptoms are severe or worsening, "

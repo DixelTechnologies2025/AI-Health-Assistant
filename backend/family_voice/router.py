@@ -194,7 +194,12 @@ async def _process_turn(
                 language=language,
                 last_session=last_sess,
             )
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).error(
+            "[VOICE ROUTER] Failed: %s",
+            type(exc).__name__,
+        )
         clean_text = clean_in
         reply = (
             "I am having trouble preparing a reliable response right now. "
