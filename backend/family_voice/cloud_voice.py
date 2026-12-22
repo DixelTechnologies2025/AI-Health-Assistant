@@ -445,7 +445,7 @@ async def generate_voice_turn_reply(
     if st.next_question and st.pending:
         relaxed_notes += f"\nMissing detail to ask naturally at the end: {st.next_question}"
     else:
-        relaxed_notes += "\nAll key details are known—respond naturally and thoroughly without forcing an unnecessary question."
+        relaxed_notes += "\nAll key details are known—respond naturally in 1 or 2 short, informative sentences without unnecessary questions. Give more detail when requested or medically necessary."
 
     extra_prompt = "\n\n".join(
         x for x in (VOICE_SYSTEM_PROMPT, CHATGPT_VOICE_STYLE, name_note, lang_note, _intent_llm_hint, "" if _intent_llm_hint else relaxed_notes, food_notes) if x

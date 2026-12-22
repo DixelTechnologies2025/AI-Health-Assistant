@@ -1610,6 +1610,6 @@ def run_pipeline(*args, **kwargs):
             other_events.append(ev)
     full_text = "".join(buf)
     if full_text:
-        yield {"type": "token", "text": _keep_concise_reply(full_text, max_words=75)}
+        yield {"type": "token", "text": full_text.strip()}
     for ev in other_events:
         yield ev
