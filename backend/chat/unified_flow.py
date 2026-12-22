@@ -866,6 +866,19 @@ def run_unified_turn(
             st.next_question = ""
 
             hint = (
+                (
+                    f"Current meal period in IST: {_time_slot_ist()}. "
+                    "For ordinary food requests, suggest only 2 or 3 "
+                    "suitable familiar foods for the current meal period. "
+                    "If the user requests a specific meal, follow that request. "
+                    "Do not give recipes, preparation details or full-day "
+                    "meal plans unless explicitly requested. "
+                    if intent_kind == "food_query" else
+                    "Suggest 1 or 2 simple, safe supportive home remedies. "
+                    "Avoid lengthy explanations and unnecessary ingredients. "
+                ) +
+                "Normally answer in 1 or 2 short informative sentences. "
+                "Preserve essential medical warnings. "
                 "Answer the exact food or home remedy question. "
                 "Consider all reported health conditions and symptoms, "
                 "not just the latest condition. "
