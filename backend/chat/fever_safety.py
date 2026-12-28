@@ -111,7 +111,8 @@ def interpret_temperature(text, state, history=None):
     low = (text or "").strip().lower()
     if not re.search(r"\b(?:is this high|is my temperature high|is that a fever|what does this temperature mean)\b", low):
         return None
-    temp_str = str((getattr(state, "facts", None) or {}).get("temperature") or "")
+    facts = getattr(state, "facts", None) or {}
+    temp_str = str(facts.get("temp") or facts.get("temperature") or "")
     if not temp_str and history:
         for msg in reversed(history):
             if msg.get("role") == "user":

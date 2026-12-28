@@ -65,7 +65,7 @@ class SafetyResult:
 
 
 _GENERAL_EMERGENCIES = [
-    (r"\b(chest pain|chest tightness|pressure in (?:my )?chest)\b", "chest_pain"),
+    (r"\b(chest pain|chest pressure|chest tightness|pressure in (?:my )?chest)\b", "chest_pain"),
     (r"\b(can'?t breathe|cannot breathe|trouble breathing|difficulty breathing|shortness of breath|gasping)\b", "breathing_difficulty"),
     (r"\b(faint(?:ed|ing)?|passed out|unconscious|not waking up|seizure|convulsion)\b", "unconscious_or_seizure"),
     (r"\b(heavy bleeding|won'?t stop bleeding|vomiting blood|coughing blood|blood in vomit)\b", "severe_bleeding"),
@@ -1429,7 +1429,7 @@ def infant_fever_safety_decision(text: str) -> SafetyAdvice | None:
             if age == "under_3_months":
                 return SafetyAdvice(
                     urgency="urgent",
-                    reply_text="A fever in a baby under three months needs immediate medical assessment. Please go to the nearest emergency department now, even if the baby looks well.",
+                    reply_text="A temperature of 38?C (100.4?F) or higher in a baby under three months requires immediate medical assessment. If fever is suspected, go to the nearest emergency department now, even if the baby looks well. Do not delay care to confirm the temperature.",
                 )
             return SafetyAdvice(
                 urgency='urgent',

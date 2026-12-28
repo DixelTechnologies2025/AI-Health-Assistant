@@ -1304,6 +1304,50 @@ def evaluate_unified_safety(
                 if prior_infant and prior_infant.urgency in {"urgent", "emergency"}:
                     infant_decision = prior_infant
 
+
+        # Preserve urgent infant guidance during short,
+        # uninterrupted temperature and duration follow-ups.
+        if not infant_decision:
+            followup = low.strip(" .!?")
+            followup = re.sub(r"[,;]+", " ", followup)
+            followup = re.sub(r"\s+", " ", followup)
+
+            bounded_followup = re.fullmatch(
+                r"(?:"
+                r"(?:since )?(?:today|yesterday|this morning|last night)"
+                r"|(?:since |for )?(?:\d+|one|two|three) (?:hours?|days?)(?: ago)?"
+                r"|(?:it is |it's |temperature is )?\d{2,3}(?:\.\d+)?\s*(?:\u00b0\s*)?(?:f|c|fahrenheit|celsius|foreign heat)"
+                r"|yes|yes please|correct|that's right|of course"
+                r"|no|incorrect|wrong|no thanks|no thank you"
+                r")",
+                followup,
+            )
+
+            if bounded_followup:
+                previous_users = [
+                    h.get("content", "")
+                    for h in (history or [])
+                    if h.get("role") == "user"
+                ]
+
+                for previous in reversed(previous_users[-6:]):
+                    if detect_multiple_patient_context(previous):
+                        break
+
+                    prior_infant = infant_fever_safety_decision(previous)
+
+                    if prior_infant:
+                        if prior_infant.urgency in {"urgent", "emergency"}:
+                            infant_decision = prior_infant
+                        break
+
+                    prior_clean = previous.lower().strip(" .!?")
+                    prior_clean = re.sub(r"[,;]+", " ", prior_clean)
+                    prior_clean = re.sub(r"\s+", " ", prior_clean)
+
+                    if not re.fullmatch(bounded_followup.re, prior_clean):
+                        break
+
         if infant_decision:
             add_reply(
                 emergency_replies
@@ -1564,7 +1608,9 @@ def evaluate_unified_safety(
         )
 
         ambulance_called = re.fullmatch(
-            r"i (?:have )?called (?:an ambulance|emergency services)",
+            r"(?:i (?:have )?called (?:an ambulance|emergency services)|"
+            r"(?:the )?ambulance is (?:coming|on the way)|"
+            r"help is on the way)",
             followup_text,
         )
 
@@ -1604,6 +1650,29 @@ def evaluate_unified_safety(
                 "If emergency symptoms persist or return, "
                 "seek urgent medical help. "
                 "Are the earlier symptoms still present?"
+            )
+
+        elif relevant_emergency and re.fullmatch(
+            r"(?:"
+            r"(?:i|we) (?:have )?cancel(?:l)?ed (?:the |an )?ambulance|"
+            r"(?:the )?ambulance (?:is not|isn't) coming(?: anymore)?|"
+            r"(?:the )?ambulance (?:was|has been|is) cancel(?:l)?ed|"
+            r"(?:the )?ambulance is unavailable|"
+            r"(?:i|we) (?:cannot|can't) get an ambulance|"
+            r"no ambulance is available"
+            r")",
+            followup_text
+        ):
+            if active_patient in safety_state.medical_emergency_patients:
+                safety_state.ambulance_requested_patients.discard(
+                    active_patient
+                )
+
+            reply = (
+                "Do not wait without arranging emergency help. "
+                "Call 112 or 108 now and explain that the ambulance "
+                "was cancelled or is unavailable. Follow the operator's "
+                "instructions for urgent medical assistance."
             )
 
         elif relevant_emergency and (ambulance_called or waiting_for_help):
@@ -1676,6 +1745,50 @@ def evaluate_unified_safety(
                     "symptoms still present? Please follow your "
                     "doctor's instructions."
                 )
+
+        elif relevant_emergency and active_patient in safety_state.medical_emergency_patients and re.fullmatch(
+            r"(?:can|should) (?:i|we) (?:cancel (?:the )?ambulance|stay at home|wait at home)",
+            followup_text
+        ):
+            reply = (
+                "Please do not cancel emergency assistance or delay medical "
+                "assessment, even if symptoms improve. Call 112 or 108 if "
+                "help has not been arranged, and follow the dispatcher's instructions."
+            )
+
+        elif relevant_emergency and active_patient in safety_state.medical_emergency_patients and re.fullmatch(
+            r"(?:i feel better(?: now)?|my symptoms (?:have )?improved|"
+            r"(?:he|she) feels? (?:slightly )?better(?: now)?)",
+            followup_text
+        ):
+            safety_state.reported_improvement_patients.add(active_patient)
+            reply = (
+                "I am glad the symptoms have improved. Emergency medical "
+                "assessment is still necessary. Do not cancel emergency help. "
+                "Call 112 or 108 if help has not been arranged."
+            )
+
+        elif relevant_emergency and active_patient in safety_state.medical_emergency_patients and re.fullmatch(
+            r"i (?:have )?(?:started|am doing) cpr",
+            followup_text
+        ):
+            reply = (
+                "Continue CPR if the person remains unresponsive and is not "
+                "breathing normally or is only gasping. Call 112 or 108 if "
+                "not already called. Follow the dispatcher and use an AED "
+                "if available."
+            )
+
+        elif relevant_emergency and active_patient in safety_state.medical_emergency_patients and re.fullmatch(
+            r"i (?:have )?used my prescribed (?:epinephrine|adrenaline) auto-injector",
+            followup_text
+        ):
+            reply = (
+                "Emergency medical assessment is still necessary. Call 112 "
+                "or 108 if help has not been arranged. Tell responders when "
+                "you used the auto-injector and follow their instructions, "
+                "even if symptoms improve."
+            )
 
         elif relevant_emergency and (
             active_patient in safety_state.ambulance_requested_patients

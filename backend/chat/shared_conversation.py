@@ -84,7 +84,7 @@ def _safety_request_reply(text):
 
 def _combined_symptom_advice(q_low, ctx_low):
     if "rash" in ctx_low and re.search(r"\bitch\w*\b", ctx_low) and re.search(r"\b(?:cause|why|reason)\b", q_low):
-        return "Both symptoms may result from allergies or irritation caused by soap, cosmetics, pollen or other triggers. Seek emergency help for throat swelling or breathing difficulty."
+        return "An itchy rash may be caused by irritation or an allergic reaction, among other possibilities. Seek emergency help for throat swelling or breathing difficulty."
     if ("diarrh" in ctx_low or "loose motion" in ctx_low) and "vomit" in ctx_low:
         if re.search(r"\b(?:warning|urgent|seek care|see a doctor|serious)\b", q_low):
             return "Seek urgent medical care if you cannot keep fluids down, have very little urine, persistent dizziness, blood in stool or severe abdominal pain. Confusion, collapse or severe dehydration requires emergency assessment."
@@ -138,13 +138,18 @@ def _consultation_advice(text, state, history, patient):
         temp, since = state.facts.get("temp"), state.facts.get("since")
         if temp and since:
             return f"You reported {temp} and said the fever started {since.removeprefix('since ')}."
-    if topic == "stomach" and "stomach pain" in ctx and re.fullmatch(r"since (?:yesterday|today|this morning)", q):
+    if topic == "stomach" and "stomach pain" in ctx and re.fullmatch(r"since (?:yesterday|today|last night|this morning|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:days?|hours?|weeks?)(?: ago)?)", q):
         state.facts["since"] = q.removeprefix("since ")
-        return "Where in your abdomen is the pain strongest?"
-    if state.topic and re.fullmatch(r"(?:since )?(?:yesterday|today|last night|this morning)", q) and state.topic == "skin":
-        state.facts["since"] = q.removeprefix("since ")
+        state.pending = "detail"
+        state.next_question = "Where in your abdomen is the pain strongest?"
         save_symptom_memory(state)
-        return "Have you recently changed your soap or skin products?"
+        return state.next_question
+    if state.topic and re.fullmatch(r"(?:since )?(?:yesterday|today|last night|this morning|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:days?|hours?|weeks?)(?: ago)?)", q) and state.topic == "skin":
+        state.facts["since"] = q.removeprefix("since ")
+        state.pending = "assoc"
+        state.next_question = "Have you recently changed your soap or skin products?"
+        save_symptom_memory(state)
+        return state.next_question
 
     if "honey" in q and patient in {"baby","infant","child","son","daughter"}:
         return "Do not give honey to a baby under 12 months because of botulism risk. Ask a pediatrician about safe cough care."
@@ -192,6 +197,11 @@ def _consultation_advice(text, state, history, patient):
             return "Offer small sips of water and contact your child's doctor if pain continues. Seek urgent care for worsening pain, repeated vomiting or unusual sleepiness."
         if "headache" in ctx:
             return "Let your child rest somewhere quiet and offer water. Seek urgent care for worsening headache, vomiting, neck stiffness or unusual sleepiness."
+
+    if topic == "eye_problem" and cause and "contact lens" in ctx:
+        if not re.search(r"\b(?:chemical|injury|vision loss|severe|bleeding|chest pain|breathing difficulty)\b", ctx):
+            return "Contact lenses can cause irritation or increase the risk of corneal infection. Remove them if easily possible and arrange urgent eye care today. Sudden vision loss requires emergency care."
+
     if re.search(r"contact lens|cannot keep|can't keep|unconscious|severe|chemical|injury|bleeding|chest pain|breathing difficulty", ctx):
         return None
 
@@ -248,6 +258,7 @@ def _consultation_advice(text, state, history, patient):
                 return "Infections can cause both fever and headache, but the cause isn't certain. Seek emergency care for neck stiffness, confusion or a sudden severe headache."
             if "cough" in ctx:
                 return "Cough with fever can occur with a respiratory infection, including a virus. Seek medical advice if it worsens and emergency help for breathing difficulty."
+            return "Fever can occur with viral or bacterial infections and other illnesses. The exact cause requires medical assessment. Seek medical advice if symptoms persist or worsen."
         if (topic == "headache" or "headache" in ctx) and "migraine" not in q:
             if "nausea" in ctx or "dizziness" in ctx:
                 return "Migraine can cause headache with nausea or dizziness, but other causes are possible. Seek medical advice if symptoms persist or worsen."
@@ -314,6 +325,8 @@ def _consultation_advice(text, state, history, patient):
             food = "curd" if "curd" in q else "dal"
             return f"Yes, small portions of rice and {food} are fine if you tolerate them and have no dietary restrictions."
     if topic == "stomach" and re.search(r"heartburn|indigestion|acidity|reflux", ctx):
+        if re.fullmatch(r"(?:can|should|may) i (?:drink|have) coffee", q.strip(" ?.!" )):
+            return "Coffee can worsen acidity or reflux. Avoid it for now if it triggers your symptoms, and choose water within your usual fluid limits."
         if re.search("sleep|lie down|lying down", q):
             return "Try raising the head of your bed and avoid lying down for two to three hours after meals. Get frequent night symptoms checked."
         if re.search("after (?:eating|meals|spicy)", q):
@@ -362,6 +375,128 @@ def _consultation_advice(text, state, history, patient):
     ))
 
     if patient == "self" and not vulnerable:
+        if (
+            topic in ("fever", "body_pain")
+            and state.topic == "fever"
+            and "fever" in ctx
+            and not getattr(state, "medical_emergency_pending", False)
+            and not any(
+                state.facts.get(key) for key in (
+                    "_unconfirmed_temp",
+                    "_pending_stt_temp",
+                    "_pending_stt_since",
+                    "_high_fever_alert",
+                    "_temp_correction",
+                )
+            )
+            and re.fullmatch(
+                r"i (?:also )?have (?:body pain|body aches?|muscle aches?)", q
+            )
+            and not re.search(
+                r"\b(?:confus\w*|faint\w*|stiff neck|chest pressure|chest tightness|dehydrat\w*|bleed\w*|rash|drows\w*|seizure|dengue|malaria|immun\w*)\b",
+                routine_context
+            )
+        ):
+            return "Fever with body aches can occur with infections. Please get checked today. Rest and sip fluids within any restrictions. Seek emergency care for breathing difficulty, confusion or bleeding."
+
+        if (
+            topic == "headache"
+            and not getattr(state, "medical_emergency_pending", False)
+            and not state.facts.get("_unconfirmed_temp")
+            and re.fullmatch(
+                r"(?:what should i do tomorrow|what can i do tomorrow|what if it continues tomorrow|what if my headache continues tomorrow|what should i do the next day)", q
+            )
+            and not re.search(
+                r"\b(?:sudden|worst|stiff neck|confus\w*|faint\w*|vision loss|vision changes|numb\w*|speech problems|head injury|fever)\b",
+                routine_context
+            )
+        ):
+            return "If your headache continues tomorrow, arrange a medical checkup. Rest today, and seek emergency care for sudden severe pain, new weakness or speech problems."
+        if (
+            topic in ("headache", "cold_cough", "stomach", "skin")
+            and not state.facts.get("_unconfirmed_temp")
+            and not getattr(state, "medical_emergency_pending", False)
+            and re.fullmatch(
+                r"(?:suggest a home remedy|any home remedies|any safe home remedies|give me a home remedy)", q
+            )
+            and not re.search(
+                r"\b(?:sudden|worst|stiff neck|chest pressure|chest tightness|faint\w*|confus\w*|dehydrat\w*|vision loss|swallow\w*|fever|constipation|diarrh\w*|wheez\w*|blister\w*|spread\w*|swelling|injury|numb\w*|speech problems)\b",
+                routine_context
+            )
+        ):
+            if topic == "headache":
+                return "Rest in a quiet, dim room. Seek medical advice if your headache persists or worsens."
+            if topic == "cold_cough":
+                return "For throat irritation, adults who can gargle safely may try warm salt-water gargling. Seek medical advice if symptoms persist or worsen."
+            if topic == "stomach" and re.search(r"\b(?:acidity|heartburn|reflux|indigestion)\b", ctx):
+                return "Try small, bland meals if tolerated. Seek medical advice if discomfort persists or worsens."
+            if topic == "skin" and re.search(r"\b(?:itch\w*|mild irritation)\b", ctx):
+                return "Apply a clean, cool compress to intact skin. Seek medical advice if irritation persists or worsens."
+        if (
+            topic in ("headache", "cold_cough", "stomach", "eye_problem", "skin")
+            and not state.facts.get("_unconfirmed_temp")
+            and not getattr(state, "medical_emergency_pending", False)
+            and re.fullmatch(
+                r"(?:what food should i eat|what should i eat|suggest (?:a |some )?food|what can i eat)",
+                q
+            )
+            and not re.search(
+                r"\b(?:chest pressure|chest tightness|faint\w*|confus\w*|dehydrat\w*|vision loss|swallow\w*|fever|constipation|diarrh\w*)\b",
+                routine_context
+            )
+        ):
+            return {
+                "headache": "Try a small portion of plain khichdi if tolerated. Keep your meals regular.",
+                "cold_cough": "Try warm dal soup if tolerated. Follow any dietary or fluid restrictions.",
+                "stomach": "Try a small portion of plain khichdi if tolerated. Avoid foods that worsen your symptoms.",
+                "eye_problem": "Follow a balanced diet with familiar, nutritious foods. Diet alone will not treat eye irritation.",
+                "skin": "Follow a balanced diet and avoid any known food allergens.",
+            }[topic]
+        if topic == "fever" and re.fullmatch(
+            r"(?:what food should i eat|what should i eat|suggest (?:a |some )?food|what can i eat|suggest a home remedy|any home remedies|any safe home remedies|give me a home remedy)", q
+        ):
+            from backend.chat.fever_safety import high_fever_reply
+
+            reading = str(
+                state.facts.get("temp")
+                or state.facts.get("temperature")
+                or ""
+            ).strip()
+
+            measured = re.fullmatch(
+                r"(\d{2,3}(?:\.\d+)?)\s*\u00b0?\s*([fc])",
+                reading,
+                re.I
+            )
+
+            if measured and not state.facts.get("_unconfirmed_temp"):
+                value = float(measured[1])
+                fahrenheit = value if measured[2].lower() == "f" else value * 1.8 + 32
+
+                if (
+                    100.4 <= fahrenheit < 103
+                    and not high_fever_reply(reading, topic="fever", pending="temp")
+                    and not any(
+                        high_fever_reply(m.group(), topic="fever", pending="temp")
+                        for m in re.finditer(
+                            r"\b\d{2,3}(?:\.\d+)?\s*\u00b0?\s*[fc]\b",
+                            routine_context,
+                            re.I
+                        )
+                    )
+                ):
+                    if "remed" in q:
+                        return "Place a cool, damp cloth on your forehead for comfort. Seek medical advice if fever persists or worsens."
+                    return "Try a small portion of plain khichdi if tolerated. Follow your usual dietary restrictions."
+
+        if topic == "eye_problem" and re.fullmatch(
+            r"(?:suggest a home remedy|any home remedies|any safe home remedies|give me a home remedy)", q
+        ):
+            if not re.search(
+                r"\b(?:pain|vision changes|vision loss|light sensitivity|swelling|swollen|pus|injury|chemical|lenses?)\b",
+                routine_context
+            ):
+                return "Place a clean, cool cloth over your closed eyelids. Seek prompt eye care if pain or vision changes develop."
         if topic == "fever" and direct_request and "fever" in ctx:
             from backend.chat.fever_safety import high_fever_reply
 
@@ -483,6 +618,16 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
         return "Is that temperature in Celsius or Fahrenheit?"
     if re.search(r"\b(?:tell me the exact dose|can i take|should i take|can i use|should i use)\b", q) and re.search(r"\b(?:dose|medicine|medication|spray|drops|antacid|ibuprofen|paracetamol|antibiotics?|steroid|tablets?|syrup)\b", q):
         return "Please check with your doctor or pharmacist before using any medicine or medicated product."
+    # Specific hypothetical questions; do not record as active symptoms.
+    if re.fullmatch(r"what if i (?:start wheezing|wheeze)", _q_low) and topic == "cold_cough":
+        return "If wheezing starts, seek urgent medical assessment. If breathing becomes difficult, you have chest pain or blue lips, call 112 or 108 immediately."
+
+    if re.fullmatch(r"what if i (?:start vomiting|vomit)", _q_low) and topic == "stomach":
+        return "If vomiting persists or you cannot keep fluids down, seek urgent medical assessment today. Seek emergency care for vomiting blood, fainting or sudden severe abdominal pain."
+
+    if re.fullmatch(r"what if (?:it|the rash|my rash) spreads? (?:fast|quickly|rapidly)", _q_low) and topic == "skin":
+        return "If the rash spreads rapidly, seek same-day medical assessment. Call 112 or 108 for breathing difficulty, throat swelling or fainting."
+
     if not fallback:
         return None
     if re.search(r"\b(?:warning signs?|red flags?|danger signs?|emergency symptoms?|when .*urgent care)\b", q):
@@ -497,6 +642,7 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
         if danger:
             return f"Seek emergency help immediately for {danger}. In India, call 112 or 108."
     context = prior + " " + q
+
     # Do not use generic home care when a vulnerable patient or serious symptom is present.
     if re.search(r"\b(?:kidney|dialysis|heart failure)\b", context) and re.search(r"\b(?:water|drink|fluid|fluids)\b", q):
         return "With kidney disease or heart failure, safe fluid intake depends on your doctor's prescribed limits. Please check with your clinician before changing how much water you drink."
@@ -510,11 +656,11 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
         _sev_m = re.search(r"\b(\d{1,2})\s*(?:out\s+of\s+10|/10)\b", q)
         return f"Noted, {_sev_m.group(1)} out of 10 severity. Do you have any other symptoms like nausea, dizziness, or vision changes?"
     if topic == "eye_problem" and re.search(r"\b(?:mild\s+itching|no\s+thick\s+pus|itching)\b", q):
-        return "Noted, mild itching with no thick pus. Do you wear contact lenses or have any vision changes?"
+        return "Do you wear contact lenses, or have you noticed eye pain, discharge or vision changes?"
     if topic == "eye_problem" and "contact lens" in context and re.search(r"\b(?:what should i do|home care|what can i do)\b", q):
         return "Do not wear contact lenses until an eye clinician assesses your eye. You can gently wipe closed eyelids with a clean, damp cloth, and arrange same-day eye care."
     if topic == "skin" and re.search(r"\b(?:itchy|slightly\s+red|redness)\b", q) and "soap" not in q:
-        return "Noted, an itchy, red rash. Have you recently changed your soap, detergent, or skin products?"
+        return "Have you recently changed your soap, detergent, or skin products?"
     if topic == "skin" and re.search(r"\b(?:new\s+soap|changed\s+soap)\b", q):
         return "A new soap can trigger skin irritation or allergic contact dermatitis. Stop using it, wash gently with lukewarm water, and seek care if the rash spreads."
 
@@ -547,7 +693,7 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
         return "Warm salt water gargling can help soothe a mild sore throat."
     if re.search(r"\b(?:cold\s+water)\b", q) and topic == "cold_cough":
         return "Cold water is generally fine if you tolerate it, though warm water or tea often feels gentler on a sore throat."
-    if re.search(r"\b(?:wheez|wheezing)\b", q) and topic == "cold_cough":
+    if re.search(r"\b(?:wheez(?:e|es|ed|ing)?)\b", q) and topic == "cold_cough":
         return "New wheezing needs prompt medical assessment. Seek emergency care right away if you have difficulty breathing."
     if re.search(r"\b(?:spicy\s+food)\b", q) and topic == "stomach":
         return "It's best to avoid spicy, oily, or acidic foods right now, as they can irritate your stomach and worsen reflux."
@@ -566,11 +712,11 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
     if re.search(r"\b(?:scratch|scratching)\b", q) and topic == "skin":
         return "Try to avoid scratching the rash, as it can break the skin and lead to infection."
     if re.search(r"\b(?:what\s+soap|cleanser)\b", q) and topic == "skin":
-        return "Use a gentle, fragrance-free cleanser and lukewarm water, and avoid the new soap you recently started."
-    if re.search(r"\b(?:spreading\s+fast)\b", q) and topic == "skin":
+        return "Use a gentle, fragrance-free cleanser and lukewarm water. Avoid any product that seems to trigger irritation."
+    if re.search(r"\b(?:spread(?:s|ing)?\s+(?:fast|quickly|rapidly))\b", q) and topic == "skin":
         return "A rapidly spreading rash needs prompt medical assessment. Seek emergency care right away for lip swelling or trouble breathing."
 
-    if re.search(r"\b(?:tell me all my symptoms|what symptoms did i mention|summarize my symptoms|what problems did i tell you|list my symptoms)\b", q):
+    if re.search(r"\b(?:tell me all my symptoms|what symptoms did i mention|summarize my symptoms|what problems did i tell you|list my symptoms|what did i tell you)\b", q):
         _sym_list = []
         if topic:
             _sym_list.append("cough" if topic == "cold_cough" else ("stomach pain" if topic == "stomach" else topic.replace("_", " ")))
@@ -592,19 +738,24 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
 
     if re.search(r"\b(?:what (?:could be|is) the reason|possible causes|why do i have)\b", q):
         if topic == "fever":
-            return "Fever with body pain and chills is commonly linked to viral infections like the flu or a cold, though other infections are possible. Rest, hydrate within limits, and see a doctor if symptoms worsen."
+            return "Fever can occur with viral or bacterial infections and other illnesses. The exact cause requires medical assessment. Seek medical advice if symptoms persist or worsen."
     if re.search(r"\b(?:bath|shower|sponge)\b", q):
         return "A lukewarm bath or sponge bath can help you feel more comfortable. Avoid very cold water, which can cause shivering."
     if re.search(r"\b(?:feel(?:ing)?\s+(?:a\s+little\s+)?better|slightly\s+better|getting\s+better)\b", q):
         return "Glad to hear you're feeling a little better. Keep resting and staying hydrated, and seek medical care if symptoms return or worsen."
     if re.search(r"\b(?:tomorrow|next\s+day)\b", q):
-        return "Check your temperature and symptoms tomorrow, keep resting and sipping fluids within any limits, and see a doctor if the fever persists or worsens."
+        if topic == "headache":
+            return "Rest, drink water, and see a doctor if the headache persists or worsens; seek urgent care for sudden severe pain, vision changes, or a stiff neck."
+        if topic == "fever":
+            return "Check your temperature and symptoms tomorrow, keep resting and sipping fluids within any limits, and see a doctor if the fever persists or worsens."
     if re.search(r"\b(?:how\s+much\s+water|water\s+should\s+i\s+drink)\b", q):
         return "Sip water regularly throughout the day to stay hydrated, following any fluid limits if you have kidney or heart conditions."
     if re.search(r"\b(?:what can i eat|what foods|breakfast|rice|eggs?|coffee|ice\s+cream|fruits|diet|food)\b", q):
         if "egg" in q:
             return "Yes, well-cooked eggs are a good light protein if you tolerate them, unless you have an egg allergy or dietary restriction."
         if "coffee" in q:
+            if topic == "stomach":
+                return "Coffee can worsen acidity and reflux, so it's best to avoid it until your stomach settles."
             return "A small cup of coffee is usually fine if you tolerate it, though plain water or warm caffeine-free fluids are gentler on sleep and hydration."
         if "ice cream" in q:
             return "Small amounts may feel soothing, but avoid very cold foods if they worsen chills or throat irritation."
@@ -972,12 +1123,6 @@ async def _generate_shared_reply(
         is_emerg = gr_res.category in {"self_harm", "emergency"}
         return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
 
-    if language.lower().strip() in ("", "simple english", "english"):
-        from backend.chat.reported_facts import recall
-        recalled = recall(raw_text, safety_history)
-        if recalled:
-            return raw_text, recalled, "general", False
-
     from backend.chat.unified_flow import run_unified_turn
 
     from backend.chat.patient_memory import select_patient_state
@@ -994,6 +1139,12 @@ async def _generate_shared_reply(
             "general",
             False,
         )
+
+    if language.lower().strip() in ("", "simple english", "english"):
+        from backend.chat.reported_facts import recall
+        recalled = recall(raw_text, safety_history, state_facts=getattr(st, "facts", None), state_owner=getattr(identity, "patient", identity))
+        if recalled:
+            return raw_text, recalled, "general", False
     from backend.chat.patient_history import (
         get_patient_history,
         append_patient_turn,
@@ -1084,6 +1235,44 @@ async def _generate_shared_reply(
         temp_interp = interpret_temperature(cleaned_text, st, patient_history)
         if temp_interp:
             return finish_patient_turn(cleaned_text, temp_interp, st.topic)
+        # Clarify ambiguous negatives before ordinary consultation routing.
+        recent = patient_history or safety_history
+        previous = recent[-1] if recent else {}
+        emergency_state = SAFETY_STATE_REGISTRY.get_or_create(session_id)
+
+        if (
+            identity.patient == "self"
+            and re.fullmatch(r"(?:no|nope|nah|not really)[.! ]*", cleaned_text.lower().strip())
+            and previous.get("role") == "assistant"
+            and previous.get("content")
+            and "?" not in previous["content"]
+            and not getattr(st, "pending", None)
+            and not getattr(consultation, "pending_slot", None)
+            and st.stage not in ("confirm_solution", "confirm_food", "confirm_remedy")
+            and not emergency_state.medical_emergency_pending
+            and not getattr(st, "medical_emergency_pending", False)
+            and not any(st.facts.get(key) for key in (
+                "_high_fever_alert",
+                "_temp_correction",
+                "_pending_stt_since",
+                "_pending_stt_temp",
+                "_unconfirmed_temp"
+            ))
+        ):
+            return finish_patient_turn(
+                cleaned_text,
+                "Okay. Could you clarify what you mean by no?",
+                st.topic
+            )
+
+        if identity.patient == "self" and st.topic == "stomach":
+            burning = re.fullmatch(
+                r"(?:i (?:have|feel) )?burning in (?:my |the )?(upper stomach|upper abdomen)",
+                cleaned_text.lower().strip(" .!")
+            )
+            if burning:
+                st.facts["gastric_burning_location"] = burning.group(1)
+
         advice = _consultation_advice(cleaned_text, st, patient_history, identity.patient)
         if advice:
             # A direct answer may finish before ordinary intake creates its topic.
@@ -1185,6 +1374,49 @@ async def _generate_shared_reply(
         if _is_en and direct == "Namaste! Meeru ela unnaru?":
             direct = "Namaste! How are you feeling today?"
         return finish_patient_turn(norm, direct, st.topic)
+
+
+    # Handle ambiguous negative answers without provider generation.
+    # Existing unified safety and direct responses take priority.
+    if (
+        _is_en
+        and st.topic in {
+            "fever", "headache", "cold_cough",
+            "stomach", "eye_problem", "skin"
+        }
+        and re.fullmatch(
+            r"(?:no|nope|nah|not really)[?.! ]*",
+            cleaned_text.lower().strip()
+        )
+        and (
+            (st.stage == "done" and not st.pending)
+            or (
+                st.stage not in (
+                    "confirm_solution",
+                    "confirm_food",
+                    "confirm_remedy"
+                )
+                and bool(patient_history)
+                and patient_history[-1].get("role") == "assistant"
+                and "?" not in str(
+                    patient_history[-1].get("content", "")
+                )
+            )
+        )
+        and not getattr(st, "medical_emergency_pending", False)
+        and not any(st.facts.get(key) for key in (
+            "_high_fever_alert",
+            "_temp_correction",
+            "_pending_stt_since",
+            "_pending_stt_temp",
+            "_unconfirmed_temp"
+        ))
+    ):
+        return finish_patient_turn(
+            cleaned_text,
+            "Okay. Could you clarify what you mean by no?",
+            st.topic
+        )
 
     food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", "", force_meals=False)
     lang_note = (

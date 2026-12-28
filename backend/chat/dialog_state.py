@@ -39,18 +39,42 @@ GOODBYE = re.compile(r"^(?:(?:ok(?:ay)?|alright|thanks?(?: you)?|thank you(?: so
 SMALLTALK = re.compile(r"^(ok(ay)?|alright|fine|got it|cool)\W*$", re.I)
 YES_RE = re.compile(r"^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|tell me|share|alright|haan|ha)\b", re.I)
 NO_RE = re.compile(r"^(?:no|nope|nah|not now|don'?t|skip|nothing|no thanks|no thank you)\b", re.I)
+
 def permission_answer(text: str) -> str | None:
-    clean = text.strip().lower().rstrip(".,!?").strip()
+    clean = (text or "").strip().lower()
+    clean = clean.replace("\u2019", "'")
+    clean = re.sub(r"[,.!?;]+", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
 
-    if YES_RE.fullmatch(clean):
+    positive = {
+        "yes", "yeah", "yep", "yup", "sure",
+        "ok", "okay", "please", "go ahead",
+        "tell me", "share", "alright", "haan", "ha",
+        "yes please", "yes sure", "okay please",
+        "sure please", "please tell me",
+        "yes tell me", "yeah please", "of course",
+        "yes go ahead", "please go ahead",
+        "sure go ahead", "yes i would",
+        "yes i do", "yes i want it",
+        "yes that would help"
+    }
+
+    negative = {
+        "no", "nope", "nah", "not now",
+        "don't", "dont", "skip", "nothing",
+        "no thanks", "no thank you", "no need",
+        "not really", "no please",
+        "no not now", "maybe later",
+        "i don't want it", "i dont want it",
+        "no i don't", "no i dont",
+        "no need thanks", "not necessary"
+    }
+
+    if clean in positive:
         return "yes"
 
-    if NO_RE.fullmatch(clean):
+    if clean in negative:
         return "no"
-
-    if clean in ("yes please", "yes sure", "okay please",
-                 "sure please", "please tell me"):
-        return "yes"
 
     return None
 
@@ -476,6 +500,14 @@ def extract_facts(text: str, state: DialogState):
         if pattern and re.search(pattern, low):
             # Preserve the original wording, including symptom denials.
             f[slot] = text.strip(" .")
+
+    if state.topic == "stomach":
+        burning = re.fullmatch(
+            r"(?:i (?:have|feel) )?burning in (?:my |the )?(upper stomach|upper abdomen)",
+            low
+        )
+        if burning:
+            f["gastric_burning_location"] = burning.group(1)
 
     if state.pending and state.pending not in f:
         unknown = re.search(

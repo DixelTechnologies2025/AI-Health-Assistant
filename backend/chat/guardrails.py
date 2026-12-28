@@ -99,7 +99,7 @@ EMERGENCY_PATTERNS = [
     re.compile(r"\b(?:sudden loss of vision|sudden vision loss|eye injury)\b"),
 
     # Chest pain / cardiac
-    re.compile(r"\b(chest pain|chest tightness|pressure in (?:my |the )?chest|pain in (?:my |the )?chest|heart attack|myocardial infarction)\b"),
+    re.compile(r"\b(chest pain|chest pressure|chest tightness|pressure in (?:my |the )?chest|pain in (?:my |the )?chest|heart attack|myocardial infarction)\b"),
     
     # Breathing difficulty
     re.compile(r"\b(difficulty breathing|trouble breathing|struggling to breathe|shortness of breath|can(?:not|'t) breathe|gasping for air|breathless|can(?:not|'t) catch (?:my |)breath)\b"),
@@ -494,7 +494,7 @@ def _has_negation_before(text: str, match_start: int) -> bool:
     collective_symptom_list = re.compile(
         collective_subject
         + collective_verb
-        + r"(?:(?:chest pain|chest tightness|"
+        + r"(?:(?:chest pain|chest pressure|chest tightness|"
         r"difficulty breathing|trouble breathing|"
         r"shortness of breath|headache|fever|"
         r"fainting|dizziness|unconsciousness)"
@@ -522,7 +522,7 @@ def _has_negation_before(text: str, match_start: int) -> bool:
     # Handle explicitly negated symptom lists joined by "or".
     combined_negation = re.compile(
         r"\b(?:no|without|(?:do not|don't) have)\s+"
-        r"(?:(?:chest pain|chest tightness|"
+        r"(?:(?:chest pain|chest pressure|chest tightness|"
         r"difficulty breathing|trouble breathing|"
         r"shortness of breath|headache|fever|"
         r"fainting|dizziness)\s*,?\s*(?:or\s+|,\s*))+"
@@ -657,6 +657,7 @@ def _has_recent_emergency_symptom_reference(
     # Limit reference resolution to selected emergency symptoms.
     if symptom not in {
         "chest pain",
+        "chest pressure",
         "chest tightness",
         "difficulty breathing",
         "trouble breathing",

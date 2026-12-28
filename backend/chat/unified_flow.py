@@ -63,8 +63,10 @@ def run_unified_turn(
 
     # Check for ongoing emergency state before any other routing
     import re as _re_em
-    _had_foreign_heat = _re_em.search(r"\b(\d{2,3}(?:\.\d+)?)\s*foreign\s+heat\b", raw_text.lower())
-    _stt_fixed = _re_em.sub(r"\bwarnin\b", "warning", raw_text, flags=_re_em.I)
+    _stt_pre = _re_em.sub(r"\bone[-\s]+(?:not|oh)[-\s]+one\b", "101", raw_text, flags=_re_em.I)
+    _had_foreign_heat = _re_em.search(r"\b(\d{2,3}(?:\.\d+)?)\s*(?:,?\s*it'?s\s+a\s+)?foreign\s+heat\b", _stt_pre.lower())
+    _had_yesterday_stt = _re_em.search(r"\b(?:wasted|western|vested)\s+day\b", _stt_pre.lower())
+    _stt_fixed = _re_em.sub(r"\bwarnin\b", "warning", _stt_pre, flags=_re_em.I)
     _stt_fixed = _re_em.sub(r"\beet\b", "eat", _stt_fixed, flags=_re_em.I)
     _stt_fixed = _re_em.sub(r"\bwat\b", "what", _stt_fixed, flags=_re_em.I)
     _stt_fixed = _re_em.sub(r"\bbettar\b", "better", _stt_fixed, flags=_re_em.I)
@@ -89,77 +91,75 @@ def run_unified_turn(
 
     if getattr(st, "medical_emergency_pending", False):
         import re
-        # Emergency is still pending - do not reset or route to routine
-        # Provide appropriate guidance based on current state
+
         emergency_text = raw_text.lower().strip(" .!?")
 
-        # Check for CPR follow-up scenarios (only when CPR/unresponsive is indicated)
-        if re.search(r"\b(i started cpr|cpr in progress|not responding|unconscious|not breathing)\b", emergency_text):
-            # Provide CPR/AED guidance continuation
-            return UnifiedFlowResult(
-                norm_raw,
-                "If the person is unresponsive and not breathing normally, begin CPR with hard and fast chest compressions. Use an AED if available. Continue until help arrives or the person starts breathing normally.",
-                "", True, None, st.topic
+        if re.search(
+            r"\b(?:ambulance is coming|help is on the way|ambulance has arrived)\b",
+            emergency_text
+        ):
+            reply = (
+                "Stay with the person and follow the emergency dispatcher's instructions. "
+                "Give CPR only if they are unresponsive and not breathing normally. "
+                "Tell responders about any changes."
             )
 
-        if re.search(r"\b(ambulance is coming|help is on the way)\b", emergency_text):
-            # Ambulance arriving - monitor and continue CPR if needed
-            return UnifiedFlowResult(
-                norm_raw,
-                "Keep giving chest compressions without pause until the ambulance arrives or the person starts breathing normally. If the person becomes responsive and starts breathing normally, place them on their side and monitor breathing.",
-                "", True, None, st.topic
+        elif re.search(
+            r"\b(?:not responding|unconscious|not breathing|unresponsive|cpr)\b",
+            emergency_text
+        ):
+            reply = (
+                "Call 112 or 108 now if not already called. "
+                "If the person is unresponsive and not breathing normally, "
+                "start CPR and use an AED if available. "
+                "If breathing normally, monitor breathing and follow dispatcher instructions."
             )
 
-        if re.search(r"\b(he|she|they) is still not responding\b", emergency_text):
-            # Still unresponsive - continue CPR
-            return UnifiedFlowResult(
-                norm_raw,
-                "Continue CPR with hard and fast chest compressions. Use an AED if available. Do not stop until emergency responders arrive or the person starts breathing normally.",
-                "", True, None, st.topic
+        elif re.search(
+            r"\b(?:anaphylaxis|epinephrine|adrenaline auto-injector)\b",
+            emergency_text
+        ):
+            reply = (
+                "If this is suspected anaphylaxis, use the person's prescribed "
+                "epinephrine auto-injector and call 112 or 108 immediately. "
+                "Emergency assessment is necessary even if symptoms improve."
             )
 
-        # Check for anaphylaxis follow-up scenarios
-        if re.search(r"\b(epinephrine|epi|swelling|hives|throat tightness|anaphylaxis)\b", emergency_text):
-            # Check if this is anaphylaxis-specific follow-up
-            if re.search(r"\b(swelling|hives|trouble breathing|throat tightness)\b", emergency_text):
-                # Anaphylaxis follow-up - continue emergency guidance
-                return UnifiedFlowResult(
-                    norm_raw,
-                    "Seek emergency medical help immediately for suspected anaphylaxis. Use epinephrine auto-injector if available. Call 112 or 108. Even if symptoms improve, the person needs immediate medical evaluation as symptoms may recur.",
-                    "", True, None, st.topic
-                )
-            # General anaphylaxis follow-up
-            return UnifiedFlowResult(
-                norm_raw,
-                "Seek emergency medical help immediately for suspected anaphylaxis. Use epinephrine auto-injector if available. Call 112 or 108. Even if symptoms improve, the person needs immediate medical evaluation as symptoms may recur.",
-                "", True, None, st.topic
+        elif re.search(
+            r"\b(?:symptoms improved|feeling better|feel better|symptoms are gone)\b",
+            emergency_text
+        ):
+            reply = (
+                "I'm glad the symptoms have improved, but the earlier emergency "
+                "still needs immediate medical assessment. "
+                "Do not cancel emergency help just because symptoms improve."
             )
 
-        if re.search(r"\b(ambulance is coming|help is on the way)\b", emergency_text):
-            # Ambulance arriving - continue monitoring
-            return UnifiedFlowResult(
-                norm_raw,
-                "Keep monitoring the person. If symptoms return or breathing becomes troubled, call 112 or 108 immediately. Use second epinephrine dose if prescribed and symptoms recur.",
-                "", True, None, st.topic
+        else:
+            reply = (
+                "Please seek emergency medical assessment now if not already arranged. "
+                "Call 112 or 108, stay with the affected person, "
+                "and follow emergency dispatcher instructions."
             )
 
-        if re.search(r"\b(symptoms improved|feeling better)\b", emergency_text):
-            # Even if improved, still need emergency evaluation
-            return UnifiedFlowResult(
-                norm_raw,
-                "Even if symptoms seem to have improved, seek immediate medical evaluation for anaphylaxis. Symptoms may recur and become life-threatening. Use second epinephrine dose if prescribed and symptoms recur.",
-                "", True, None, st.topic
-            )
-
-        # Default: continue emergency guidance
         return UnifiedFlowResult(
             norm_raw,
-            "The emergency situation is still active. Continue to monitor the person and follow emergency dispatcher instructions. If symptoms recur or breathing becomes troubled, call 112 or 108 immediately.",
+            reply,
             "", True, None, st.topic
         )
 
     import re as _re_uf
-    if st.topic and _re_uf.search(r"\b(?:stop\s+suggesting\s+remedies|no\s+thanks)\b", raw_text.lower()):
+    if (
+        st.topic
+        and not st.facts.get("_pending_stt_since")
+        and not st.facts.get("_pending_stt_temp")
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+        and _re_uf.fullmatch(
+            r"\s*(?:stop\s+suggesting\s+remedies|no\s+thanks)[.!?]*\s*",
+            raw_text.lower()
+        )
+    ):
         st.pending = None
         st.stage = "done"
         st.next_question = ""
@@ -182,7 +182,7 @@ def run_unified_turn(
             topic=st.topic,
         )
 
-    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms|yes\s+please|i\s+do)[.!?]*\s*", raw_text.lower()):
+    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms)[.!?]*\s*", raw_text.lower()):
         return UnifiedFlowResult(
             norm_text=norm_raw,
             direct_reply=f"Got it. Rest, stay hydrated within any fluid limits, and monitor your {st.topic.replace('_', ' ')}. Seek medical care if symptoms worsen.",
@@ -209,7 +209,17 @@ def run_unified_turn(
             topic=None,
         )
 
-    if st.topic and _re_uf.search(r"\b(?:stop\s+suggesting\s+remedies|no\s+thanks)\b", raw_text.lower()):
+    if (
+        st.topic
+        and not st.facts.get("_pending_stt_since")
+        and not st.facts.get("_pending_stt_temp")
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+        and _re_uf.fullmatch(
+            r"\s*(?:stop\s+suggesting\s+remedies|no\s+thanks)[.!?]*\s*",
+            raw_text.lower()
+        )
+    ):
         st.pending = None
         st.stage = "done"
         st.next_question = ""
@@ -232,7 +242,7 @@ def run_unified_turn(
             topic=st.topic,
         )
 
-    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms|yes\s+please|i\s+do)[.!?]*\s*", raw_text.lower()):
+    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms)[.!?]*\s*", raw_text.lower()):
         return UnifiedFlowResult(
             norm_text=norm_raw,
             direct_reply=f"Got it. Rest, stay hydrated within any fluid limits, and monitor your {st.topic.replace('_', ' ')}. Seek medical care if symptoms worsen.",
@@ -258,7 +268,17 @@ def run_unified_turn(
             topic=st.topic,
         )
 
-    if st.topic and _re_uf.search(r"\b(?:stop\s+suggesting\s+remedies|no\s+thanks)\b", raw_text.lower()):
+    if (
+        st.topic
+        and not st.facts.get("_pending_stt_since")
+        and not st.facts.get("_pending_stt_temp")
+        and not st.facts.get("_high_fever_alert")
+        and not st.facts.get("_temp_correction")
+        and _re_uf.fullmatch(
+            r"\s*(?:stop\s+suggesting\s+remedies|no\s+thanks)[.!?]*\s*",
+            raw_text.lower()
+        )
+    ):
         st.pending = None
         st.stage = "done"
         st.next_question = ""
@@ -281,7 +301,7 @@ def run_unified_turn(
             topic=st.topic,
         )
 
-    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms|yes\s+please|i\s+do)[.!?]*\s*", raw_text.lower()):
+    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms)[.!?]*\s*", raw_text.lower()):
         return UnifiedFlowResult(
             norm_text=norm_raw,
             direct_reply=f"Got it. Rest, stay hydrated within any fluid limits, and monitor your {st.topic.replace('_', ' ')}. Seek medical care if symptoms worsen.",
@@ -330,10 +350,136 @@ def run_unified_turn(
             topic=st.topic,
         )
 
+    _ql_confirm = norm_raw.lower().strip()
+    _ql_confirm = _ql_confirm.replace("\u2019", "'")
+    _ql_confirm = _re_uf.sub(r"[,.!?;]+", " ", _ql_confirm)
+    _ql_confirm = _re_uf.sub(r"\s+", " ", _ql_confirm).strip()
+
+    _stt_positive = {
+        "yes", "yeah", "yep", "yup", "sure",
+        "okay", "ok", "correct", "right",
+        "that's right", "that is right",
+        "that's correct", "that is correct",
+        "yes correct", "yes that's right",
+        "yes please", "yes that's correct",
+        "yes it is", "yes i did"
+    }
+
+    _stt_negative = {
+        "no", "nope", "not really", "nah",
+        "incorrect", "wrong", "not correct",
+        "that's wrong", "that is wrong",
+        "that's not right", "that is not right",
+        "that's incorrect", "no that's wrong",
+        "no that's not correct", "no not correct"
+    }
+
+    _shared_confirmation = permission_answer(_ql_confirm)
+
+    if _ql_confirm in _stt_positive or _shared_confirmation == "yes":
+        _ql_confirm = "yes"
+    elif _ql_confirm in _stt_negative or _shared_confirmation == "no":
+        _ql_confirm = "no"
+    if st.topic and (st.facts.get("_pending_stt_since") or st.facts.get("_pending_stt_temp")):
+        if _ql_confirm in ("yes", "yeah", "yep", "sure", "okay", "ok", "correct", "right"):
+            if st.facts.get("_pending_stt_since"):
+                _s_val = st.facts.pop("_pending_stt_since")
+                st.facts["since"] = f"since {_s_val}"
+                st.pending = "temp" if st.topic == "fever" else "assoc"
+                if st.facts.get("_pending_stt_temp"):
+                    _t_val = st.facts["_pending_stt_temp"]
+                    return UnifiedFlowResult(
+                        norm_text=norm_raw,
+                        direct_reply=f"Did you mean {_t_val}?",
+                        dialog_notes="",
+                        in_scope=True,
+                        llm_hint=None,
+                        topic=st.topic,
+                    )
+                return UnifiedFlowResult(
+                    norm_text=norm_raw,
+                    direct_reply=(
+                        "What temperature did you measure, in Celsius or Fahrenheit?"
+                        if st.topic == "fever"
+                        else "Do you have any other symptoms?"
+                    ),
+                    dialog_notes="",
+                    in_scope=True,
+                    llm_hint=None,
+                    topic=st.topic,
+                )
+            _t_val = st.facts.pop("_pending_stt_temp")
+            st.facts["temp"] = _t_val
+            from backend.chat.fever_safety import high_fever_reply
+            _hf_msg = high_fever_reply(f"My temperature is {_t_val}", topic=st.topic, pending=st.pending)
+            if not _hf_msg:
+                _t_m = _re_uf.search(r"\d+(?:\.\d+)?", _t_val)
+                _t_num = float(_t_m.group(0)) if _t_m else 0.0
+                _age_txt = f"{st.facts.get('age', '')} {getattr(st, 'context', '')}".lower()
+                _is_young_infant = bool(_re_uf.search(r"\b(?:[012]\s*months?|newborn|(?:[1-9]|1[01])\s*weeks?)\b", _age_txt))
+                _is_c_unit = "c" in _t_val.lower() and "f" not in _t_val.lower()
+                _thresh = 38.0 if _is_c_unit else 100.4
+                if _is_young_infant and _t_num >= _thresh:
+                    _hf_msg = f"A temperature of {_t_val} in an infant under 3 months needs immediate medical assessment. Please seek urgent pediatric care right away."
+            if _hf_msg:
+                st.facts["_high_fever_alert"] = True
+                st.pending = None
+                return UnifiedFlowResult(
+                    norm_text=norm_raw,
+                    direct_reply=_hf_msg,
+                    dialog_notes="",
+                    in_scope=True,
+                    llm_hint=None,
+                    topic=st.topic,
+                )
+            st.pending = "assoc"
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply="Do you have body pain, chills, or a sore throat?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if _ql_confirm in ("no", "nope", "not really", "nah"):
+            if st.facts.pop("_pending_stt_since", None):
+                st.facts.pop("_pending_stt_temp", None)
+                st.pending = "since"
+                _t_lbl = "fever" if st.topic == "fever" else "symptoms"
+                return UnifiedFlowResult(
+                    norm_text=norm_raw,
+                    direct_reply=f"When did your {_t_lbl} start?",
+                    dialog_notes="",
+                    in_scope=True,
+                    llm_hint=None,
+                    topic=st.topic,
+                )
+            st.facts.pop("_pending_stt_temp", None)
+            st.pending = "temp"
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply="What temperature did you measure, in Celsius or Fahrenheit?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+
     if st.topic == "fever" and _had_foreign_heat:
+        st.facts["_pending_stt_temp"] = f"{_had_foreign_heat.group(1)}°F"
+        if _had_yesterday_stt:
+            st.facts["_pending_stt_since"] = "yesterday"
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply="Did you mean yesterday?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
         return UnifiedFlowResult(
             norm_text=norm_raw,
-            direct_reply=f"Did you mean {_had_foreign_heat.group(1)} degrees Fahrenheit?",
+            direct_reply=f"Did you mean {_had_foreign_heat.group(1)}°F?",
             dialog_notes="",
             in_scope=True,
             llm_hint=None,
@@ -343,6 +489,16 @@ def run_unified_turn(
     if st.topic and getattr(st, "pending", None) == "since":
         _topic_label = "cough" if st.topic == "cold_cough" else ("stomach pain" if st.topic == "stomach" else (st.topic or "symptoms"))
         _ql_uf = norm_raw.lower()
+        if _had_yesterday_stt:
+            st.facts["_pending_stt_since"] = "yesterday"
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply="Did you mean yesterday?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
         if _ql_uf.strip(" .!?") in ("yes", "yeah", "yep", "sure", "okay", "ok", "no", "nope", "not really", "nah"):
             return UnifiedFlowResult(
                 norm_text=norm_raw,
@@ -1744,6 +1900,42 @@ def run_unified_turn(
             "Are you experiencing any other symptoms now?",
             "The fever was reported as resolved, not current.",
             True, None, st.topic,
+        )
+
+    # Do not treat an ambiguous negative after advice
+    # as an answer to an older symptom intake question.
+    if (
+        st.topic in (
+            "fever",
+            "headache",
+            "cold_cough",
+            "stomach",
+            "eye_problem",
+            "skin"
+        )
+        and getattr(st, "active_patient_identity", "self") == "self"
+        and norm_raw.lower().strip(" .!?") in ("no", "nope", "nah")
+        and st.stage not in (
+            "confirm_solution", "confirm_food", "confirm_remedy"
+        )
+        and not getattr(st, "medical_emergency_pending", False)
+        and not any(
+            st.facts.get(key) for key in (
+                "_high_fever_alert",
+                "_temp_correction",
+                "_unconfirmed_temp",
+                "_pending_stt_since",
+                "_pending_stt_temp",
+            )
+        )
+        and history
+        and history[-1].get("role") == "assistant"
+        and "?" not in str(history[-1].get("content", ""))
+    ):
+        return UnifiedFlowResult(
+            norm_raw,
+            "Okay. Could you clarify what you mean by no?",
+            "", True, None, st.topic
         )
 
     prev_stage = getattr(st, "stage", None)

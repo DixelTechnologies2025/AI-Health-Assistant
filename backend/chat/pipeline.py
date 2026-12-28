@@ -1590,6 +1590,12 @@ def run_pipeline(*args, **kwargs):
     )
 
     if not _safety.allowed:
+        if _safety.is_emergency:
+            yield {
+                "type": "blocked",
+                "category": "emergency",
+                "message": _safety.reply_text or "Please call 112 or 108 immediately.",
+            }
         yield {"type": "token", "text": _safety.reply_text or "Please seek appropriate medical guidance."}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
