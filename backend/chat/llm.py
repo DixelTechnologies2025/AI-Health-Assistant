@@ -69,9 +69,9 @@ DEFAULT_MODELS = {
         max_tokens=350,
         extra_params={"reasoning_effort": "low"} if "gpt-oss" in os.getenv("GROQ_CHAT_MODEL", "openai/gpt-oss-20b") else {},
         fallback_models=[
-            "llama-3.3-70b-versatile",
-            "llama-3.3-70b-versatile",
-            "llama-3.3-70b-versatile",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-120b",
         ],
     ),
     "chat_low_temp": ModelConfig(

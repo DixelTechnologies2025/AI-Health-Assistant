@@ -88,7 +88,6 @@ def ingest_file(
             "docType": normalized_type,
             "page": chunk.metadata["page"],
             "chunkIndex": index,
-            "imageCaptions": chunk.metadata.get("imageCaptions", []),
             "ingestedAt": now,
             "contentHash": content_hash,
         }

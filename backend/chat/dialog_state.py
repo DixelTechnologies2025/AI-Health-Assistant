@@ -8,7 +8,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 REPLY_LANG_TO_STT = {"simple english": "en", "english": "en", "telugu": "te", "hindi": "hi"}
-OFF_SCOPE_REPLY = "I can help with Fever, Diabetes, Headaches, Skin Allergies, Gastric Problems, Skin Diseases, and Cough & Cold."
+OFF_SCOPE_REPLY = "I can help with Fever, Headaches, Skin Problems, Gastric Problems, Eye Problems, and Cough & Cold."
 
 PHRASE_FIXES = [
     (r"\bw[ea]st(?:er|ar|a)?\s*day\b", "yesterday"),
@@ -22,7 +22,7 @@ PHRASE_FIXES = [
     (r"\bone\s+(?:not|naught|nought)\s+two\b", "102"),
     (r"\bone\s+(?:not|naught|nought)\s+three\b", "103"),
     (r"\bone\s+(?:not|naught|nought)\s+four\b", "104"),
-    (r"\bi\s+have\s+a\s+feeling\b", "I have a fever"),
+    (r"\bfevr\b", "fever"),
     (r"\bi\s+have\s+if\s+you\s+are\b", "I have a fever"),
     (r"\bvested\s+debt\b", "yesterday"),
     (r"\bwest(?:er|ern)\s+day\b", "yesterday"),
@@ -86,8 +86,10 @@ def normalize_input(text: str) -> str:
     out = []
     for tok in t.split():
         core = re.sub(r"\W", "", tok.lower())
-        if len(core) >= 4 and core not in VOCAB:
-            m = difflib.get_close_matches(core, VOCAB, n=1, cutoff=0.8)
+        # Short words such as "that" score 0.8 against unrelated medical terms.
+        # Keep explicit phrase fixes, but limit fuzzy edits to long, close matches.
+        if len(core) >= 6 and core not in VOCAB:
+            m = difflib.get_close_matches(core, VOCAB, n=1, cutoff=0.9)
             if m:
                 tok = tok.lower().replace(core, m[0])
         out.append(tok)
@@ -97,18 +99,17 @@ def normalize_input(text: str) -> str:
 TOPIC_KEYS = {
     "body_pain": ["body pain", "body pains", "body ache", "body aches", "muscle pain"],
 
-    "fever": ["fever", "temperature", "jwaram"],
-    "diabetes": ["diabetes", "diabetic", "sugar", "blood sugar"],
+    "fever": ["fever", "feverish", "body feels hot", "temperature", "jwaram"],
     "headache": ["headache", "head ache", "migraine", "head pain", "thala noppi", "my head", "head hurt",
                  "head is pain", "head paining"],
     "skin_allergy": ["skin allergy", "skin allergies", "allergic skin reaction", "hives", "urticaria", "allergic rash"],
     "stomach": ["stomach", "gastric", "gastritis", "acidity", "gas", "vomit", "vomiting", "diarrhea",
                 "loose motion", "constipation", "nausea", "indigestion", "bloating", "heartburn"],
-    "eye_problem": ["eye problem", "eye pain", "red eye", "itchy eye", "watery eye", "blurry vision",
+    "eye_problem": ["eye problem", "dry eye", "swollen eyelid", "eye pain", "red eye", "itchy eye", "watery eye", "blurry vision",
                     "eye strain", "burning eye", "conjunctivitis", "my eye", "eyes hurt", "eyes are red"],
     "skin": ["skin", "skin disease", "rash", "itch", "itching", "eczema", "acne", "pimple", "fungal",
              "ringworm", "psoriasis", "dermatitis"],
-    "cold_cough": ["cold", "cough", "runny nose", "sneez", "sore throat", "jalubu", "daggu", "phlegm"],
+    "cold_cough": ["cold", "cough", "runny nose", "blocked nose", "stuffy nose", "sneez", "sore throat", "jalubu", "daggu", "phlegm"],
 }
 LABEL = {
     "body_pain": "body pain",
@@ -134,26 +135,26 @@ SLOT_ASK_BY_TOPIC = {
     ("body_pain", "assoc"): "Do you also have fever, weakness, or swelling?",
 
     ("fever", "since"): "When did your fever start?",
-    ("fever", "temp"): "What is your temperature right now?",
+    ("fever", "temp"): "What temperature did you measure, in Celsius or Fahrenheit?",
     ("fever", "assoc"): "Do you have body pain, chills, or a sore throat?",
     ("headache", "since"): "How long have you had this headache?",
     ("headache", "detail"): "Where exactly are you feeling the headache?",
     ("headache", "assoc"): "Do you have any nausea, eye strain, or light sensitivity?",
     ("diabetes", "reading"): "What was your last sugar reading, fasting or after food?",
     ("diabetes", "assoc"): "Are you feeling very thirsty, tired, or dizzy?",
-    ("stomach", "since"): "Since when do you have this gastric problem?",
+    ("stomach", "since"): "When did the discomfort start?",
     ("stomach", "detail"): "Is it mostly acidity, gas, stomach pain, or loose motion?",
-    ("stomach", "assoc"): "Did it start after spicy or outside food, or do you have nausea?",
+    ("stomach", "assoc"): "Does eating make the discomfort worse?",
     ("skin_allergy", "where"): "Which part of the body has the skin allergy?",
     ("skin_allergy", "since"): "When did it start?",
     ("skin_allergy", "assoc"): "Is it itching or swelling, or did you use a new soap or food?",
-    ("eye_problem", "since"): "Since when do you have this eye problem?",
+    ("eye_problem", "since"): "When did the eye symptoms start?",
     ("eye_problem", "detail"): "Are your eyes red, watery, itchy, painful, or blurry?",
-    ("eye_problem", "assoc"): "Did you have heavy screen time, dust exposure, or discharge?",
+    ("eye_problem", "assoc"): "Have you noticed any eye discharge?",
     ("skin", "where"): "Which part of the skin is affected?",
     ("skin", "since"): "When did it start?",
     ("skin", "assoc"): "Is it itching, burning, or spreading?",
-    ("cold_cough", "since"): "Since when do you have the cough or cold?",
+    ("cold_cough", "since"): "When did these symptoms start?",
     ("cold_cough", "detail"): "Is the cough dry or with phlegm?",
     ("cold_cough", "assoc"): "Do you also have fever or throat pain?",
 }
@@ -285,6 +286,7 @@ def _time_slot_ist() -> str:
 @dataclass
 class DialogState:
     name: str | None = None
+    preferred_name: str = ""
     greeted: bool = False
     topic: str | None = None
     last_topic: str | None = None
@@ -292,6 +294,7 @@ class DialogState:
     stage: str = "triage"  # triage -> confirm_solution -> confirm_food -> confirm_remedy -> done
     facts: dict = field(default_factory=dict)
     symptom_memory: dict = field(default_factory=dict)
+    combined_symptoms: dict = field(default_factory=dict)
     extras: list = field(default_factory=list)
     advised: bool = False
     food_flow: bool = False
@@ -346,7 +349,23 @@ def detect_reported_topics(text: str) -> list[str]:
 
     candidates = []
 
+    _EXTRA_TOPIC_PATTERNS = (
+        ("headache", r"\b(?:pain\s+in\s+(?:my\s+)?(?:forehead|temples?|head)|head\s+hurts?)\b"),
+        ("cold_cough", r"\b(?:nose\s+is\s+blocked|blocked\s+nose|stuffy\s+nose)\b"),
+        ("stomach", r"\b(?:bloated|bloating|upper\s+stomach\s+(?:is\s+)?burning)\b"),
+        ("eye_problem", r"\b(?:(?:right|left|both)?\s*eyes?\s+(?:is|are)\s+(?:red|watering|watery|itching|itchy|burning|painful|swollen))\b"),
+    )
+
     for clause in clauses:
+        for _etopic, _epat in _EXTRA_TOPIC_PATTERNS:
+            for match in re.finditer(_epat, clause):
+                prefix = clause[:match.start()]
+                if not re.search(
+                    r"\b(?:no|without|never|do not have|don't have|dont have|does not have|doesn't have|not having|no longer have)\b[^;.!?]*$",
+                    prefix,
+                ):
+                    candidates.append((_etopic, len(candidates)))
+
         for topic, keys in TOPIC_KEYS.items():
             for key in keys:
                 suffix = (
@@ -382,7 +401,16 @@ def detect_reported_topics(text: str) -> list[str]:
                         (topic, len(candidates))
                     )
 
-    return list(dict.fromkeys(topic for topic, _ in candidates))
+    topics = list(dict.fromkeys(topic for topic, _ in candidates))
+    if "eye_problem" in topics and "skin" in topics and re.search(r"\b(?:eye|eyes|eyelid|eyelids)\b", t):
+        topics.remove("skin")
+    if "headache" in topics and "body_pain" in topics:
+        topics.remove("headache")
+        topics.insert(0, "headache")
+    if "fever" in topics and "body_pain" in topics:
+        topics.remove("fever")
+        topics.insert(0, "fever")
+    return topics
 
 
 def detect_topic(text: str) -> str | None:
@@ -396,7 +424,7 @@ _TEMP_C = re.compile(r"\b((?:3[5-9]|4[0-2])(?:\.\d+)?)(?![\d.])\s*(?:\u00b0\s*)?
 _BP = re.compile(r"\b(\d{2,3})\s*(?:/|by|over)\s*(\d{2,3})\b", re.I)
 _SUGAR = re.compile(r"\b(\d{2,3})\b")
 _SINCE = re.compile(r"(day before yesterday|yesterday|today|last night|this morning|since\s+(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|few|a few|couple of)\s+(?:days?|hours?|weeks?|months?|years?)\b|day before yesterday|last night|this morning|yesterday|today|\w+)|\d+\s*(?:day|days|hour|"
-                    r"hours|week|weeks|month|months)|two days|three days|a day|a week|few days)", re.I)
+                    r"hours|week|weeks|month|months)|(?:one|two|three|four|five|six|seven|eight|nine|ten) days?|a day|a week|few days)", re.I)
 _WHERE = re.compile(r"\b(face|hands?|arms?|legs?|back|neck|chest|stomach|scalp|feet|foot|body|thighs?|armpit|groin|"
                     r"fingers?|toes?|eyes?|lips?)\b", re.I)
 
@@ -411,8 +439,8 @@ def extract_facts(text: str, state: DialogState):
         f["temp"] = f"{m.group(0)}C"
     if (m := _BP.search(text)):
         f["reading"] = f"{m.group(1)}/{m.group(2)}"
-    elif state.topic == "diabetes" and (m := _SUGAR.search(text)) and 40 <= int(m.group(1)) <= 600:
-        f["reading"] = f"{m.group(1)} mg/dL"
+    elif state.topic == "diabetes" and (m := re.search(r"\b(\d+(?:\.\d+)?)\s*(mg/dl|mmol/l)\b", text, re.I)):
+        f["reading"] = f"{m.group(1)} {'mg/dL' if m.group(2).lower() == 'mg/dl' else 'mmol/L'}"
     if (m := _SINCE.search(text)):
         f["since"] = m.group(1).lower()
     if state.topic in ("skin", "skin_allergy") and (m := _WHERE.search(text)):
@@ -634,7 +662,7 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
     facts = state.facts or {}
 
     if re.fullmatch(
-        r"(?:what is|what's|tell me|do you know|do you remember) my name|who am i",
+        r"(?:what is|what's|tell me|do you know|do you remember) my (?:profile |account )?name|who am i",
         low,
     ):
         name = str(state.name or "").strip()
@@ -713,9 +741,21 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         parts = []
 
         if active:
+            _detail_bits = []
+            if st.facts.get("since"):
+                _detail_bits.append(f"since {st.facts['since']}")
+            if st.facts.get("temp"):
+                _detail_bits.append(f"with a temperature of {st.facts['temp']}")
+            if st.facts.get("location"):
+                _detail_bits.append(f"in {st.facts['location']}")
+            if st.facts.get("severity"):
+                _detail_bits.append(f"({st.facts['severity']})")
+            _detail_str = (" " + ", ".join(_detail_bits)) if _detail_bits else ""
             parts.append(
-                "Your most recently recorded health concerns are "
-                + ", ".join(active) + "."
+                "You mentioned having "
+                + ", ".join(active)
+                + _detail_str
+                + "."
             )
 
         if resolved:
@@ -742,7 +782,7 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
         return "I don't have any symptoms recorded in this consultation yet."
 
     if re.fullmatch(
-        r"when did (?:my )?(?:fever|headache|cough|body pain|pain|symptoms) start|how long have i had (?:a |my )?(?:fever|headache|cough|body pain|pain)",
+        r"when did (?:my )?(?:fever|headache|cough|body pain|pain|symptoms|acidity|itching|rash|eye problem|heartburn|bloating|stomach pain) start|how long have i had (?:a |my )?(?:fever|headache|cough|body pain|pain)",
         low,
     ):
         recall_topic = state.topic
@@ -752,6 +792,9 @@ def _check_session_fact_recall(norm: str, state: "DialogState") -> str | None:
             ("headache", "headache"),
             ("cough", "cold_cough"),
             ("body pain", "body_pain"),
+            ("acidity", "stomach"), ("heartburn", "stomach"), ("bloating", "stomach"),
+            ("stomach pain", "stomach"), ("itching", "skin"), ("rash", "skin"),
+            ("eye problem", "eye_problem"),
         ):
             if word in low:
                 recall_topic = topic
@@ -967,6 +1010,17 @@ def prepare_turn(user_text: str, state: DialogState):
         and not state.facts.get("_temp_correction")
     )
 
+    _is_associated_addon = bool(
+        state.topic == "fever"
+        and new_topic in {"body_pain", "cold_cough", "headache", "stomach"}
+        and re.search(r"\b(?:also|along\s+with|as\s+well)\b", norm)
+        and not fever_denied
+    )
+    if _is_associated_addon:
+        if new_topic not in state.extras:
+            state.extras.append(new_topic)
+        new_topic = None
+
     if new_topic and new_topic != state.topic and (
         fever_denied or not (state.pending and NEGATED.search(norm))
     ):
@@ -1016,6 +1070,8 @@ def prepare_turn(user_text: str, state: DialogState):
 
             extra_label = LABEL.get(new_topic, new_topic.replace("_", " "))
         else:
+            if state.topic:
+                save_symptom_memory(state)
             state.topic, state.pending, state.facts, state.advised = new_topic, None, {}, False
             state.stage = "triage"
             state.extras, state.tip_index, state.asked, state.ask_count = [], 0, set(), {}
@@ -1073,6 +1129,8 @@ def prepare_turn(user_text: str, state: DialogState):
 
         if missing:
             q = SLOT_ASK_BY_TOPIC.get((state.topic, missing), SLOT_ASK[missing])
+            if state.topic == "cold_cough" and missing == "detail" and "cough" not in state.context.lower():
+                q = "Do you also have a cough?"
             state.pending = missing
             state.ask_count[missing] = state.ask_count.get(missing, 0) + 1
             if asks_name:

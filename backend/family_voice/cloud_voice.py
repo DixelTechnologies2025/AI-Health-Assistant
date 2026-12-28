@@ -98,6 +98,7 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
         else "audio/mpeg" if low_fn.endswith(".mp3")
         else "audio/webm"
     )
+    import asyncio
     import time
     import logging
 
@@ -105,40 +106,50 @@ async def transcribe_with_groq(audio_bytes: bytes, filename: str, language: str 
     logger = logging.getLogger(__name__)
     resp = None
 
-    for model in ("whisper-large-v3-turbo", "whisper-large-v3"):
-        if _STT_COOLDOWN.get(model, 0) > time.monotonic():
-            continue
+    for attempt in range(2):
+        for model in ("whisper-large-v3-turbo", "whisper-large-v3"):
+            if _STT_COOLDOWN.get(model, 0) > time.monotonic():
+                continue
 
-        resp = await client.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            data={
-                "model": model,
-                "language": iso,
-                "response_format": "verbose_json",
-                "temperature": "0.0",
-            },
-            files={"file": (fname, audio_bytes, mime)},
-        )
-
-        if resp.status_code == 429:
-            try:
-                retry_after = max(1.0, float(resp.headers.get("retry-after", "60")))
-            except (ValueError, TypeError):
-                retry_after = 60.0
-
-            _STT_COOLDOWN[model] = time.monotonic() + retry_after
-            logger.warning(
-                "[GROQ STT] Rate limited: model=%s cooldown=%s",
-                model, retry_after
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                data={
+                    "model": model,
+                    "language": iso,
+                    "response_format": "verbose_json",
+                    "temperature": "0.0",
+                },
+                files={"file": (fname, audio_bytes, mime)},
             )
-            continue
 
-        resp.raise_for_status()
-        logger.info("[GROQ STT] Success: model=%s", model)
+            if resp.status_code == 429:
+                try:
+                    retry_after = max(1.0, float(resp.headers.get("retry-after", "60")))
+                except (ValueError, TypeError):
+                    retry_after = 60.0
+
+                _STT_COOLDOWN[model] = time.monotonic() + retry_after
+                logger.warning(
+                    "[GROQ STT] Rate limited: model=%s cooldown=%s",
+                    model, retry_after
+                )
+                continue
+
+            resp.raise_for_status()
+            logger.info("[GROQ STT] Success: model=%s", model)
+            break
+        else:
+            if attempt == 0:
+                now = time.monotonic()
+                waits = [max(0.0, _STT_COOLDOWN.get(m, 0.0) - now) for m in ("whisper-large-v3-turbo", "whisper-large-v3")]
+                min_wait = min(waits) if waits else 60.0
+                if 0.0 < min_wait <= 20.0:
+                    logger.info("[GROQ STT] Bounded async backoff: sleeping %.2fs", min_wait + 0.25)
+                    await asyncio.sleep(min_wait + 0.25)
+                    continue
+            raise RuntimeError("All speech recognition models are cooling down.")
         break
-    else:
-        raise RuntimeError("All speech recognition models are cooling down.")
 
     payload = resp.json()
 
@@ -293,219 +304,21 @@ async def generate_voice_turn_reply(
     memory: str = "",
     language: str = "simple English",
     last_session: dict | None = None,
+    user_age=None,
 ) -> tuple[str, str, str | None, bool]:
-    """
-    Natural multi-turn conversational voice engine:
-    emergency check -> dialog_state memory & normalization -> ChromaDB RAG + ChatGPT/Gemini-style LLM reply.
-    """
-    import asyncio
-    from backend.chat.unified_safety import evaluate_unified_safety
-    from backend.chat.safety_state import SAFETY_STATE_REGISTRY
-    from backend.chat.conversation_state import get_or_create_state
+    """Voice adapter for the shared conversation engine."""
+    from backend.chat.shared_conversation import generate_shared_reply
 
-    consultation = get_or_create_state(f"fv:{session_id}")
-
-    safety_history = [
-        {
-            "role": "assistant" if h.get("role") in ("assistant", "model") else h.get("role", "user"),
-            "content": h.get("content") or h.get("text") or "",
-        }
-        for h in history
-        if isinstance(h, dict)
-    ]
-
-    safety = await asyncio.to_thread(
-        evaluate_unified_safety,
-        raw_text,
-        history=safety_history,
-        pending_slot=consultation.pending_slot,
-        state_conditions=consultation.conditions,
-        check_scope=False,
-        safety_state=SAFETY_STATE_REGISTRY.get_or_create(session_id),
+    return await generate_shared_reply(
+        raw_text=raw_text,
+        session_id=session_id,
+        history=history,
+        user_name=user_name,
+        memory=memory,
+        language=language,
+        last_session=last_session,
+        user_age=user_age,
     )
-
-    if not safety.allowed:
-        if safety.is_emergency:
-            try:
-                from backend.chat.patient_memory import remember_emergency_fever
-                remember_emergency_fever(
-                    session_id,
-                    raw_text,
-                    safety.reply_text,
-                    name=user_name,
-                )
-            except Exception:
-                pass
-
-        return (
-            raw_text,
-            safety.reply_text,
-            "emergency" if safety.is_emergency else "advise",
-            safety.is_emergency,
-        )
-
-    if detect_emergency(raw_text):
-        return raw_text, EMERGENCY_SCRIPT, "emergency", True
-
-    from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
-    gr_res = run_guardrails(raw_text, history=history)
-    if not gr_res.allowed and gr_res.category in {"self_harm", "emergency", "prescription", "medication_safety"}:
-        is_emerg = gr_res.category in {"self_harm", "emergency"}
-        return raw_text, BLOCKED_MESSAGES[gr_res.category], ("emergency" if is_emerg else "advise"), is_emerg
-
-    from backend.chat.unified_flow import run_unified_turn
-
-    from backend.chat.patient_memory import select_patient_state
-    from backend.chat.patient_identity import patient_response_instruction
-
-    identity, st = select_patient_state(
-        session_id, raw_text, name=user_name
-    )
-
-    if st is None:
-        return (
-            raw_text,
-            "To avoid mixing medical details, who are we discussing right now?",
-            "general",
-            False,
-        )
-    from backend.chat.patient_history import (
-        get_patient_history,
-        append_patient_turn,
-    )
-
-    patient_session_id = session_id
-
-    def finish_patient_turn(norm_text, reply_text, topic):
-        if reply_text and reply_text.strip():
-            append_patient_turn(
-                patient_session_id,
-                identity.patient,
-                raw_text,
-                reply_text,
-            )
-        return norm_text, reply_text, topic, False
-
-    _is_en = language.lower().strip() in ("", "simple english", "english")
-    _uf = run_unified_turn(
-        raw_text,
-        st,
-        fallback_topic=st.topic,
-        enable_deterministic_stages=_is_en,
-        allow_direct_shortcuts=_is_en,
-        history=get_patient_history(patient_session_id, identity.patient),
-    )
-    norm = _uf.norm_text
-    dialog_notes = _uf.dialog_notes
-    in_scope = _uf.in_scope
-    _intent_llm_hint = _uf.llm_hint
-
-    if WANTS_LAST_SUMMARY.search(norm):
-        patient_turns = [
-            {
-                "role": message["role"],
-                "text": message["content"],
-            }
-            for message in get_patient_history(
-                patient_session_id, identity.patient
-            )
-        ]
-
-        if not patient_turns:
-            recap = "I do not have an earlier conversation for this patient in the current session."
-        else:
-            recap = await summarize_session_turns(
-                turns=patient_turns,
-                topic=st.topic or "",
-                facts=dict(st.facts),
-                user_name="",
-                language=language,
-            )
-
-        return norm, recap, st.topic, False
-
-    if not in_scope:
-        name_bit = f" {st.name}" if st.name else ""
-        reply = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
-        return finish_patient_turn(norm, reply, st.topic)
-
-    if _uf.direct_reply:
-        return finish_patient_turn(norm, _uf.direct_reply, st.topic)
-
-    food_notes = "" if (_intent_llm_hint or getattr(st, "stage", None) == "triage") else guidance_for(f"{st.context} {norm}", "", force_meals=False)
-    lang_note = (
-        f"Reply in {language} (Telugu in Roman letters if Telugu) using warm, simple everyday words."
-        if language.lower().strip() not in ("", "simple english", "english")
-        else ""
-    )
-    name_note = (f"User's first name is {st.name}. Address {st.name} warmly by name right in your response, with genuine human empathy and caring tone (never robotic, never repeating earlier questions)." if st.name else "Speak with genuine human warmth, empathy, and natural conversational cadence.")
-
-    # Replace rigid 2-sentence template instructions with natural conversational instructions
-    relaxed_notes = re.sub(r"STYLE:.*?medical jargon\.", "", dialog_notes, flags=re.S).strip()
-    if st.next_question and st.pending:
-        relaxed_notes += f"\nMissing detail to ask naturally at the end: {st.next_question}"
-    else:
-        relaxed_notes += "\nAll key details are known—respond naturally in 1 or 2 short, informative sentences without unnecessary questions. Give more detail when requested or medically necessary."
-
-    extra_prompt = "\n\n".join(
-        x for x in (VOICE_SYSTEM_PROMPT, CHATGPT_VOICE_STYLE, name_note, lang_note, _intent_llm_hint, "" if _intent_llm_hint else relaxed_notes, food_notes) if x
-    )
-
-    from backend.chat.patient_history import get_patient_history
-
-    llm_history = [
-        dict(message)
-        for message in get_patient_history(
-            session_id, identity.patient
-        )
-    ]
-
-    from backend.chat.shared_rag import retrieve_health_context_async
-
-    rag_ctx = await retrieve_health_context_async(
-        norm,
-        _uf.topic or st.topic,
-    )
-
-    if getattr(st, "stage", None) == "triage" and getattr(st, "next_question", ""):
-        extra_prompt = (
-            (extra_prompt or "")
-            + "\nSTRICT INTAKE RULE: You are still gathering symptoms (triage). "
-            "Do NOT give any care advice, remedies, medicines, or food suggestions (no rest, ORS, kanji, tea, etc.) yet. "
-            f"Only acknowledge briefly in 2 to 5 warm words and ask: {st.next_question}"
-        )
-
-    try:
-        reply = await asyncio.wait_for(
-            chat_reply(
-                llm_history,
-                norm,
-                rag_context=rag_ctx,
-                memory="",
-                extra_notes=extra_prompt + chr(10) + patient_response_instruction(identity.patient),
-                voice=True,
-                fallback_q="",
-                short=True,
-            ),
-            timeout=12,
-        )
-    except Exception as exc:
-        import logging
-        logging.getLogger(__name__).error(
-            "[VOICE GENERATION] Failed: %s",
-            type(exc).__name__,
-        )
-        reply = (
-            "I'm having trouble preparing a reliable response right now. "
-            "Please try again. If your symptoms are severe or worsening, "
-            "seek medical attention."
-        )
-        return finish_patient_turn(norm, reply, st.topic)
-    if not (reply or "").strip() and getattr(st, "next_question", ""):
-        reply = st.next_question
-
-    reply = clean_conversational_voice(reply, st.facts)
-    return finish_patient_turn(norm, reply, st.topic)
 
 
 from collections import OrderedDict as _OrderedDict

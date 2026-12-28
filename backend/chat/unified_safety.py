@@ -30,6 +30,7 @@ class UnifiedSafetyDecision:
     category: str = ""
     reply_text: str = ""
     reasons: list[str] = field(default_factory=list)
+    continuity_only: bool = False
 
 
 
@@ -118,6 +119,50 @@ def emergency_reply_for_symptoms(text: str) -> str:
             "Put the emergency call on speaker and follow the "
             "dispatcher's instructions. Use an AED if available "
             "and follow its prompts."
+        )
+
+    if re.search(r"\b(?:unconscious|unresponsive|not waking up|cannot wake up)\b", text, re.I):
+        return (EMERGENCY_SCRIPT + " If the person is unconscious, do not give anything by mouth. "
+                "Check breathing. If breathing normally, place them on their side if safe; "
+                "if not breathing normally or only gasping, start CPR and follow the emergency dispatcher's instructions.")
+
+    allergy_context = re.search(
+        r"\b(?:anaphylaxis|severe allergic reaction)\b",
+        text, re.I
+    )
+
+    swelling = re.search(
+        r"\b(?:lips?|tongue|throat)\s+(?:(?:is|are)\s+)?(?:swelling|swollen)\b"
+        r"|\b(?:swollen|swelling of)\s+(?:my |the )?(?:lips?|tongue|throat)\b",
+        text, re.I
+    )
+
+    breathing_problem = re.search(
+        r"\b(?:cannot breathe|can't breathe|cant breathe|difficulty breathing|"
+        r"trouble breathing|hard to breathe|shortness of breath)\b",
+        text, re.I
+    )
+
+    from backend.chat.guardrails import _has_negation_before
+
+    def active_match(match):
+        return bool(
+            match
+            and not _has_negation_before(
+                text.lower(), match.start()
+            )
+        )
+
+    if active_match(allergy_context) or (
+        active_match(swelling)
+        and active_match(breathing_problem)
+    ):
+        return (
+            EMERGENCY_SCRIPT
+            + " If this is a severe allergic reaction and the person "
+            "has an adrenaline (epinephrine) auto-injector prescribed "
+            "for them, use it immediately according to its instructions. "
+            "Do not wait for symptoms to improve before getting help."
         )
 
     return EMERGENCY_SCRIPT
@@ -971,6 +1016,8 @@ def evaluate_unified_safety(
         safety_state.emergency_active_patient = (
             None if identity.ambiguous else identity.patient
         )
+        if identified_patient is None and not identity.ambiguous:
+            identified_patient = identity.patient
 
     emergency_replies = []
     advisory_replies = []
@@ -1143,7 +1190,11 @@ def evaluate_unified_safety(
                     and bool(high_fever_reply(raw))
                 )
 
-        if safety_state is not None and not handled_by_fever_memory:
+        # Give conditional instructions without recording a hypothetical event.
+        hypothetical = re.match(
+            r"^(?:hypothetically|what if|suppose|imagine|if someone|if a person)\b", low
+        ) and not re.search(r"\b(?:but now|actually|right now|currently)\b", low)
+        if safety_state is not None and not handled_by_fever_memory and not hypothetical:
             safety_state.record_medical_emergency(
                 identified_patient
             )
@@ -1151,7 +1202,8 @@ def evaluate_unified_safety(
         add_reply(
             emergency_replies,
             "emergency",
-            emergency_reply_for_symptoms(raw),
+            ("If this happens, get emergency help immediately. " + emergency_reply_for_symptoms(raw))
+            if hypothetical else emergency_reply_for_symptoms(raw),
         )
 
     # 3. Chemical eye exposure.
@@ -1238,6 +1290,19 @@ def evaluate_unified_safety(
     # 6. Infant safety.
     if not multiple_patients:
         infant_decision = infant_fever_safety_decision(raw)
+
+        # Infant triage may have returned before ordinary patient intake.
+        # Carry only an adjacent, unqualified action question across that boundary.
+        if not infant_decision and re.fullmatch(
+            r"(?:what (?:can|should|do) (?:i|we) do(?: now| next)?|can we wait(?: at home)?|what next)",
+            low.strip(" .!?"),
+        ):
+            previous = next((h.get("content", "") for h in reversed(history or [])
+                             if h.get("role") == "user"), "")
+            if re.search(r"\b(?:fever|feverish|temperature)\b", previous, re.I) and not detect_multiple_patient_context(previous):
+                prior_infant = infant_fever_safety_decision(previous)
+                if prior_infant and prior_infant.urgency in {"urgent", "emergency"}:
+                    infant_decision = prior_infant
 
         if infant_decision:
             add_reply(
@@ -1362,6 +1427,7 @@ def evaluate_unified_safety(
             allowed=False,
             is_emergency=True,
             category="emergency",
+            continuity_only=not advisory_replies,
             reply_text="\n\n".join(
                 [
                     "The earlier possible poisoning or overdose "
@@ -1426,6 +1492,7 @@ def evaluate_unified_safety(
             allowed=False,
             is_emergency=False,
             category="safety_followup",
+            continuity_only=not advisory_replies,
             reply_text="\n\n".join(
                 advisory_replies + [followup]
             ),
@@ -1472,6 +1539,12 @@ def evaluate_unified_safety(
         ).strip(" .,!?")
 
         active_patient = safety_state.emergency_active_patient
+        # A caregiver's unqualified action question is not a new self consultation.
+        if len(safety_state.medical_emergency_patients) == 1 and re.fullmatch(
+            r"(?:what (?:should|can) i do(?: now)?|can we wait(?: at home)?|(?:he|she) (?:says (?:he|she) )?feels? (?:slightly )?better(?: now)?)", followup_text
+        ):
+            active_patient = next(iter(safety_state.medical_emergency_patients))
+            safety_state.emergency_active_patient = active_patient
 
         relevant_emergency = (
             active_patient in safety_state.medical_emergency_patients
@@ -1480,7 +1553,10 @@ def evaluate_unified_safety(
         )
 
         acknowledgement = re.fullmatch(
-            r"(?:ok(?:ay)?|alright|thanks|thank you|"
+            r"(?:hi|hello|hey|hlo|namaste|greetings|"
+            r"hi carepulse|hello carepulse|"
+            r"good morning|good afternoon|good evening|"
+            r"ok(?:ay)?|alright|thanks|thank you|"
             r"(?:ok(?:ay)?|alright)[,\s]+(?:thanks|thank you)|"
             r"got it|i feel better(?: now)?|"
             r"i am fine(?: now)?|i'm fine(?: now)?)",
@@ -1610,11 +1686,11 @@ def evaluate_unified_safety(
                 "any worsening symptoms."
             )
 
-        elif relevant_emergency and acknowledgement:
+        elif relevant_emergency:
             reply = (
                 "The earlier emergency concern still needs "
                 "urgent medical assessment. If help has not "
-                "been arranged, call emergency services now."
+                "been arranged, call 112 or 108 now. Follow the dispatcher's instructions; if the patient is unconscious, give nothing by mouth."
             )
 
         if reply:

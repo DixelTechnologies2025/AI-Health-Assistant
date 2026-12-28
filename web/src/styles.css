@@ -1743,3 +1743,418 @@ body .voice-orb {
     animation: none !important;
   }
 }
+
+/* CAREPULSE MEAL PLAN SHARED STYLES */
+
+
+.meal-picker-drawer {
+  width: 100%;
+  max-width: 850px;
+  box-sizing: border-box;
+  margin: 16px auto;
+  padding: 24px;
+  border: 1px solid #d6e8e5;
+  border-radius: 22px;
+  background: #ffffff;
+  text-align: left;
+
+}
+
+.meal-picker-title {
+  font-size: 21px;
+  font-weight: 750;
+  color: #0f766e;
+}
+
+.meal-plan-caption {
+  font-size: 12px;
+  line-height: 1.65;
+  color: #64748b;
+  margin: 12px 0;
+}
+
+.meal-plan-heading {
+  font-size: 14px;
+  font-weight: 700;
+  color: #334155;
+  margin: 20px 0 12px;
+}
+
+.meal-picker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.meal-cond-btn {
+  min-height: 38px;
+  height: auto;
+  padding: 9px 15px;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #dce5e9;
+}
+
+.meal-selected {
+  background: #e0f2ef !important;
+  border-color: #0f766e !important;
+  color: #0f766e !important;
+  box-shadow: inset 0 0 0 1px #0f766e;
+}
+
+.meal-temperature {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.meal-temperature label {
+  font-size: 13px;
+  font-weight: 650;
+  color: #334155;
+}
+
+.meal-temperature select {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #1e293b;
+  font: inherit;
+}
+
+.meal-category-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.meal-category-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 84px;
+  padding: 12px 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #f8fafc;
+  color: #475569;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.meal-category-btn span {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.meal-category-btn strong {
+  font-size: 12px;
+}
+
+.meal-category-btn:hover {
+  background: #edf7f5;
+  border-color: #0f766e;
+}
+
+.meal-plan-note {
+  padding: 13px 15px;
+  border-left: 3px solid #0f766e;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: #285e59;
+  font-size: 13px;
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+
+.meal-plan-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.meal-plan-card {
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+
+}
+
+.meal-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.meal-card-header strong {
+  font-size: 15px;
+  color: #0f766e;
+}
+
+.meal-card-header span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+
+.meal-plan-card p {
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.7;
+  margin: 0;
+}
+
+.meal-safety-alert {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fff7f7;
+  color: #991b1b;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+.meal-category-btn:focus-visible,
+.meal-cond-btn:focus-visible,
+.meal-temperature select:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .meal-picker-drawer {
+    padding: 15px;
+    border-radius: 16px;
+    margin: 10px auto;
+  }
+
+  .meal-picker-title {
+    font-size: 18px;
+  }
+
+  .meal-category-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .meal-category-btn {
+    min-height: 70px;
+  }
+
+  .meal-plan-list {
+    grid-template-columns: 1fr;
+  }
+
+  .meal-cond-btn {
+    font-size: 12px;
+    padding: 8px 11px;
+  }
+}
+
+.meal-current {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}
+.meal-now-label {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Meal plan dietary screening */
+.meal-dietary-screen {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+}
+.meal-dietary-screen label {
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.meal-dietary-screen select {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #334155;
+  font: inherit;
+}
+
+
+/* CAREPULSE MOBILE MEAL EXPERIENCE */
+
+.meal-mobile-condition {
+  display: none;
+}
+
+@media (max-width: 767px) {
+
+  body .mobile-bottom-nav {
+    display: flex !important;
+    justify-content: space-around;
+    gap: 2px;
+  }
+
+  body .mobile-bottom-nav .m-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 48px;
+    padding: 4px 2px;
+    font-size: 11px;
+  }
+
+  body main.stage-scroll.meal-browsing {
+    padding: 8px 10px 16px !important;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  body .meal-browsing > .hero-chat-focus,
+  body .meal-browsing > .chat-stream {
+    display: none !important;
+  }
+
+  body:has(main.meal-browsing) .dock-bar {
+    display: none !important;
+  }
+
+  body .meal-browsing .meal-picker-drawer {
+    flex-shrink: 0;
+    width: 100%;
+    max-width: 100%;
+    padding: 12px;
+    margin: 0 auto;
+    border-radius: 14px;
+    box-shadow: none;
+  }
+
+  body .meal-picker-header {
+    margin-bottom: 4px;
+  }
+
+  body .meal-picker-title {
+    font-size: 18px;
+  }
+
+  body .meal-picker-header .drawer-close-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 22px;
+  }
+
+  body .meal-mobile-condition {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 9px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+    color: #1e293b;
+    font-size: 16px;
+  }
+
+  body .meal-picker-drawer .meal-picker-chips {
+    display: none;
+  }
+
+  body .meal-plan-heading {
+    font-size: 13px;
+    margin: 12px 0 7px;
+  }
+
+  body .meal-plan-caption {
+    font-size: 12px;
+    margin: 6px 0;
+    line-height: 1.5;
+  }
+
+  body .meal-temperature {
+    margin-top: 12px;
+    gap: 5px;
+  }
+
+  body .meal-dietary-screen {
+    gap: 7px;
+    margin: 8px 0;
+  }
+
+  body .meal-temperature select,
+  body .meal-dietary-screen select {
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 16px;
+  }
+
+  body .meal-category-grid {
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    margin: 8px 0 12px;
+    padding: 2px 1px 5px;
+  }
+
+  body .meal-category-btn {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 44px;
+    gap: 5px;
+    padding: 8px 11px;
+    border-radius: 10px;
+  }
+
+  body .meal-category-btn span {
+    font-size: 15px;
+  }
+
+  body .meal-category-btn strong {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  body .meal-plan-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  body .meal-plan-card {
+    padding: 12px;
+    border-radius: 12px;
+  }
+
+  body .meal-card-header {
+    margin-bottom: 5px;
+  }
+
+  body .meal-plan-card p {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  body .meal-plan-note,
+  body .meal-safety-alert {
+    padding: 10px 12px;
+    margin: 8px 0;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+}

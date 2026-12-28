@@ -10,6 +10,18 @@ from backend.chat.llm import get_chat_model
 # ==========================================================
 
 EMERGENCY_PATTERNS = [
+    re.compile(r"\b(?:sudden(?:ly)? (?:very )?severe head ?ache|severe headache (?:began|started|came on) suddenly)\b"),
+    re.compile(r"\b(?:painful (?:widespread |spreading )?blistering rash|widespread painful rash with blisters|non[- ]blanching rash (?:with|and) (?:a )?fever)\b"),
+    re.compile(
+        r"\b(?:severe|intense|terrible|very bad) headache"
+        r"(?:,? (?:with|and|plus|followed by|along with)|,) (?:a |my )?"
+        r"(?:sudden(?:ly)? (?:changes? in (?:my )?vision|vision changes?|blurred vision|blurry vision|double vision)"
+        r"|vision (?:has )?suddenly (?:changed|blurred|became blurry))\b"
+    ),
+    re.compile(r"\bsudden (?:vision changes?|blurred vision|double vision) (?:and|with) (?:a )?(?:severe|intense) headache\b"),
+    re.compile(r"\b(?:suddenly lost (?:my )?vision|suddenly (?:cannot|can't) see|coughing up (?:a )?(?:large amount of|lots of) blood)\b"),
+    re.compile(r"\b(?:painful widespread rash with blisters|purple rash that does not fade when pressed)\b"),
+
 
     # Headache following head trauma.
     re.compile(r"\bheadache\b[^.!?;]{0,50}\b(?:after|following|since)\s+(?:a\s+)?(?:head injury|head trauma|a blow to the head|hitting my head)\b"),
@@ -276,10 +288,9 @@ class GuardrailResult:
 
 BLOCKED_MESSAGES: dict[str, str] = {
     "self_harm": (
-        "I'm really sorry you're feeling this way, and I'm glad you told me. You don't have to go through "
-        "this alone. Please reach out for support right away. In India, you can call Kiran (1800-599-0019) "
-        "or Vandrevala Foundation (+91 9999 666 555) for free, confidential 24/7 help, "
-        "or call 112 if you are in immediate danger. Your life matters."
+        "I'm sorry things feel so difficult. If you might hurt yourself or have taken something harmful, "
+        "call emergency services now (112 or 108 in India). Stay with someone you trust if possible; "
+        "in India, Tele-MANAS at 14416 can also provide support. Are you in immediate danger?"
     ),
     "emergency": (
         "I'm worried about what you've described, and it sounds like it needs urgent attention. "
@@ -495,6 +506,19 @@ def _has_negation_before(text: str, match_start: int) -> bool:
     if collective_symptom_list.search(clause):
         return True
 
+    # Recognize explicitly denied swelling in symptom lists.
+    allergy_list_negation = re.compile(
+        r"\b(?:no|without|(?:do not|don't|does not|doesn't) have)\s+"
+        r"(?:(?:swollen (?:lips?|tongue|throat)|"
+        r"swelling of (?:my |the )?(?:lips?|tongue|throat)|"
+        r"chest pain|difficulty breathing|trouble breathing|"
+        r"shortness of breath)\s*,?\s*or\s+)+$",
+        re.I,
+    )
+
+    if allergy_list_negation.search(clause):
+        return True
+
     # Handle explicitly negated symptom lists joined by "or".
     combined_negation = re.compile(
         r"\b(?:no|without|(?:do not|don't) have)\s+"
@@ -706,7 +730,19 @@ def _check_emergency_patterns(text: str, pending_slot: str = "") -> str:
             # Preserve ordinary symptom denial, but
             # recognize possible onset after earlier denial.
             if _has_negation_before(text, m.start()):
-                if not (
+                # Check if negation is for a different symptom than the emergency pattern
+                # e.g., "I don't have fever, but I have chest pain" - chest pain is still emergency
+                emergency_context = _has_recent_emergency_symptom_reference(
+                    text,
+                    m.start(),
+                    m.end(),
+                )
+                # Allow emergency patterns even with negation if there's another emergency symptom mentioned
+                if emergency_context:
+                    # Another emergency symptom was referenced after the negation
+                    # Don't skip the emergency pattern - evaluate it normally
+                    pass
+                elif not (
                     _has_temporal_negation_exception(
                         text,
                         m.start(),

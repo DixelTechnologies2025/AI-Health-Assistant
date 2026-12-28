@@ -555,6 +555,7 @@ class PatientConsultationState:
     warning_checked: bool = False
     warning_flag: bool = False
     urgent_delivered: bool = False
+    emergency_active: bool = False
     conditions_checked: bool = False
     complaint_questions: int = 0
     guidance_given: bool = False
@@ -1087,6 +1088,9 @@ def update_state_from_turn(
     if "gastric" in state.complaints and not state.complaints["gastric"].data.get("meal_relation"):
         if re.search(r"\b(?:after eating|after meal|after food|empty stomach|before eating)\b", norm):
             state.complaints["gastric"].data["meal_relation"] = "reported"
+        # Cardiac warning sign check - if gastric symptoms with cardiac red flags
+        if re.search(r"\b(chest pain|chest tightness|pressure|palpitations|shortness of breath|spreading to arm|jaw pain)\b", norm):
+            state.complaints["gastric"].data["cardiac_warning"] = True
     if "cough_cold" in state.complaints and not state.complaints["cough_cold"].data.get("detail"):
         if re.search(r"\b(?:dry cough|wet cough|phlegm|mucus|sore throat|runny nose|blocked nose)\b", norm):
             state.complaints["cough_cold"].data["detail"] = "reported"
@@ -1311,6 +1315,19 @@ def determine_consultation_directive(
         + max(0, len([c for c in state.complaints.values() if not c.resolved]) - 1)
     )
     last_user_msg = (state.previous_answers[-1] if state.previous_answers else "").lower()
+    # Check for cardiac warning with gastric symptoms before routine routing
+    has_gastric_complaint = state.complaints and any(c.key == "gastric" for c in state.complaints.values())
+    cardiac_warning = has_gastric_complaint and state.complaints["gastric"].data.get("cardiac_warning", False) if has_gastric_complaint else False
+
+    if cardiac_warning and not state.urgent_delivered:
+        state.urgent_delivered = True
+        subj_desc = state.subject_label or "the user"
+        return (
+            "URGENT_ADVICE",
+            f"Warn kindly and clearly that {subj_desc}'s symptoms may indicate a cardiac event. "
+            "Please seek emergency medical assessment now. Call 112 or 108 immediately. "
+            "Do not delay - every minute counts for potential heart issues.",
+        )
     asks_direct_answer = state.asked_what_to_do or bool(
         re.search(
             r"\b(?:what\s+(?:should|can)\s+i\s+do(?:\s+now)?|what\s+is\s+(?:the\s+)?problem|whats\s+(?:the\s+)?problem|what\s+happened|why\s+(?:do\s+i|is\s+it|am\s+i)|is\s+it\s+serious|tell\s+me\s+about\s+it|what\s+could\s+it\s+be)\b",
@@ -1329,6 +1346,20 @@ def determine_consultation_directive(
             f"The user asked what to do next for {subj_desc}'s {names}. Using ONLY the retrieved notes, give practical, gentle home-care steps "
             "and clear warning signs for when to see a doctor. Never give a confirmed diagnosis or name medicines/doses."
             + offer + cue + " " + safety,
+        )
+
+    # Check for cardiac warning with gastric symptoms before routine routing
+    has_gastric_complaint = state.complaints and any(c.key == "gastric" for c in state.complaints.values())
+    cardiac_warning = has_gastric_complaint and state.complaints["gastric"].data.get("cardiac_warning", False) if has_gastric_complaint else False
+
+    if cardiac_warning and not state.urgent_delivered:
+        state.urgent_delivered = True
+        subj_desc = state.subject_label or "the user"
+        return (
+            "URGENT_ADVICE",
+            f"Warn kindly and clearly that {subj_desc}'s symptoms may indicate a cardiac event. "
+            "Please seek emergency medical assessment now. Call 112 or 108 immediately. "
+            "Do not delay - every minute counts for potential heart issues.",
         )
 
     nxt = _next_question(state)
@@ -1530,13 +1561,13 @@ def _lead_in(state: PatientConsultationState) -> str:
             names = " and ".join(v for k, v in state.new_facts if k == "complaint")
             if is_family:
                 options = [
-                    f"I'm sorry {subj} is dealing with {names} — that sounds uncomfortable.",
+                    f"I'm sorry {subj} is feeling unwell.",
                     f"Thank you for letting me know {subj} has {names}.",
                 ]
             else:
                 options = [
-                    f"I'm sorry you're dealing with {names}. That sounds uncomfortable.",
-                    f"I'm sorry you're dealing with {names}.",
+                    "That sounds uncomfortable.",
+                    "I'm sorry you're feeling unwell.",
                 ]
         elif kind == "condition":
             options = [_HEALTH_INFO_ACKS["condition"]]
@@ -1601,6 +1632,12 @@ _orig_update_state_from_turn = update_state_from_turn
 def update_state_from_turn(state, text: str, *args, **kwargs):
     prev_topic = (getattr(state, "active_topic", None) or "").strip().lower() if state is not None else ""
     res = _orig_update_state_from_turn(state, text, *args, **kwargs)
+    if state is not None and re.search(
+        r"\b(?:chest\s+pain|cannot\s+breathe|can't\s+breathe|throat\s+is\s+swelling|sweating\s+and\s+faintness|sudden\s+severe\s+headache)\b",
+        text or "",
+        re.I,
+    ):
+        state.emergency_active = True
     if (
         prev_topic == "fever"
         and state is not None

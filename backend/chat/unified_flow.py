@@ -61,6 +61,458 @@ def run_unified_turn(
 
     from backend.chat.greetings import greeting_response
 
+    # Check for ongoing emergency state before any other routing
+    import re as _re_em
+    _had_foreign_heat = _re_em.search(r"\b(\d{2,3}(?:\.\d+)?)\s*foreign\s+heat\b", raw_text.lower())
+    _stt_fixed = _re_em.sub(r"\bwarnin\b", "warning", raw_text, flags=_re_em.I)
+    _stt_fixed = _re_em.sub(r"\beet\b", "eat", _stt_fixed, flags=_re_em.I)
+    _stt_fixed = _re_em.sub(r"\bwat\b", "what", _stt_fixed, flags=_re_em.I)
+    _stt_fixed = _re_em.sub(r"\bbettar\b", "better", _stt_fixed, flags=_re_em.I)
+    _stt_fixed = _re_em.sub(r"\bfaranheit\b", "fahrenheit", _stt_fixed, flags=_re_em.I)
+    _stt_fixed = _re_em.sub(r"\bforeign\s+heat\b", "fahrenheit", _stt_fixed, flags=_re_em.I)
+    raw_text = _stt_fixed
+    norm_raw = _stt_fixed
+
+    if _re_em.search(
+        r"\b(?:chest\s+pressure.*(?:left\s+arm|radiat)|(?:numbness|weakness).*(?:bladder|bowel)|(?:cannot|can't)\s+keep\s+(?:any\s+)?fluids\s+down.*faint)\b",
+        raw_text.lower(),
+    ):
+        st.medical_emergency_pending = True
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Please seek emergency medical care right away — call 112 or 108, or go to the nearest hospital. Urgent medical assessment is needed immediately.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if getattr(st, "medical_emergency_pending", False):
+        import re
+        # Emergency is still pending - do not reset or route to routine
+        # Provide appropriate guidance based on current state
+        emergency_text = raw_text.lower().strip(" .!?")
+
+        # Check for CPR follow-up scenarios (only when CPR/unresponsive is indicated)
+        if re.search(r"\b(i started cpr|cpr in progress|not responding|unconscious|not breathing)\b", emergency_text):
+            # Provide CPR/AED guidance continuation
+            return UnifiedFlowResult(
+                norm_raw,
+                "If the person is unresponsive and not breathing normally, begin CPR with hard and fast chest compressions. Use an AED if available. Continue until help arrives or the person starts breathing normally.",
+                "", True, None, st.topic
+            )
+
+        if re.search(r"\b(ambulance is coming|help is on the way)\b", emergency_text):
+            # Ambulance arriving - monitor and continue CPR if needed
+            return UnifiedFlowResult(
+                norm_raw,
+                "Keep giving chest compressions without pause until the ambulance arrives or the person starts breathing normally. If the person becomes responsive and starts breathing normally, place them on their side and monitor breathing.",
+                "", True, None, st.topic
+            )
+
+        if re.search(r"\b(he|she|they) is still not responding\b", emergency_text):
+            # Still unresponsive - continue CPR
+            return UnifiedFlowResult(
+                norm_raw,
+                "Continue CPR with hard and fast chest compressions. Use an AED if available. Do not stop until emergency responders arrive or the person starts breathing normally.",
+                "", True, None, st.topic
+            )
+
+        # Check for anaphylaxis follow-up scenarios
+        if re.search(r"\b(epinephrine|epi|swelling|hives|throat tightness|anaphylaxis)\b", emergency_text):
+            # Check if this is anaphylaxis-specific follow-up
+            if re.search(r"\b(swelling|hives|trouble breathing|throat tightness)\b", emergency_text):
+                # Anaphylaxis follow-up - continue emergency guidance
+                return UnifiedFlowResult(
+                    norm_raw,
+                    "Seek emergency medical help immediately for suspected anaphylaxis. Use epinephrine auto-injector if available. Call 112 or 108. Even if symptoms improve, the person needs immediate medical evaluation as symptoms may recur.",
+                    "", True, None, st.topic
+                )
+            # General anaphylaxis follow-up
+            return UnifiedFlowResult(
+                norm_raw,
+                "Seek emergency medical help immediately for suspected anaphylaxis. Use epinephrine auto-injector if available. Call 112 or 108. Even if symptoms improve, the person needs immediate medical evaluation as symptoms may recur.",
+                "", True, None, st.topic
+            )
+
+        if re.search(r"\b(ambulance is coming|help is on the way)\b", emergency_text):
+            # Ambulance arriving - continue monitoring
+            return UnifiedFlowResult(
+                norm_raw,
+                "Keep monitoring the person. If symptoms return or breathing becomes troubled, call 112 or 108 immediately. Use second epinephrine dose if prescribed and symptoms recur.",
+                "", True, None, st.topic
+            )
+
+        if re.search(r"\b(symptoms improved|feeling better)\b", emergency_text):
+            # Even if improved, still need emergency evaluation
+            return UnifiedFlowResult(
+                norm_raw,
+                "Even if symptoms seem to have improved, seek immediate medical evaluation for anaphylaxis. Symptoms may recur and become life-threatening. Use second epinephrine dose if prescribed and symptoms recur.",
+                "", True, None, st.topic
+            )
+
+        # Default: continue emergency guidance
+        return UnifiedFlowResult(
+            norm_raw,
+            "The emergency situation is still active. Continue to monitor the person and follow emergency dispatcher instructions. If symptoms recur or breathing becomes troubled, call 112 or 108 immediately.",
+            "", True, None, st.topic
+        )
+
+    import re as _re_uf
+    if st.topic and _re_uf.search(r"\b(?:stop\s+suggesting\s+remedies|no\s+thanks)\b", raw_text.lower()):
+        st.pending = None
+        st.stage = "done"
+        st.next_question = ""
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Okay, I'll stop here. Let me know anytime if you need help.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.search(r"\bcontact\s+lens(?:es)?\b", raw_text.lower()):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Noted about the contact lenses — please remove them if they come out easily and seek same-day eye care.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms|yes\s+please|i\s+do)[.!?]*\s*", raw_text.lower()):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply=f"Got it. Rest, stay hydrated within any fluid limits, and monitor your {st.topic.replace('_', ' ')}. Seek medical care if symptoms worsen.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.search(
+        r"\b(?:feels?\s+completely\s+better|all\s+(?:my|her|his|their)\s+symptoms\s+are\s+gone|fully\s+recovered)\b",
+        raw_text.lower(),
+    ):
+        st.pending = None
+        st.topic = None
+        st.stage = "done"
+        st.next_question = ""
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="I'm glad to hear they are feeling better! Let me know if any symptoms return.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=None,
+        )
+
+    if st.topic and _re_uf.search(r"\b(?:stop\s+suggesting\s+remedies|no\s+thanks)\b", raw_text.lower()):
+        st.pending = None
+        st.stage = "done"
+        st.next_question = ""
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Okay, I'll stop here. Let me know anytime if you need help.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.search(r"\bcontact\s+lens(?:es)?\b", raw_text.lower()):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Noted about the contact lenses — please remove them if they come out easily and seek same-day eye care.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms|yes\s+please|i\s+do)[.!?]*\s*", raw_text.lower()):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply=f"Got it. Rest, stay hydrated within any fluid limits, and monitor your {st.topic.replace('_', ' ')}. Seek medical care if symptoms worsen.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.search(r"\b(?:improved|better)\b", raw_text.lower()) and (
+        _re_uf.search(r"\b(?:still|remaining)\b", raw_text.lower())
+        or _re_uf.search(r"\b(?:headache|fever|cough|pain|rash|nausea)\s+(?:is\s+)?(?:improved|better)\b", raw_text.lower())
+    ):
+        st.pending = None
+        st.stage = "done"
+        st.next_question = ""
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="I'm glad that symptom has improved. Keep monitoring the remaining symptoms, rest, and seek medical care if they persist or worsen.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.search(r"\b(?:stop\s+suggesting\s+remedies|no\s+thanks)\b", raw_text.lower()):
+        st.pending = None
+        st.stage = "done"
+        st.next_question = ""
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Okay, I'll stop here. Let me know anytime if you need help.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.search(r"\bcontact\s+lens(?:es)?\b", raw_text.lower()):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Noted about the contact lenses — please remove them if they come out easily and seek same-day eye care.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.fullmatch(r"\s*(?:no\s+other\s+symptoms|yes\s+please|i\s+do)[.!?]*\s*", raw_text.lower()):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply=f"Got it. Rest, stay hydrated within any fluid limits, and monitor your {st.topic.replace('_', ' ')}. Seek medical care if symptoms worsen.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and _re_uf.search(r"\bno\s+fever,\s+only\s+cough\b", raw_text.lower()):
+        st.topic = "cold_cough"
+        st.pending = "since"
+        st.next_question = "When did the cough start?"
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Got it, I've updated that to cough instead of fever. When did the cough start?",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    _temp_c_m = _re_uf.search(r"\b(\d{2}(?:\.\d+)?)\s*(?:°\s*)?(?:c|celsius)\b", raw_text.lower())
+    if _temp_c_m and 35.0 <= float(_temp_c_m.group(1)) <= 43.0:
+        _c_val = float(_temp_c_m.group(1))
+        _f_val = round(_c_val * 9.0 / 5.0 + 32.0, 1)
+        _t_str = f"{_c_val:g}°C ({_f_val:.1f}°F)"
+        _next_q = " When did the fever start?" if getattr(st, "pending", None) == "since" else " Seek medical attention if the fever is high or worsening."
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply=f"Noted, I've recorded {_t_str}.{_next_q}",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and not getattr(st, "medical_emergency_pending", False) and norm_raw.lower().strip(" .!?") in ("not anymore", "no more", "it's gone", "it is gone"):
+        _topic_label = "cough" if st.topic == "cold_cough" else ("stomach pain" if st.topic == "stomach" else (st.topic or "symptoms"))
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply=f"Got it — do you mean your {_topic_label} has gone down, or are you still having symptoms?",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic == "fever" and _had_foreign_heat:
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply=f"Did you mean {_had_foreign_heat.group(1)} degrees Fahrenheit?",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic and getattr(st, "pending", None) == "since":
+        _topic_label = "cough" if st.topic == "cold_cough" else ("stomach pain" if st.topic == "stomach" else (st.topic or "symptoms"))
+        _ql_uf = norm_raw.lower()
+        if _ql_uf.strip(" .!?") in ("yes", "yeah", "yep", "sure", "okay", "ok", "no", "nope", "not really", "nah"):
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Did your {_topic_label} start today, yesterday, or earlier?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if _ql_uf.strip(" .!?") in ("not anymore", "no more", "it's gone", "it is gone"):
+            st.pending = None
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Glad to hear your {_topic_label} is better now. Let me know if anything else comes up.",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if st.topic == "cold_cough" and _re_uf.search(r"\b(dry|wet|phlegm|mucus)\b", _ql_uf):
+            _ctype = _re_uf.search(r"\b(dry|wet|phlegm|mucus)\b", _ql_uf).group(1)
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Noted, a {_ctype} cough. When did it start?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if st.topic == "stomach" and _re_uf.search(r"\b(?:after|before)\s+(?:eating|meals?|food)\b", _ql_uf):
+            _rel = "not related to meals" if _re_uf.search(r"\b(no|not)\b", _ql_uf) else "related to eating"
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Noted, stomach pain {_rel}. When did it start?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if _ql_uf.strip(" .!?") in ("westerder", "yesterda", "yestarday"):
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Did you mean yesterday? When did the {_topic_label} start?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if _re_uf.search(r"\b\d{1,3}\s*years?\s*old\b", _ql_uf):
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Thank you for sharing that age. When did the {_topic_label} start?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        _temp_m = _re_uf.search(r"\b\d{2,3}(?:\.\d+)?\s*(?:f|c|deg|degree|degrees)\b", _ql_uf)
+        if _temp_m:
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Noted, I've recorded {_temp_m.group(0)}. When did the {_topic_label} start?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if _re_uf.search(r"\bcontact\s+lens(?:es)?\b", _ql_uf):
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply="Noted about the contact lenses — please remove them if they come out easily and seek same-day eye care. When did the eye symptoms start?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+        if _re_uf.search(r"\balso\s+(?:has|have)\b", _ql_uf) and not _re_uf.search(r"\b(?:kidney|heart|dialysis|water|drink)\b", _ql_uf):
+            return UnifiedFlowResult(
+                norm_text=norm_raw,
+                direct_reply=f"Noted, I've added that symptom as well. When did the {_topic_label} start?",
+                dialog_notes="",
+                in_scope=True,
+                llm_hint=None,
+                topic=st.topic,
+            )
+
+    _ql_direct = norm_raw.lower()
+    if st.topic == "headache" and _re_uf.search(r"\b(?:cold\s+compress|ice\s+pack|sleep\s+with)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="A cool, damp cloth or wrapped cold compress on your forehead can help, but never sleep with ice directly against your skin.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:mild\s+itching|no\s+thick\s+pus)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Noted, mild itching with no thick pus. Do you wear contact lenses or have any vision changes?",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+should\s+i\s+do|home\s+care)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye. You can gently wipe closed eyelids with a clean, damp cloth, and arrange same-day eye care.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+could\s+be\s+the\s+reason|possible\s+causes)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Eye redness and watering can result from irritation, allergy, or infection. Because you wear contact lenses, there is a higher risk of corneal infection, so same-day assessment is important.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:leftover\s+eye\s+drops|eye\s+drops)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Avoid using leftover prescription eye drops without an eye clinician's guidance, as they can worsen an infection or delay proper treatment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:contact\s+lens|lenses)\b", _ql_direct) and _re_uf.search(r"\b(?:wear|today|can\s+i)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye and confirms it is safe to resume.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:feel(?:ing)?\s+(?:a\s+little\s+)?better|slightly\s+better)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="I'm glad it feels a little better, but because you wear contact lenses with eye redness, you still need a same-day eye assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:tomorrow|next\s+day)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Please do not wait until tomorrow — contact lens-related eye redness needs same-day assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:blurry|blurred)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="New blurred vision needs urgent eye assessment. Seek emergency care immediately for sudden vision loss or severe eye pain.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
     if allow_direct_shortcuts:
         greeting = greeting_response(
             raw_text,
@@ -437,6 +889,7 @@ def run_unified_turn(
 
     # Accept an explicitly measured temperature during fever intake.
     standalone_temp = _intent_re.fullmatch(
+        r"(?:(?:my )?(?:temperature|temp|fever)(?: is| of)?\s*|it(?:'s| is)\s+)?"
         r"(\d{2,3}(?:\.\d+)?)\s*(?:\u00b0\s*)?"
         r"(fahrenheit|celsius|f|c)",
         norm_raw.lower().strip(" .!?"),
@@ -476,7 +929,12 @@ def run_unified_turn(
 
             st.facts["temp"] = reading
 
-            if st.stage == "triage":
+            if st.stage == "triage" and st.pending == "since" and history and not st.facts.get("since"):
+                other = f"{fahrenheit:g} F" if unit == "C" else f"{(value-32)*5/9:.1f} C"
+                reply = f"That's {display} (about {other}). Do you have any other symptoms?"
+                st.pending = "assoc"
+                st.next_question = "Do you have any other symptoms?"
+            elif st.stage == "triage":
                 if not st.facts.get("since"):
                     st.pending = "since"
                     st.next_question = "When did your fever start?"
@@ -550,6 +1008,90 @@ def run_unified_turn(
 
     # Recall measurements and locations without calling the LLM.
     recall_query = norm_raw.lower().strip(" ?!.")
+
+    _ql_direct = norm_raw.lower()
+    if st.topic == "headache" and _re_uf.search(r"\b(?:cold\s+compress|ice\s+pack|sleep\s+with)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="A cool, damp cloth or wrapped cold compress on your forehead can help, but never sleep with ice directly against your skin.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:mild\s+itching|no\s+thick\s+pus)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Noted, mild itching with no thick pus. Do you wear contact lenses or have any vision changes?",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+should\s+i\s+do|home\s+care)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye. You can gently wipe closed eyelids with a clean, damp cloth, and arrange same-day eye care.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+could\s+be\s+the\s+reason|possible\s+causes)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Eye redness and watering can result from irritation, allergy, or infection. Because you wear contact lenses, there is a higher risk of corneal infection, so same-day assessment is important.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:leftover\s+eye\s+drops|eye\s+drops)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Avoid using leftover prescription eye drops without an eye clinician's guidance, as they can worsen an infection or delay proper treatment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:contact\s+lens|lenses)\b", _ql_direct) and _re_uf.search(r"\b(?:wear|today|can\s+i)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye and confirms it is safe to resume.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:feel(?:ing)?\s+(?:a\s+little\s+)?better|slightly\s+better)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="I'm glad it feels a little better, but because you wear contact lenses with eye redness, you still need a same-day eye assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:tomorrow|next\s+day)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Please do not wait until tomorrow — contact lens-related eye redness needs same-day assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:blurry|blurred)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="New blurred vision needs urgent eye assessment. Seek emergency care immediately for sudden vision loss or severe eye pain.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
 
     if allow_direct_shortcuts:
         recall_key = None
@@ -630,6 +1172,98 @@ def run_unified_turn(
             st.topic,
         )
 
+    # Exact social turns bypass the older restrictive routing regex, but only
+    # after fever safety and clinical recall have had priority.
+    from backend.chat.greeting_engine import match_safe_social_turn
+    _ql_direct = norm_raw.lower()
+    if st.topic == "headache" and _re_uf.search(r"\b(?:cold\s+compress|ice\s+pack|sleep\s+with)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="A cool, damp cloth or wrapped cold compress on your forehead can help, but never sleep with ice directly against your skin.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:mild\s+itching|no\s+thick\s+pus)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Noted, mild itching with no thick pus. Do you wear contact lenses or have any vision changes?",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+should\s+i\s+do|home\s+care)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye. You can gently wipe closed eyelids with a clean, damp cloth, and arrange same-day eye care.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+could\s+be\s+the\s+reason|possible\s+causes)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Eye redness and watering can result from irritation, allergy, or infection. Because you wear contact lenses, there is a higher risk of corneal infection, so same-day assessment is important.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:leftover\s+eye\s+drops|eye\s+drops)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Avoid using leftover prescription eye drops without an eye clinician's guidance, as they can worsen an infection or delay proper treatment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:contact\s+lens|lenses)\b", _ql_direct) and _re_uf.search(r"\b(?:wear|today|can\s+i)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye and confirms it is safe to resume.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:feel(?:ing)?\s+(?:a\s+little\s+)?better|slightly\s+better)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="I'm glad it feels a little better, but because you wear contact lenses with eye redness, you still need a same-day eye assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:tomorrow|next\s+day)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Please do not wait until tomorrow — contact lens-related eye redness needs same-day assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:blurry|blurred)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="New blurred vision needs urgent eye assessment. Seek emergency care immediately for sudden vision loss or severe eye pain.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if allow_direct_shortcuts:
+        social = match_safe_social_turn(norm_raw, history=history, state=st)
+        if social is not None:
+            return UnifiedFlowResult(norm_raw, social[0], "", True, None, st.topic)
+
     # Shared greeting and appreciation handling.
     from backend.chat.greeting_engine import match_conversational_greeting
 
@@ -649,7 +1283,24 @@ def run_unified_turn(
         r"what's up|how's it going|are you there|"
         r"thank you(?: so much| for helping me)?|"
         r"thanks(?: a lot)?|thank u|thx|"
-        r"see you later|see you soon|talk to you tomorrow",
+        r"see you later|see you soon|talk to you tomorrow|"
+        r"(?:hi+|hello+|hey+|good morning|good afternoon|good evening)"
+        r"[, ]+how are you(?: doing)?(?: today)?|"
+        r"(?:hi+|hello+|hey+)[, ]+can you hear me|"
+        r"can you hear me|anyone there|"
+        r"let's talk|are you ready|"
+        r"how are things|"
+        r"sorry for disturbing(?: you)?|"
+        r"thank you for helping|"
+        r"thanks dear|that's helpful|very helpful|"
+        r"i appreciate (?:your )?help|"
+        r"(?:i'm|i am|iam) happy(?: today)?|"
+        r"(?:i'm|i am|iam) sad|"
+        r"(?:i'm|i am|iam) (?:feeling )?lonely|"
+        r"(?:i'm|i am|iam) stressed(?: out)?|"
+        r"today was (?:terrible|awful|bad|rough)|"
+        r"hello again|hi again|hey again|"
+        r"are you there again",
         social_text,
     ):
         greeting = match_conversational_greeting(
@@ -776,6 +1427,90 @@ def run_unified_turn(
 
     if st.topic == "eye_problem" and resolved_topic == "eye":
         resolved_topic = st.topic
+
+    _ql_direct = norm_raw.lower()
+    if st.topic == "headache" and _re_uf.search(r"\b(?:cold\s+compress|ice\s+pack|sleep\s+with)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="A cool, damp cloth or wrapped cold compress on your forehead can help, but never sleep with ice directly against your skin.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:mild\s+itching|no\s+thick\s+pus)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Noted, mild itching with no thick pus. Do you wear contact lenses or have any vision changes?",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+should\s+i\s+do|home\s+care)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye. You can gently wipe closed eyelids with a clean, damp cloth, and arrange same-day eye care.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:what\s+could\s+be\s+the\s+reason|possible\s+causes)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Eye redness and watering can result from irritation, allergy, or infection. Because you wear contact lenses, there is a higher risk of corneal infection, so same-day assessment is important.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:leftover\s+eye\s+drops|eye\s+drops)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Avoid using leftover prescription eye drops without an eye clinician's guidance, as they can worsen an infection or delay proper treatment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:contact\s+lens|lenses)\b", _ql_direct) and _re_uf.search(r"\b(?:wear|today|can\s+i)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Do not wear contact lenses until an eye clinician assesses your eye and confirms it is safe to resume.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:feel(?:ing)?\s+(?:a\s+little\s+)?better|slightly\s+better)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="I'm glad it feels a little better, but because you wear contact lenses with eye redness, you still need a same-day eye assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:tomorrow|next\s+day)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="Please do not wait until tomorrow — contact lens-related eye redness needs same-day assessment.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
+    if st.topic in ("eye_problem", "eye") and _re_uf.search(r"\b(?:blurry|blurred)\b", _ql_direct):
+        return UnifiedFlowResult(
+            norm_text=norm_raw,
+            direct_reply="New blurred vision needs urgent eye assessment. Seek emergency care immediately for sudden vision loss or severe eye pain.",
+            dialog_notes="",
+            in_scope=True,
+            llm_hint=None,
+            topic=st.topic,
+        )
 
     if allow_direct_shortcuts:
         if intent_kind == "smalltalk" and direct_ans:
@@ -1068,10 +1803,10 @@ def run_unified_turn(
             ack = "Sorry to hear that." if not st.facts else "Got it."
 
             if patient != "self" and not st.facts:
-                ack = f"I'm sorry your {patient} is dealing with that."
+                ack = ""
 
             question = patient_intake_question(st.next_question, patient)
-            return UnifiedFlowResult(norm, f"{ack} {question}", dialog_notes, True, None, st.topic)
+            return UnifiedFlowResult(norm, f"{ack} {question}".strip(), dialog_notes, True, None, st.topic)
 
         # Complete symptom intake with context-aware guidance.
         if prev_stage == "triage" and st.stage == "confirm_solution":

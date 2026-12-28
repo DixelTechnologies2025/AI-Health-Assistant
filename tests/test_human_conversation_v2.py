@@ -272,26 +272,57 @@ def test_family_member_switch_updates_active_topic_and_preserves_complaints():
 
 
 def test_natural_conversation_across_conditions():
-    """Verify shared state & safety across fever, headache, cough, stomach pain, diabetes, skin."""
+    """Verify severity tracking across all six supported diseases."""
     cases = [
         ("fever", "I have fevr since yesterday", "fever"),
         ("headache", "headache backside since morning", "headache"),
         ("cough", "dry cough sometimes", "cough_cold"),
         ("stomach", "stomach pain little bit", "gastric"),
-        ("diabetes", "I have diabetes, what can I eat?", None),
-        ("skin", "skin rash itching", None),
+        ("eye", "My eyes are red and itchy", "eye_problems"),
+        ("skin", "skin rash itching", "skin"),
     ]
+
+    from backend.chat.pipeline import detect_emergency_symptoms
+
     for label, msg, exp_topic in cases:
         st = get_or_create_state(f"nat_{label}_{uuid.uuid4()}")
         update_state_from_turn(st, msg, [])
-        if exp_topic:
-            assert st.active_topic == exp_topic, f"{label}: expected {exp_topic}, got {st.active_topic}"
-        # Contradictory severity update
+
+        assert st.active_topic == exp_topic, (
+            f"{label}: expected {exp_topic}, got {st.active_topic}"
+        )
+
         update_state_from_turn(st, "Actually it is very bad now", [])
         assert st.severity == "severe"
-        # Emergency escalation
-        from backend.chat.pipeline import detect_emergency_symptoms
-        assert detect_emergency_symptoms("I have severe chest pain and difficulty breathing") is True
+
+        assert detect_emergency_symptoms(
+            "I have severe chest pain and difficulty breathing"
+        ) is True
+
+
+def test_diabetes_standalone_consultation_inactive():
+    st = get_or_create_state(f"inactive_diabetes_{uuid.uuid4()}")
+    update_state_from_turn(st, "I have diabetes, what can I eat?", [])
+
+    assert st.active_topic is None
+    assert "diabetes" not in st.complaints
+
+
+def test_diabetes_history_preserved_with_fever():
+    st = get_or_create_state(f"diabetes_history_{uuid.uuid4()}")
+    update_state_from_turn(st, "I have fever", [])
+    update_state_from_turn(st, "I also have diabetes", [])
+
+    assert st.active_topic == "fever"
+    assert any("diabet" in c.lower() for c in st.conditions)
+
+
+def test_diabetes_patient_emergency_retained():
+    from backend.chat.pipeline import detect_emergency_symptoms
+
+    assert detect_emergency_symptoms(
+        "I have diabetes and severe chest pain and difficulty breathing"
+    ) is True
 
 
 def test_peanut_allergy_extraction():

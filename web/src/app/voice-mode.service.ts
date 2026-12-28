@@ -60,9 +60,12 @@ export class VoiceModeService {
   private pcmChunks: Float32Array[] = [];
   private liveSpeechRec?: any;
   private wakeWordRec?: any;
+  private wakeWordGeneration = 0;
+  private wakeWordRestartTimer?: ReturnType<typeof setTimeout>;
   readonly wakeWordActive = signal(false);
   private activeAudio?: HTMLAudioElement;
   private speakRequestId = 0;
+  private sessionGeneration = 0;
   private rafId?: number;
   private silenceTimer?: ReturnType<typeof setTimeout>;
   private hasSpoken = false;
@@ -82,6 +85,8 @@ export class VoiceModeService {
     conversationId?: string,
   ): Promise<void> {
     this.stopWakeWordStandby();
+    this.exit();
+    const generation = this.sessionGeneration;
     this.onTranscriptCb = onTranscript;
     this.onTurnCompleteCb = onTurnComplete;
     this.familySessionId = conversationId?.trim() || crypto.randomUUID();
@@ -95,7 +100,7 @@ export class VoiceModeService {
     }
 
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -103,16 +108,27 @@ export class VoiceModeService {
           autoGainControl: true,
         },
       });
+      if (generation !== this.sessionGeneration) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+
+      this.stream = stream;
       this.audioCtx = new AudioContext();
       if (this.audioCtx.state === 'suspended') {
         await this.audioCtx.resume();
       }
+      if (generation !== this.sessionGeneration) return;
+
       const source = this.audioCtx.createMediaStreamSource(this.stream);
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 512;
 
       this.processor = this.audioCtx.createScriptProcessor(2048, 1, 1);
       this.processor.onaudioprocess = (e) => {
+        if (generation !== this.sessionGeneration ||
+            !this.active()) return;
+
         if (this.state() === 'listening') {
           this.pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
           if (!this.hasSpoken) {
@@ -133,6 +149,7 @@ export class VoiceModeService {
       this.active.set(true);
       this.startListening();
     } catch {
+      if (generation !== this.sessionGeneration) return;
       this.errorMessage.set('Microphone permission is required for voice mode.');
       this.state.set('error');
       this.active.set(true);
@@ -160,10 +177,17 @@ export class VoiceModeService {
     if (!SR) return;
     try {
       const rec = new SR();
-      rec.lang = this.selectedVoiceId().startsWith('te_') ? 'te-IN' : 'en-IN';
+      rec.lang = 'en-IN';
       rec.continuous = true;
       rec.interimResults = true;
+      const generation = this.sessionGeneration;
+
       rec.onresult = (event: any) => {
+        if (generation !== this.sessionGeneration ||
+            this.liveSpeechRec !== rec ||
+            !this.active() ||
+            this.state() !== 'listening') return;
+
         let combined = '';
         for (let i = 0; i < event.results.length; i++) {
           combined += event.results[i][0]?.transcript || '';
@@ -216,9 +240,16 @@ export class VoiceModeService {
 
   private monitorVolume(): void {
     if (!this.analyser || this.state() !== 'listening') return;
-    const data = new Uint8Array(this.analyser.frequencyBinCount);
+
+    const generation = this.sessionGeneration;
+    const analyser = this.analyser;
+    const data = new Uint8Array(analyser.frequencyBinCount);
+
     const tick = () => {
-      if (!this.analyser || this.state() !== 'listening') return;
+      if (generation !== this.sessionGeneration ||
+          this.analyser !== analyser ||
+          !this.active() ||
+          this.state() !== 'listening') return;
       this.analyser.getByteTimeDomainData(data);
       let sum = 0;
       for (let i = 0; i < data.length; i++) {
@@ -248,6 +279,10 @@ export class VoiceModeService {
         const elapsed = Date.now() - this.speechStartAt; if (elapsed >= 10000 && !this.silenceTimer) { const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000); this.pcmChunks = []; if (wavBlob.size >= 3200) { void this.transcribeAndSend(wavBlob); } return; }
         if (elapsed >= 450) {
           this.silenceTimer = setTimeout(() => {
+            if (generation !== this.sessionGeneration ||
+                this.analyser !== analyser ||
+                !this.active()) return;
+
             if (this.state() === 'listening') {
               const wavBlob = this.encodeWav16k(this.pcmChunks, this.audioCtx?.sampleRate || 48000);
               this.pcmChunks = [];
@@ -340,14 +375,15 @@ export class VoiceModeService {
     }
   }
 
-  private async playBase64Audio(base64: string, mime: string, fallbackText: string): Promise<void> {
+  private async playBase64Audio(base64: string, mime: string, fallbackText: string, urgent = false): Promise<void> {
+    this.stopPlaybackOnly();
     const reqId = this.speakRequestId;
     this.state.set('speaking');
     this.lastReply.set(fallbackText);
     const hasTelugu = /[\u0C00-\u0C7F]/.test(fallbackText);
 
     if (!base64) {
-      this.speakWithBrowserFallback(fallbackText, hasTelugu);
+      this.speakWithBrowserFallback(fallbackText, hasTelugu, urgent);
       return;
     }
 
@@ -357,7 +393,7 @@ export class VoiceModeService {
       this.stream?.getAudioTracks().forEach(t => t.enabled = false);
       audio.src = `data:${mime || 'audio/mpeg'};base64,${base64}`;
 
-      this.playbackTimer = setTimeout(() => {
+      if (!urgent) this.playbackTimer = setTimeout(() => {
         if (this.active() && reqId === this.speakRequestId &&
             this.state() === 'speaking') {
           audio.pause();
@@ -365,22 +401,31 @@ export class VoiceModeService {
         }
       }, Math.max(20000, fallbackText.length * 120));
       audio.onended = () => {
-        if (this.active() && this.state() === 'speaking') {
+        if (reqId !== this.speakRequestId || !this.active()) return;
+        this.stopPlaybackOnly();
+        if (this.state() === 'speaking') {
           this.startListening();
         }
       };
       audio.onerror = () => {
-        this.speakWithBrowserFallback(fallbackText, hasTelugu);
+        if (reqId !== this.speakRequestId || !this.active()) return;
+        this.speakWithBrowserFallback(fallbackText, hasTelugu, urgent);
       };
       await audio.play();
     } catch {
       if (reqId === this.speakRequestId && this.active()) {
-        this.speakWithBrowserFallback(fallbackText, hasTelugu);
+        this.speakWithBrowserFallback(fallbackText, hasTelugu, urgent);
       }
     }
   }
 
   private async transcribeAndSend(blob: Blob): Promise<void> {
+    if (!this.active() ||
+        this.state() !== 'listening') return;
+
+    const generation = this.sessionGeneration;
+    const requestedSessionId = this.familySessionId;
+
     const browserHint = (this.liveInterimTranscript() || '').trim();
     this.stopLiveCaptions();
     this.state.set('processing');
@@ -390,10 +435,10 @@ export class VoiceModeService {
       const form = new FormData();
       form.append('audio', blob, 'voice.wav');
       form.append('user_id', userId);
-      form.append('session_id', this.familySessionId);
+      form.append('session_id', requestedSessionId);
       if (userName) form.append('user_name', userName);
       if (browserHint) form.append('transcript_hint', browserHint);
-      form.append('language', this.selectedVoiceId().startsWith('te_') ? 'Telugu' : 'simple English');
+      form.append('language', 'simple English');
 
       const token = this.getAuthToken();
       const controller = new AbortController();
@@ -413,6 +458,8 @@ export class VoiceModeService {
       }
       const turn = (await res.json()) as FamilyVoiceTurnResponse;
       if (!this.active() || controller.signal.aborted ||
+          generation !== this.sessionGeneration ||
+          requestedSessionId !== this.familySessionId ||
           this.turnController !== controller ||
           this.state() !== 'processing') return;
 
@@ -427,7 +474,9 @@ export class VoiceModeService {
       }
 
       this.errorMessage.set('');
-      this.familySessionId = turn.session_id || this.familySessionId;
+      if (turn.session_id !== requestedSessionId) {
+        throw new Error('Voice conversation ID mismatch');
+      }
       if (typeof turn.usage?.total_user_tokens === 'number') {
         this.totalTokensUsed.set(turn.usage.total_user_tokens);
       } else if (typeof turn.usage?.turn?.total_tokens === 'number') {
@@ -442,23 +491,21 @@ export class VoiceModeService {
       ]);
       this.onTranscriptCb?.(text);
       this.onTurnCompleteCb?.(turn);
-      const cleanedTurn = text.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
-      const isClosingTurn = cleanedTurn.split(' ').length <= 6 && /\b(?:thank\s*you|thanks|thx|bye|goodbye|see\s+you|take\s+care|dhanyavadalu)\b/.test(cleanedTurn);
-      await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.spoken_text || turn.reply_text);
-      if (isClosingTurn) {
-        setTimeout(() => {
-          if (this.active()) {
-            this.exit();
-            this.onAutoClosed?.();
-          }
-        }, 2600);
-      }
+      // Do not close on a timer after a farewell: the response may contain
+      // unresolved safety guidance and playback may still be running.
+      await this.playBase64Audio(turn.audio_base64, turn.audio_mime, turn.reply_text, turn.is_emergency || turn.next_action === 'emergency');
     } catch (err) {
-      if (!this.active() || this.state() !== 'processing') return;
+      if (!this.active() ||
+          generation !== this.sessionGeneration ||
+          requestedSessionId !== this.familySessionId ||
+          this.state() !== 'processing') return;
       const msg = err instanceof Error ? err.message : 'Voice request failed';
       this.errorMessage.set(`Voice error (${msg}). Retrying...`);
       setTimeout(() => {
-        if (this.active() && this.state() === 'processing') {
+        if (this.active() &&
+            generation === this.sessionGeneration &&
+            requestedSessionId === this.familySessionId &&
+            this.state() === 'processing') {
           this.startListening();
         }
       }, 1000);
@@ -498,12 +545,15 @@ export class VoiceModeService {
       audio.src = url;
       audio.onended = () => {
         URL.revokeObjectURL(url);
-        if (this.active() && this.state() === 'speaking') {
+        if (reqId !== this.speakRequestId || !this.active()) return;
+        this.stopPlaybackOnly();
+        if (this.state() === 'speaking') {
           this.startListening();
         }
       };
       audio.onerror = () => {
         URL.revokeObjectURL(url);
+        if (reqId !== this.speakRequestId || !this.active()) return;
         this.speakWithBrowserFallback(clean, hasTelugu);
       };
       await audio.play();
@@ -514,7 +564,12 @@ export class VoiceModeService {
     }
   }
 
-  private speakWithBrowserFallback(text: string, hasTelugu: boolean): void {
+  private speakWithBrowserFallback(text: string, hasTelugu: boolean, urgent = false): void {
+    if (!this.active()) return;
+
+    this.stopPlaybackOnly();
+    const reqId = this.speakRequestId;
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       if (this.active()) this.startListening();
       return;
@@ -523,18 +578,15 @@ export class VoiceModeService {
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = hasTelugu ? 'te-IN' : 'en-US';
     const maxWait = Math.min(18000, Math.max(4500, text.length * 85));
-    const watchdog = setTimeout(() => {
-      if (this.active() && this.state() === 'speaking') {
-        window.speechSynthesis.cancel();
-        this.startListening();
-      }
-    }, maxWait);
     const resume = () => {
-      clearTimeout(watchdog);
-      if (this.active() && this.state() === 'speaking') {
+      if (reqId !== this.speakRequestId || !this.active()) return;
+      this.stopPlaybackOnly();
+      if (this.state() === 'speaking') {
         this.startListening();
       }
     };
+
+    if (!urgent) this.playbackTimer = setTimeout(resume, maxWait);
     utter.onend = resume;
     utter.onerror = resume;
     window.speechSynthesis.speak(utter);
@@ -571,6 +623,7 @@ export class VoiceModeService {
   }
 
   selectVoice(voiceId: string): void {
+    voiceId = 'sol';
     this.selectedVoiceId.set(voiceId);
     try {
       localStorage.setItem('carepulse_voice_id', voiceId);
@@ -598,9 +651,9 @@ export class VoiceModeService {
       if (!res.ok) return;
       const data = (await res.json()) as { voice_id?: string };
       if (data.voice_id) {
-        this.selectedVoiceId.set(data.voice_id);
+        this.selectedVoiceId.set('sol');
         try {
-          localStorage.setItem('carepulse_voice_id', data.voice_id);
+          localStorage.setItem('carepulse_voice_id', 'sol');
         } catch {}
       }
     } catch {}
@@ -619,24 +672,28 @@ export class VoiceModeService {
   }
 
   async previewVoice(voiceId: string): Promise<void> {
+    if (this.active()) return;
+
     this.stopPlaybackOnly();
-    const isTelugu = voiceId.startsWith('te_');
-    const sample = isTelugu
-      ? 'నమస్కారం, నేను కేర్ పల్స్ AI. మీ ఆరోగ్య సందేహాలకు సహాయం చేయడానికి సిద్ధంగా ఉన్నాను.'
-      : 'Hello, I am CarePulse AI. How can I help you feel better today?';
+    const reqId = this.speakRequestId;
+    voiceId = 'sol';
+    const sample = "Hello! I'm CarePulse AI. I'm here to listen and help you with your health concerns.";
     try {
       const res = await fetch(`${API_BASE}/api/voice/speak`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: sample,
-          language: isTelugu ? 'telugu' : 'english',
+          language: 'english',
           voice_id: voiceId,
           tone: 'friendly',
         }),
       });
       if (!res.ok) return;
       const blob = await res.blob();
+
+      if (reqId !== this.speakRequestId || this.active()) return;
+
       const url = URL.createObjectURL(blob);
       const audio = this.activeAudio ?? new Audio();
       this.activeAudio = audio;
@@ -648,7 +705,7 @@ export class VoiceModeService {
 
   private loadSavedVoice(): string {
     try {
-      return localStorage.getItem('carepulse_voice_id') || 'sol';
+      return 'sol';
     } catch {
       return 'sol';
     }
@@ -669,13 +726,20 @@ export class VoiceModeService {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) return;
     this.stopWakeWordStandby();
+    const generation = this.wakeWordGeneration;
+
     try {
       const rec = new SR();
-      rec.lang = this.selectedVoiceId().startsWith('te_') ? 'te-IN' : 'en-IN';
+      rec.lang = 'en-IN';
       rec.continuous = true;
       rec.interimResults = true;
       const wakeRegex = /\b(?:(?:hey|hi|hello|ok|okay|yo|dear)\s+)?(?:asha|aasha|ashaa|usher|asia|ash|aash|asha\s*ji)\b/i;
       rec.onresult = (event: any) => {
+        if (generation !== this.wakeWordGeneration ||
+            this.wakeWordRec !== rec ||
+            !this.wakeWordActive() ||
+            this.active()) return;
+
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const heard = String(event.results[i][0]?.transcript || '').toLowerCase().trim();
           if (wakeRegex.test(heard)) {
@@ -686,9 +750,21 @@ export class VoiceModeService {
         }
       };
       const restartStandby = () => {
+        if (generation !== this.wakeWordGeneration ||
+            this.wakeWordRec !== rec) return;
+
         if (this.wakeWordActive() && !this.active()) {
-          setTimeout(() => {
-            if (!this.wakeWordActive() || this.active()) return;
+          if (this.wakeWordRestartTimer !== undefined) {
+            clearTimeout(this.wakeWordRestartTimer);
+          }
+
+          this.wakeWordRestartTimer = setTimeout(() => {
+            this.wakeWordRestartTimer = undefined;
+
+            if (generation !== this.wakeWordGeneration ||
+                this.wakeWordRec !== rec ||
+                !this.wakeWordActive() ||
+                this.active()) return;
             try {
               rec.start();
             } catch {
@@ -699,6 +775,9 @@ export class VoiceModeService {
       };
       rec.onend = restartStandby;
       rec.onerror = (ev: any) => {
+        if (generation !== this.wakeWordGeneration ||
+            this.wakeWordRec !== rec) return;
+
         if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
           this.wakeWordActive.set(false);
           return;
@@ -714,14 +793,38 @@ export class VoiceModeService {
   }
 
   stopWakeWordStandby(): void {
+    this.wakeWordGeneration++;
     this.wakeWordActive.set(false);
-    try {
-      this.wakeWordRec?.stop();
-    } catch {}
+
+    if (this.wakeWordRestartTimer !== undefined) {
+      clearTimeout(this.wakeWordRestartTimer);
+      this.wakeWordRestartTimer = undefined;
+    }
+
+    const rec = this.wakeWordRec;
     this.wakeWordRec = undefined;
+
+    if (rec) {
+      rec.onresult = null;
+      rec.onend = null;
+      rec.onerror = null;
+
+      try {
+        rec.abort();
+      } catch {
+        try {
+          rec.stop();
+        } catch {}
+      }
+    }
   }
 
   private lastWakeActivateAt = 0;
+  private conversationIdProvider?: () => string;
+
+  setConversationIdProvider(provider: () => string): void {
+    this.conversationIdProvider = provider;
+  }
 
   async activateByWakeWord(
     onTranscript: (text: string) => void,
@@ -731,10 +834,19 @@ export class VoiceModeService {
     if (this.active() || now - this.lastWakeActivateAt < 4000) return;
     this.lastWakeActivateAt = now;
     this.onWakeActivated?.();
-    await this.start(onTranscript, onTurnComplete);
-    if (this.state() === 'listening') {
-      const { userName } = this.getUserContext();
-      const greet = userName ? `Hi ${userName}, I am listening. What is the problem?` : 'Hi, I am listening. What is the problem?';
+    const starting = this.start(
+      onTranscript,
+      onTurnComplete,
+      this.conversationIdProvider?.()
+    );
+
+    const generation = this.sessionGeneration;
+    await starting;
+
+    if (generation === this.sessionGeneration &&
+        this.active() &&
+        this.state() === 'listening') {
+      const greet = "Hi! I'm here for you. How can I help?";
       await this.speak(greet);
     }
   }
@@ -754,6 +866,7 @@ export class VoiceModeService {
   }
 
   exit(): void {
+    this.sessionGeneration++;
     this.active.set(false);
     this.state.set('idle');
     this.audioLevel.set(0);

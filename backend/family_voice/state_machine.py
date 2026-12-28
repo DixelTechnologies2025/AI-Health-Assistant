@@ -7,7 +7,6 @@ from typing import Any
 
 SEVEN_CATEGORIES = (
     "fever",
-    "diabetes",
     "cough_and_cold",
     "skin_allergies",
     "eye_problems",

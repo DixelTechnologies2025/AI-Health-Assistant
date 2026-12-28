@@ -10,7 +10,6 @@ _TOPIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("headache", re.compile(r"\b(?:head\s*ache|migraine|head\s+pain|thalainoppi|tala\s*noppi)\b", re.I)),
     ("cold_cough", re.compile(r"\b(?:cold|cough|sore\s+throat|runny\s+nose|blocked\s+nose|sneezing|throat\s+pain)\b", re.I)),
     ("stomach", re.compile(r"\b(?:stomach|gastric|acidity|gas|indigestion|loose\s+motion|diarrh(?:o)?ea|constipation|vomit(?:ing)?|nausea)\b", re.I)),
-    ("diabetes", re.compile(r"\b(?:diabetes|diabetic|blood\s+sugar|sugar\s+level|high\s+sugar)\b", re.I)),
     ("skin", re.compile(r"\b(?:skin|rash|itching|itchy|hives|eczema|acne|pimple)\b", re.I)),
     ("eye", re.compile(r"\b(?:eye|eyes|red\s+eye|eye\s+pain|watery\s+eye|conjunctivitis)\b", re.I)),
     ("bp", re.compile(r"\b(?:high\s+bp|low\s+bp|blood\s+pressure|hypertension|\bbp\b)\b", re.I)),
@@ -231,7 +230,7 @@ _YES_NO_ONLY_RE = re.compile(
 
 
 _ASR_MISWORD_FIXES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b(9[7-9](?:\.\d)?|10[0-6](?:\.\d)?)\s*(?:decrease|decree|decrees|degree|degrees)\b", re.I), r"\1°F"),
+    (re.compile(r"\b(9[7-9](?:\.\d)?|10[0-6](?:\.\d)?)\s*(?:decrease|decree|decrees|degree|degrees)\b", re.I), r"\1"),
     (re.compile(r"\b(?:yes[,\s]+)?giu\b\??", re.I), "yes give"),
     (re.compile(r"\b(?:wester\s+day|west\s+today|yester\s+day)\b", re.I), "yesterday"),
     (re.compile(r"\b(?:feaver|fiver)\b", re.I), "fever"),
@@ -250,7 +249,8 @@ _ASR_MISWORD_FIXES: list[tuple[re.Pattern[str], str]] = [
 def normalize_spoken_health_text(text: str) -> str:
     out = (text or "").strip()
     for pat, repl in _SPOKEN_TEMP_MAP:
-        out = pat.sub(repl, out)
+        out = pat.sub(repl.rstrip(chr(176) + "F"), out)
+    out = re.sub(r"(?<=\d)\s*(?:degrees?|decrees?)\s+(?=fahrenheit|celsius|[fc]\b)", " ", out, flags=re.I)
     for pat, repl in _ASR_MISWORD_FIXES:
         out = pat.sub(repl, out)
     return out

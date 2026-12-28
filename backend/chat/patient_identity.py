@@ -24,6 +24,14 @@ def resolve_patient_identity(
 
     t = (text or "").lower().replace(chr(8217), "'").strip()
 
+    if re.fullmatch(r"(?:what (?:should|can|could) i do(?: now| next)?|can we wait(?: at home)?) [ ]*", t.rstrip(" ?!." ) + " "):
+        return PatientIdentity(active_patient or "self")
+
+    if active_patient != "self" and re.fullmatch(
+        r"(?:can|may|should|could) i (?:give|offer|feed) (?:some )?(?:honey|water|milk|medicine)[.?!]*", t
+    ):
+        return PatientIdentity(active_patient, False, "caregiver_followup")
+
     contexts = extract_patient_contexts(t)
     reasons = detect_patient_context_ambiguity(t)
 
@@ -187,6 +195,7 @@ def patient_intake_question(question: str, patient: str) -> str:
     possessive = subject + "'s"
 
     rules = [
+        (r"\bWhere exactly are you feeling the headache\b", f"Where exactly is {possessive} headache"),
         (r"\bdo you have\b", f"does {subject} have"),
         (r"\bDo you have\b", f"Does {subject} have"),
         (r"\bDo you also have\b", f"Does {subject} also have"),

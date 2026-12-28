@@ -11,9 +11,8 @@ from backend.chat.conversation_state import (
 from backend.chat.disease_registry import get_active_categories
 
 
-ALL_SEVEN_TOPICS = {
+ALL_SIX_TOPICS = {
     "fever",
-    "diabetes",
     "headache",
     "skin",
     "gastric",
@@ -22,9 +21,10 @@ ALL_SEVEN_TOPICS = {
 }
 
 
-def test_all_seven_categories_registered():
+def test_all_six_categories_registered():
     keys = {c.key for c in get_active_categories()}
-    assert ALL_SEVEN_TOPICS.issubset(keys)
+    assert keys == ALL_SIX_TOPICS
+    assert "diabetes" not in keys
 
 
 def test_headache_caring_example_flow():
@@ -119,10 +119,9 @@ from backend.chat.pipeline import is_nutrition_request
 from backend.chat.conversation_state import build_deterministic_intake_reply
 
 
-def test_all_seven_medical_documents_retrieval():
+def test_all_six_medical_documents_retrieval():
     queries = {
         "fever": "high temperature body ache fever",
-        "diabetes": "blood sugar insulin glucose diet",
         "headache": "migraine forehead tension headache",
         "skin": "itchy red rash skin allergy",
         "gastric": "acidity heartburn bloating stomach",
@@ -136,6 +135,14 @@ def test_all_seven_medical_documents_retrieval():
             (d.metadata.get("docType") or d.metadata.get("doc_type")) in (doc_type, "report")
             for d in docs
         ), f"Cross-contamination detected in {doc_type}"
+
+
+def test_diabetes_document_excluded_from_rag_retrieval():
+    docs = retriever.search_by_category(
+        "blood sugar insulin glucose diet",
+        doc_type="diabetes",
+    )
+    assert len(docs) == 0, "Outdated diabetes chunks retrieved"
 
 
 def test_family_subject_and_pronoun_continuity():

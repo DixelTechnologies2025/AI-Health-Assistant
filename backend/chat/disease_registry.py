@@ -93,7 +93,7 @@ DISEASE_CATEGORIES: dict[str, DiseaseCategory] = {
         key="diabetes",
         display_name="Diabetes",
         doc_type="diabetes",
-        active=True,
+        active=False,
         label="diabetes",
         intake_slots=("diagnosis", "glucose", "duration"),
         followup_slots=("warning", "conditions", "meal_relation"),
@@ -410,8 +410,28 @@ def _clean(text: str) -> str:
 def _score_and_position(cat: DiseaseCategory, cleaned: str) -> tuple[int, int]:
     score = 0
     first = 10**9
+    # Avoid treating eye-localized itching as a separate skin complaint.
+    search_text = cleaned
+
+    if cat.key == "skin":
+        search_text = re.sub(
+            r"\b(?:itchy|itching)\s+(?:red\s+|watery\s+)?eyes?\b",
+            " ",
+            search_text,
+        )
+        search_text = re.sub(
+            r"\beyes?\s+(?:(?:is|are|feel|feels|very|red|watery|dry|swollen|and|also)\s+)*(?:itchy|itching)\b",
+            " ",
+            search_text,
+        )
+        search_text = re.sub(
+            r"\b(?:itching|itchiness)\s+(?:in|around|of)\s+(?:(?:my|the|both)\s+)*eyes?\b",
+            " ",
+            search_text,
+        )
+
     for kw in cat.all_keywords:  # Use all_keywords including aliases
-        m = _kw_pattern(kw).search(cleaned)
+        m = _kw_pattern(kw).search(search_text)
         if m:
             # Weight: longer phrases + core words score higher
             word_count = len(kw.split())

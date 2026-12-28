@@ -86,3 +86,61 @@ def is_recovery_greeting(text):
         "hi carepulse", "hello carepulse",
         "good morning", "good afternoon", "good evening",
     }
+
+
+
+def load_shared_recovery_session(
+    auth_token,
+    user_id,
+    session_id,
+    text,
+    history=None,
+    db_path=None,
+):
+    """Load consented historical consultation for the shared engine."""
+
+    from backend.chat.account_memory import (
+        authenticate_token,
+        get_recovery_preference,
+        get_recent_chat_session,
+    )
+
+    if not auth_token or not user_id or not session_id:
+        return None
+
+    if history or not is_recovery_greeting(text):
+        return None
+
+    authenticated_uid = authenticate_token(
+        auth_token, db_path=db_path
+    )
+
+    if not authenticated_uid:
+        return None
+
+    if str(authenticated_uid) != str(user_id):
+        return None
+
+    if not get_recovery_preference(
+        auth_token, db_path=db_path
+    ):
+        return None
+
+    previous = get_recent_chat_session(
+        authenticated_uid,
+        exclude_session_id=session_id,
+        db_path=db_path,
+    )
+
+    if not isinstance(previous, dict):
+        return None
+
+    if str(previous.get("user_id") or "") != str(authenticated_uid):
+        return None
+
+    if not recovery_context(
+        previous, consent_granted=True
+    ):
+        return None
+
+    return previous

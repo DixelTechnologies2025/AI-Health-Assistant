@@ -99,7 +99,7 @@ FOOD_REMEDY_GUIDE = {
 
 EXTRA_REMEDIES = {
     "fever": "keep the room cool and airy, wear light cotton clothes, put a damp cloth on the forehead, sip coriander (dhaniya) water or ginger-tulsi tea if the stomach agrees",
-    "cold_cough": "a pepper-ginger-tulsi kadha, a pinch of turmeric and pepper in warm milk, an extra pillow at night to keep the head raised, saline nasal drops for a blocked nose",
+    "cold_cough": "a pepper-ginger-tulsi kadha, a pinch of turmeric and pepper in warm milk, an extra pillow at night to keep the head raised",
     "sore_throat": "warm ginger tea with a little honey (adults and children over 1 year), sip warm water often, rest the voice",
     "acidity": "jeera water, chewing a few fennel seeds, a cup of cold milk, raising the head end of the bed, loose clothes after meals",
     "diarrhea": "homemade ORS: 6 level teaspoons sugar and half a teaspoon salt in 1 litre of clean water, or a pharmacy ORS packet; curd with a pinch of salt",

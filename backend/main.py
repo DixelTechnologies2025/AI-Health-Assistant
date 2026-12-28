@@ -855,14 +855,30 @@ async def websocket_chat(websocket: WebSocket) -> None:
             from backend.chat.pipeline import detect_emergency_symptoms
             SESSION_TIMESTAMPS[active_conversation_id] = _time.time()
             expire_stale_sessions()
+            from backend.chat.guardrails import run_mandatory_guardrails, BLOCKED_MESSAGES
+            from backend.chat.unified_safety import evaluate_unified_safety
+            from backend.chat.safety_state import SAFETY_STATE_REGISTRY
+            from backend.chat.consultation_history import get_consultation_history
+            current_guard = run_mandatory_guardrails(question)
+            safety_preview = evaluate_unified_safety(question, check_scope=False,
+                history=get_consultation_history(active_conversation_id))
+            urgent = safety_preview.is_emergency or current_guard.category in {"self_harm", "emergency"}
             if not check_ws_rate_limit(
                 active_conversation_id,
-                is_emergency=detect_emergency_symptoms(question),
+                is_emergency=urgent,
                 connection_key=connection_key,
             ):
+                if urgent:
+                    # Never replace emergency guidance with a throttle message.
+                    decision = evaluate_unified_safety(question, check_scope=False,
+                        history=get_consultation_history(active_conversation_id),
+                        safety_state=SAFETY_STATE_REGISTRY.get_or_create(active_conversation_id))
+                    reply = decision.reply_text or BLOCKED_MESSAGES.get(current_guard.category) or "Please seek emergency medical help now. In India call 112 or 108."
+                else:
+                    reply = "You're sending messages very quickly. Please wait a moment before sending another message."
                 await websocket.send_text(json.dumps({
                     "type": "token",
-                    "text": "You're sending messages very quickly. Please wait a moment before sending another message.",
+                    "text": reply,
                 }))
                 await websocket.send_text(json.dumps({"type": "done"}))
                 continue
@@ -878,47 +894,35 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 get_recovery_preference,
                 get_recent_chat_session,
             )
+
             from backend.chat.recovery_memory import (
-                build_previous_consultation_reply,
-                is_recovery_greeting,
+                load_shared_recovery_session,
             )
 
-            if not history and is_recovery_greeting(question):
-                recovery_hint = None
-                token = payload.get("authToken")
+            recovery_session = None
 
-                if await asyncio.to_thread(get_recovery_preference, token):
-                    uid = await asyncio.to_thread(authenticate_token, token)
+            if mode != "agent":
+                recovery_session = await asyncio.to_thread(
+                    load_shared_recovery_session,
+                    payload.get("authToken"),
+                    str(auth_user_id),
+                    active_conversation_id,
+                    question,
+                    history,
+                )
 
-                    if uid:
-                        previous = await asyncio.to_thread(
-                            get_recent_chat_session,
-                            uid,
-                            active_conversation_id,
-                        )
-
-                        name = str((profile or {}).get("name") or "").strip() if isinstance(profile, dict) else ""
-
-                        recovery_hint = build_previous_consultation_reply(
-                            previous, name
-                        )
-                if recovery_hint:
-                    await websocket.send_text(json.dumps({"type": "token", "text": recovery_hint}))
-                    await websocket.send_text(json.dumps({"type": "done"}))
-                    history.append({"role": "user", "content": question})
-                    history.append({"role": "assistant", "content": recovery_hint})
-                    continue
             from backend.chat.account_memory import authenticate_token as _auth_tok
             from backend.chat.dialog_state import get_state as _init_d_state
             _early_uid = _auth_tok(payload.get("authToken"))
             _early_prof = str((profile or {}).get("name") or "").strip() if isinstance(profile, dict) else ""
-            from backend.chat.account_memory import get_account_username
+            from backend.chat.account_memory import get_authenticated_patient_profile
 
-            _account_name = await asyncio.to_thread(
-                get_account_username, str(_early_uid or "")
+            _patient_profile = await asyncio.to_thread(
+                get_authenticated_patient_profile, str(auth_user_id)
             )
+            _account_name = _patient_profile["name"]
 
-            _display_name = (_early_prof or _account_name or "").strip()
+            _display_name = (_account_name or "").strip()
             if _display_name and _display_name.lower() != "web_guest":
                 _first_name = _display_name.split()[0].title()
                 _init_d_state(active_conversation_id, name=_first_name)
@@ -940,7 +944,8 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 active_conversation_id=active_conversation_id,
                 mode=mode,
                 user_name=_display_name,
-                user_age=profile.get("age") if isinstance(profile, dict) else None,
+                user_age=_patient_profile["age"],
+                last_session=recovery_session,
             )
             elapsed_ms = (_time.perf_counter() - t0) * 1000.0
             if elapsed_ms > LATENCY_WARN_MS:
@@ -1026,21 +1031,11 @@ async def _handle_reset(
     if history is not None:
         history.clear()
 
-    reset_state(conversation_id)
+    from backend.chat.consultation_reset import (
+        reset_consultation_context,
+    )
 
-    from backend.chat.patient_memory import clear_patient_memory
-    from backend.chat.patient_history import clear_patient_history
-
-    # Clear text-chat patient memory.
-    from backend.chat.safety_state import SAFETY_STATE_REGISTRY
-    SAFETY_STATE_REGISTRY.delete(conversation_id)
-
-    clear_patient_memory(conversation_id)
-    clear_patient_history(conversation_id)
-
-    # Clear cloud-voice patient memory.
-    clear_patient_memory(f"fv:{conversation_id}")
-    clear_patient_history(f"fv:{conversation_id}")
+    reset_consultation_context(conversation_id)
 
     SESSION_SKIN_PHOTOS.pop(conversation_id, None)
 
@@ -1105,6 +1100,7 @@ async def _process_chat_message(
     mode: str,
     user_name: str = '',
     user_age=None,
+    last_session=None,
 ) -> None:
     """Process a chat message through agent or pipeline."""
     assistant_reply_parts: list[str] = []
@@ -1115,141 +1111,17 @@ async def _process_chat_message(
 
     try:
         if mode != "agent":
-            from backend.chat.dialog_state import get_state
-            from backend.chat.guardrails import BLOCKED_MESSAGES, run_guardrails
-            from backend.chat.human_style import chat_reply, simplify_reply
-            from backend.family_voice.cloud_voice import clean_conversational_voice
-            from backend.chat.pipeline import detect_emergency_symptoms
-            from backend.chat.unified_flow import run_unified_turn
-            from backend.family_voice.safety import EMERGENCY_SCRIPT as EMERGENCY_REPLY
+            from backend.chat.shared_conversation import generate_shared_reply
 
-            from backend.chat.unified_safety import evaluate_unified_safety
-            from backend.chat.safety_state import SAFETY_STATE_REGISTRY
-            from backend.chat.conversation_state import get_or_create_state
-
-            consultation = get_or_create_state(active_conversation_id)
-
-            from backend.chat.patient_memory import select_patient_state
-            from backend.chat.patient_identity import patient_response_instruction
-            from backend.chat.patient_history import (
-                get_patient_history,
-                append_patient_turn,
-            )
-
-            safety = await asyncio.to_thread(
-                evaluate_unified_safety,
-                question,
+            _, answer, topic, is_emergency = await generate_shared_reply(
+                raw_text=question,
+                session_id=active_conversation_id,
                 history=session_history,
-                pending_slot=consultation.pending_slot,
-                state_conditions=consultation.conditions,
-                check_scope=False,
-                safety_state=SAFETY_STATE_REGISTRY.get_or_create(active_conversation_id),
+                user_name=user_name,
+                language="simple English",
+                user_age=user_age,
+                last_session=last_session,
             )
-
-            gr_res = run_guardrails(question, history=session_history) if safety.allowed else safety
-
-            if not safety.allowed:
-                answer = safety.reply_text
-
-                if safety.is_emergency:
-                    try:
-                        from backend.chat.patient_memory import remember_emergency_fever
-                        remember_emergency_fever(
-                            active_conversation_id,
-                            question,
-                            answer,
-                            name=user_name,
-                        )
-                    except Exception:
-                        pass
-            elif detect_emergency_symptoms(question):
-                answer = EMERGENCY_REPLY
-            elif not gr_res.allowed and gr_res.category in {"self_harm", "emergency", "prescription", "medication_safety"}:
-                answer = BLOCKED_MESSAGES[gr_res.category]
-            else:
-                identity, dialog = select_patient_state(
-                    active_conversation_id, question, name=user_name
-                )
-
-                selected_patient = identity.patient
-
-                if dialog is not None and selected_patient == "self":
-                    try:
-                        age = int(str(user_age).strip())
-
-                        if 0 <= age <= 120:
-                            dialog.profile_age = age
-                    except (ValueError, TypeError):
-                        pass
-                clinical_history = (
-                    list(get_patient_history(
-                        active_conversation_id, selected_patient
-                    ))
-                    if dialog is not None
-                    else []
-                )
-                if dialog is None:
-                    answer = "To avoid mixing medical details, who are we discussing right now?"
-                else:
-                    cleaned_q = (
-                        question.replace("yestraday", "yesterday")
-                        .replace("Yestraday", "Yesterday")
-                        .replace("ahave", "have")
-                        .replace("headche", "headache")
-                        .replace("Headche", "Headache")
-                        .replace("remedi", "remedy")
-                        .replace("Remedi", "Remedy")
-                        .replace("do you my name", "do you know my name")
-                        .replace("Do you my name", "Do you know my name")
-                    )
-                    uf = run_unified_turn(cleaned_q, dialog, history=clinical_history)
-                    if not uf.in_scope:
-                        name_bit = f" {dialog.name}" if dialog.name else ""
-                        answer = f"I'm here to help with your health, symptoms, food, or home remedies{name_bit}. How are you feeling right now?"
-                    elif uf.direct_reply:
-                        answer = uf.direct_reply
-                    else:
-                        try:
-                            from backend.chat.shared_rag import retrieve_health_context_async
-
-                            rag_ctx = await retrieve_health_context_async(
-                                uf.norm_text,
-                                uf.topic or dialog.topic,
-                            )
-
-                            answer = await asyncio.wait_for(
-                                chat_reply(
-                                    clinical_history,
-                                    uf.norm_text,
-                                    rag_context=rag_ctx,
-                                    memory="",
-                                    extra_notes=uf.dialog_notes + chr(10) + patient_response_instruction(selected_patient),
-                                    voice=True,
-                                    fallback_q=dialog.next_question or "",
-                                    short=True,
-                                ),
-                                timeout=12,
-                            )
-                            answer = clean_conversational_voice(answer, dialog.facts) if uf.llm_hint else simplify_reply(answer, voice=True)
-                        except Exception:
-                            answer = (
-                                "I'm having trouble preparing a reliable response right now. "
-                                "Please try again. If your symptoms are severe or worsening, "
-                                "seek medical attention."
-                            )
-            if (
-                safety.allowed
-                and "dialog" in locals()
-                and dialog is not None
-                and selected_patient
-                and answer
-            ):
-                append_patient_turn(
-                    active_conversation_id,
-                    selected_patient,
-                    question,
-                    answer,
-                )
 
             assistant_reply_parts.append(answer)
             await websocket.send_text(json.dumps({"type": "token", "text": answer}))
@@ -1364,7 +1236,6 @@ def verify_active_report_categories() -> None:
             from backend.ingestion.ingest import ingest_file
             doc_type_map = {
                 "cough": "cold_cough",
-                "diabetes": "diabetes",
                 "eye": "eye",
                 "fever": "fever",
                 "gastric": "stomach",
@@ -1552,150 +1423,11 @@ async def speak_voice_mp3(payload: dict):
 
 @app.websocket("/ws/voice-live")
 async def websocket_voice_live(websocket: WebSocket) -> None:
-    """Real-time Gemini Multimodal Live API WebSocket proxy (binary PCM16 + JSON compatible)."""
-    import asyncio
-    import base64
-    import os
+    """Negotiate the existing turn-based client instead of streaming unvalidated model audio."""
+    from backend.chat.voice_live import voice_live_endpoint
 
-    await websocket.accept()
-    try:
-        import websockets
-        from backend.chat.account_memory import (
-            authenticate_token,
-            build_account_memory_context,
-            get_user_voice_preference,
-        )
-        from backend.chat.guardrails import _check_emergency_patterns
-        from backend.chat.voice_live import (
-            build_live_setup_message,
-            execute_carepulse_tool,
-            get_gemini_live_ws_url,
-        )
-    except Exception:
-        try:
-            await websocket.send_text(json.dumps({"type": "fallback", "reason": "Voice Live unavailable"}))
-            await websocket.close()
-        except Exception:
-            pass
-        return
+    await voice_live_endpoint(websocket)
 
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        await websocket.send_text(json.dumps({"type": "fallback", "reason": "GEMINI_API_KEY not configured"}))
-        await websocket.close()
-        return
-
-    history: list[dict[str, Any]] = []
-    conversation_id = str(websocket.query_params.get("conversationId") or uuid.uuid4())
-    auth_token = (websocket.query_params.get("token") or "").strip() or None
-    voice_id: str | None = (websocket.query_params.get("voiceId") or "").strip() or None
-    user_id: str | None = authenticate_token(auth_token) if auth_token else None
-    if user_id and not voice_id:
-        voice_id = get_user_voice_preference(user_id, default="sol")
-    memory_context = build_account_memory_context(auth_token) if auth_token else None
-
-    try:
-        async with websockets.connect(get_gemini_live_ws_url(api_key), max_size=None) as gemini_ws:
-            await gemini_ws.send(
-                json.dumps(build_live_setup_message(voice_id=voice_id, memory_context=memory_context))
-            )
-
-            async def client_to_gemini() -> None:
-                while True:
-                    msg = await websocket.receive()
-                    if msg.get("type") == "websocket.disconnect":
-                        break
-                    raw_bytes = msg.get("bytes")
-                    if raw_bytes:
-                        b64_audio = base64.b64encode(raw_bytes).decode("ascii")
-                        await gemini_ws.send(json.dumps({
-                            "realtimeInput": {
-                                "mediaChunks": [{"mimeType": "audio/pcm;rate=16000", "data": b64_audio}]
-                            }
-                        }))
-                        continue
-                    raw_text = msg.get("text")
-                    if raw_text:
-                        data = json.loads(raw_text)
-                        mtype = data.get("type")
-                        if mtype == "audio" and data.get("data"):
-                            await gemini_ws.send(json.dumps({
-                                "realtimeInput": {
-                                    "mediaChunks": [{"mimeType": "audio/pcm;rate=16000", "data": data["data"]}]
-                                }
-                            }))
-                        elif mtype == "mic_off":
-                            await gemini_ws.send(json.dumps({
-                                "realtimeInput": {"audioStreamEnd": True}
-                            }))
-                        elif mtype == "stop":
-                            break
-
-            async def gemini_to_client() -> None:
-                async for raw in gemini_ws:
-                    data = json.loads(raw)
-                    if "toolCall" in data:
-                        for call in data["toolCall"].get("functionCalls", []):
-                            if call.get("name") == "carepulse_medical_answer":
-                                q = str(call.get("args", {}).get("question") or "")
-                                answer = await asyncio.to_thread(
-                                    execute_carepulse_tool,
-                                    q,
-                                    history,
-                                    conversation_id,
-                                    user_id,
-                                    auth_token,
-                                )
-                                await gemini_ws.send(json.dumps({
-                                    "toolResponse": {
-                                        "functionResponses": [{
-                                            "id": call.get("id"),
-                                            "name": "carepulse_medical_answer",
-                                            "response": {"result": answer},
-                                        }]
-                                    }
-                                }))
-                        continue
-
-                    sc = data.get("serverContent") or {}
-                    if sc.get("interrupted"):
-                        await websocket.send_text(json.dumps({"type": "interrupted"}))
-
-                    in_tx = sc.get("inputTranscription") or {}
-                    if in_tx.get("text"):
-                        utext = str(in_tx["text"])
-                        await websocket.send_text(json.dumps({"type": "user_text", "text": utext}))
-                        if _check_emergency_patterns(utext):
-                            await websocket.send_text(json.dumps({"type": "safety", "level": "emergency"}))
-
-                    out_tx = sc.get("outputTranscription") or {}
-                    if out_tx.get("text"):
-                        await websocket.send_text(json.dumps({"type": "ai_text", "text": str(out_tx["text"])}))
-
-                    for part in sc.get("modelTurn", {}).get("parts", []):
-                        inline = part.get("inlineData")
-                        if inline and inline.get("data"):
-                            pcm_bytes = base64.b64decode(inline["data"])
-                            await websocket.send_bytes(pcm_bytes)
-
-                    if sc.get("turnComplete"):
-                        await websocket.send_text(json.dumps({"type": "turn_complete"}))
-
-            t_up = asyncio.create_task(client_to_gemini())
-            t_down = asyncio.create_task(gemini_to_client())
-            done, pending = await asyncio.wait({t_up, t_down}, return_when=asyncio.FIRST_COMPLETED)
-            for t in pending:
-                t.cancel()
-    except Exception as exc:
-        try:
-            await websocket.send_text(json.dumps({"type": "fallback", "reason": str(exc)[:180]}))
-        except Exception:
-            pass
-    finally:
-        try:
-            await websocket.close()
-        except Exception:
-            pass
 
 @app.get("/api/account/voice-preference")
 async def get_account_voice_preference(request: Request):

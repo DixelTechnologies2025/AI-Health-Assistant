@@ -270,6 +270,58 @@ def get_account_username(
     return str(row["username"] or "").strip() if row else ""
 
 
+
+
+def get_authenticated_patient_profile(
+    user_id: str,
+    db_path: str | None = None,
+) -> dict:
+    """Load server-side profile for an already authenticated account."""
+
+    profile = {
+        "user_id": "",
+        "name": "",
+        "age": None,
+    }
+
+    if not user_id:
+        return profile
+
+    with _connect(db_path) as conn:
+        account = conn.execute(
+            "SELECT user_id, username FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+        if not account:
+            return profile
+
+        profile["user_id"] = str(account["user_id"])
+        profile["name"] = str(account["username"] or "").strip()
+
+        record = conn.execute(
+            """
+            SELECT age
+            FROM health_records
+            WHERE user_id = ?
+              AND member_relation = ?
+            """,
+            (user_id, "self"),
+        ).fetchone()
+
+        if record and record["age"] is not None:
+            try:
+                age = int(str(record["age"]).strip())
+
+                if 0 <= age <= 120:
+                    profile["age"] = age
+
+            except (ValueError, TypeError):
+                pass
+
+    return profile
+
+
 def revoke_auth_token(token: str | None, db_path: str | None = None) -> bool:
     if not token or not token.strip():
         return False

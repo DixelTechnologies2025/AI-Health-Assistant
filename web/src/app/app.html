@@ -228,7 +228,7 @@
           class="top-nav-pill"
           [class.active]="mealPickerOpen()"
           [attr.aria-expanded]="mealPickerOpen()"
-          (click)="mealPickerOpen.set(!mealPickerOpen())"
+          (click)="mealPickerOpen() ? mealPickerOpen.set(false) : openMobileMealPlan()"
           [disabled]="busy()"
         >
           Meal Plan
@@ -282,7 +282,191 @@
 
     <!-- ==================== VIEW 1: CONSULTATION ==================== -->
     @if (activeSection() === 'Chat') {
-      <main class="stage-scroll" #messagesContainer>
+      <main class="stage-scroll"
+      [class.meal-browsing]="mealPickerOpen()"
+      #messagesContainer>
+
+        @if (mealPickerOpen()) {
+          <section class="meal-picker-drawer anim-drawer-in"
+                   aria-label="CarePulse Meal Plan">
+
+            <div class="meal-picker-header">
+              <span class="meal-picker-title">
+                CarePulse Meal Plan
+              </span>
+              <button type="button"
+                      class="drawer-close-btn"
+                      (click)="mealPickerOpen.set(false)"
+                      aria-label="Close meal plan">
+                &times;
+              </button>
+            </div>
+
+            <p class="meal-plan-caption">
+              Sample adult meal plans - internal testing only.
+            </p>
+
+            <h3 class="meal-plan-heading">Select health condition</h3>
+
+
+            <select class="meal-mobile-condition"
+                    aria-label="Select health condition"
+                    [value]="selectedMealCondition()"
+                    (change)="selectMealCondition($any($event.target).value)">
+              <option value="">Choose health condition</option>
+              @for (cat of activeCategories(); track cat.key) {
+                <option [value]="cat.key">{{ cat.label }}</option>
+              }
+            </select>
+<div class="meal-picker-chips">
+              @for (cat of activeCategories(); track cat.key) {
+                <button type="button"
+                        class="meal-cond-btn"
+                        [class.meal-selected]="selectedMealCondition() === cat.key"
+                        [attr.aria-pressed]="selectedMealCondition() === cat.key"
+                        (click)="selectMealCondition(cat.key)">
+                  {{ cat.label }}
+                </button>
+              }
+            </div>
+
+            @if (selectedMealCondition()) {
+
+              @if (selectedMealCondition() === 'fever') {
+                <div class="meal-temperature">
+                  <label for="mealTemperature">
+                    Reported temperature
+                  </label>
+                  <select id="mealTemperature"
+                          [value]="selectedFeverRange()"
+                          (change)="selectedFeverRange.set($any($event.target).value)">
+                    @for (range of feverRanges; track range.key) {
+                      <option [value]="range.key">
+                        {{ range.label }}
+                      </option>
+                    }
+                  </select>
+                </div>
+              }
+
+
+              <div class="meal-dietary-screen">
+                <h3 class="meal-plan-heading">Safety check</h3>
+
+                <label for="mealEmergencyRisk">
+                  Emergency symptoms? Breathing difficulty, chest pain, confusion, seizures, throat swelling or sudden vision loss.
+                </label>
+
+                <select id="mealEmergencyRisk"
+                        [value]="mealEmergencyRisk()"
+                        (change)="mealEmergencyRisk.set($any($event.target).value)">
+                  <option value="unknown">Please select</option>
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
+
+                <label for="mealDietaryRisk">
+                  Child, pregnancy, food allergies, kidney disease or other special dietary needs?
+                </label>
+
+                <select id="mealDietaryRisk"
+                        [value]="mealDietaryRisk()"
+                        (change)="mealDietaryRisk.set($any($event.target).value)">
+                  <option value="unknown">Not sure / Please select</option>
+                  <option value="none">Adult with no known additional restrictions</option>
+                  <option value="yes">Yes, special dietary needs apply</option>
+                </select>
+              </div>
+
+
+              @if (mealEmergencyRisk() === 'yes') {
+                <div class="meal-safety-alert" role="alert">
+                  {{ mealDietarySafetyMessage() }}
+                </div>
+              } @else if (mealSafetyMessage()) {
+
+                <div class="meal-safety-alert" role="alert">
+                  {{ mealSafetyMessage() }}
+                </div>
+              } @else if (mealDietarySafetyMessage()) {
+                <div class="meal-plan-note" role="status">
+                  {{ mealDietarySafetyMessage() }}
+                </div>
+              } @else {
+
+                <div class="meal-plan-caption">
+                  These are general food ideas, not a personalized diet.
+                  Check allergies, ingredients and medical restrictions.
+                  Seek emergency help for breathing difficulty,
+                  throat swelling, confusion or other emergency symptoms.
+                </div>
+
+                <h3 class="meal-plan-heading">Choose your meal</h3>
+
+                <div class="meal-category-grid">
+                  @for (category of mealCategories; track category) {
+                    <button type="button"
+                            class="meal-category-btn"
+                            [class.meal-selected]="selectedMealCategory() === category"
+                            [attr.aria-pressed]="selectedMealCategory() === category"
+                            (click)="selectedMealCategory.set(category)">
+
+                      @switch (category) {
+                        @case ('All meals') {
+                          <span>&#128197;</span>
+                        }
+                        @case ('Breakfast') {
+                          <span>&#127749;</span>
+                        }
+                        @case ('Lunch') {
+                          <span>&#9728;</span>
+                        }
+                        @case ('Snacks') {
+                          <span>&#9749;</span>
+                        }
+                        @case ('Dinner') {
+                          <span>&#127769;</span>
+                        }
+                      }
+
+                      <strong>{{ category }}</strong>
+                    </button>
+                  }
+                </div>
+
+                <div class="meal-plan-note">
+                  {{ mealPlanNote() }}
+                </div>
+
+                <div class="meal-plan-list">
+                  @for (meal of visibleMealPlan(); track meal.key) {
+                    <article class="meal-plan-card"
+         [class.meal-current]="currentMealSlot() === meal.key">
+                      <div class="meal-card-header">
+                        <strong>{{ meal.title }}</strong>
+                        @if (currentMealSlot() === meal.key) {
+                          <small class="meal-now-label">Current meal</small>
+                        }
+
+                        <span>{{ meal.time }}</span>
+                      </div>
+                      <p>{{ meal.food }}</p>
+                    </article>
+                  } @empty {
+                    <p>No meal suggestions available.</p>
+                  }
+                </div>
+
+                <p class="meal-plan-caption">
+                  Timings are flexible. Snacks are optional.
+                  Follow any prescribed diet or fluid restrictions.
+                </p>
+              }
+            }
+          </section>
+        }
+
+
         @if (messages().length === 0) {
           <div class="hero-chat-focus anim-fade-up">
             <h1 class="hero-title">
@@ -314,7 +498,7 @@
               </button>
 
               <button type="button" class="care-quick-card"
-                (click)="mealPickerOpen.set(!mealPickerOpen())"
+                (click)="mealPickerOpen() ? mealPickerOpen.set(false) : openMobileMealPlan()"
                 [disabled]="busy()">
                 <span class="care-quick-icon">&#127860;</span>
                 <strong>Food Suggestions</strong>
@@ -334,32 +518,6 @@
 
             </div>
 
-            @if (mealPickerOpen()) {
-              <div class="meal-picker-drawer anim-drawer-in" role="region" aria-label="Select condition for food suggestions">
-                <div class="meal-picker-header">
-                  <span class="meal-picker-title">Choose a condition for Indian food suggestions:</span>
-                  <button
-                    type="button"
-                    class="drawer-close-btn"
-                    (click)="mealPickerOpen.set(false)"
-                    aria-label="Close food suggestions selector"
-                  >
-                    &times;
-                  </button>
-                </div>
-                <div class="meal-picker-chips">
-                  @for (cat of activeCategories(); track cat.key) {
-                    <button
-                      type="button"
-                      class="meal-cond-btn"
-                      (click)="startMealPlanForCondition(cat.label)"
-                    >
-                      {{ cat.label }}
-                    </button>
-                  }
-                </div>
-              </div>
-            }
           </div>
         } @else {
           <!-- Active Consultation Stream -->
@@ -824,8 +982,8 @@
       <button
         type="button"
         class="m-tab"
-        [class.active]="activeSection() === 'Chat'"
-        (click)="selectSection('Chat')"
+        [class.active]="activeSection() === 'Chat' && !mealPickerOpen()"
+        (click)="mealPickerOpen.set(false); selectSection('Chat')"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -860,7 +1018,21 @@
         </svg>
         <span>Profile</span>
       </button>
-    </nav>
+
+      <button type="button"
+              class="m-tab"
+              [class.active]="activeSection() === 'Chat' && mealPickerOpen()"
+              [attr.aria-expanded]="mealPickerOpen()"
+              [disabled]="busy()"
+              (click)="openMobileMealPlan()">
+        <svg viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M19 3c-3 2-4 5-4 9h4v9M19 3v9"/>
+        </svg>
+        <span>Meals</span>
+      </button>
+</nav>
   </div>
 }
 

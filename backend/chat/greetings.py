@@ -4,19 +4,19 @@ import re
 
 GREETING_GROUPS = [
     ("good morning",
-     "Good morning{name}! Hope you slept well. How are you feeling today?"),
+     "Good morning{name}! How are you feeling today?"),
 
     ("good afternoon",
-     "Good afternoon{name}! Have you had lunch yet? How are you feeling?"),
+     "Good afternoon{name}! How are you feeling?"),
 
     ("good evening",
-     "Good evening{name}! How was your day? How are you feeling?"),
+     "Good evening{name}! How are you feeling?"),
 
     ("good night",
      "Good night{name}. Rest well and take care."),
 
     ("hi|hello|hey|hai|hii|hlo|hiii|helo",
-     "Hi{name}! How are you feeling today?"),
+     "Hi{name}! How can I help?"),
 
     ("hey there|yo|sup",
      "Hey{name}! Good to see you. How are you doing?"),
@@ -34,16 +34,16 @@ GREETING_GROUPS = [
      "Namaste{name}! How are you feeling today?"),
 
     ("ela unnaru|ela unnav|bagunnara|bagunnava",
-     "Nenu bagunnanu{name}! Meeru ela unnaru? Ee roju ela anipistondi?"),
+     "Namaste{name}! Meeru ela unnaru?"),
 
     ("kaise ho|kaise hain|kya haal hai",
-     "Main theek hoon{name}! Aap kaise ho? Aaj tabiyat kaisi hai?"),
+     "Namaste{name}! Aap kaise ho?"),
 
     ("salaam|salam|assalamu alaikum|assalamualaikum",
      "Wa alaikum assalam{name}! How are you feeling today?"),
 
     ("how are you|how r u|how are u|how r you|how are you doing|how is it going",
-     "I'm doing great, thank you for asking! How are you feeling today?"),
+     "I'm here and ready to chat. How are you?"),
 
     ("what are you doing|what r u doing|what's up|whats up|whatcha doing",
      "I'm right here, ready to help with health questions, food ideas or home remedies. How are you feeling today?"),
@@ -92,7 +92,7 @@ def greeting_response(text, name=None, active=False):
     if active:
         return None
 
-    safe_name = str(name or "").strip()
+    safe_name = str(name or "").strip().title()
     suffix = ", " + safe_name if safe_name else ""
 
     for variants, reply in GREETING_GROUPS:

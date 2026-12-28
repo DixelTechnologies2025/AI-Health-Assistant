@@ -34,7 +34,7 @@ def _client():
     global _groq
     if _groq is None:
         from groq import AsyncGroq
-        _groq = AsyncGroq(api_key=os.environ["GROQ_API_KEY"], timeout=4.0, max_retries=0)
+        _groq = AsyncGroq(api_key=os.environ["GROQ_API_KEY"], timeout=8.0, max_retries=0)
     return _groq
 
 
@@ -287,7 +287,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
     if detailed_meals:
         short = False
 
-    tokens = 320 if short else 900
+    tokens = 768 if short else 900
 
     if detailed_meals:
         tokens = 1000
@@ -295,7 +295,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
 
     if os.getenv("GEMINI_API_KEY", "").strip():
         try:
-            text = await asyncio.wait_for(_gemini_chat_reply(msgs, tokens), timeout=6.0)
+            text = await asyncio.wait_for(_gemini_chat_reply(msgs, tokens), timeout=8.0)
             reply = simplify_reply(text or "", voice=voice)
             if not reply:
                 raise RuntimeError("Gemini returned an empty usable response")
@@ -308,7 +308,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
                 raise
     resp = None
     last_exc = None
-    deadline = asyncio.get_running_loop().time() + 5.0
+    deadline = asyncio.get_running_loop().time() + 18.0
     for model_name in _FALLBACK_MODELS:
         remaining = deadline - asyncio.get_running_loop().time()
         if remaining <= 0:
@@ -322,7 +322,7 @@ async def chat_reply(history, user_text, rag_context="", memory="", extra_notes=
                 top_p=0.9,
                 max_tokens=tokens,
                 ),
-                timeout=min(4.0, remaining),
+                timeout=min(8.0, remaining),
             )
             choices = getattr(resp, "choices", None)
 

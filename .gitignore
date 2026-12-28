@@ -95,3 +95,20 @@ chroma_db/
 *.xlsx
 # Private medical records
 backend/ingestion/health-reports/
+/carepulse_local_test_auth.json
+/carepulse_test_auth.json
+/.env
+/backend/.env
+*.bak
+*.code-workspace
+
+# Privacy and deployment exclusions
+/backend/logs/*.xlsx
+/backend/logs/json_backups/
+**/__pycache__/
+*.pyc
+/data/chroma_db_backup*/
+/data/chroma_db_exp*/
+/data/chroma_db_test*/
+/data/proposed_medical_docs/
+/data/ingestion_package/approved_docs/

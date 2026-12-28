@@ -68,7 +68,7 @@ def _resolve_user_name(user_id: str, provided_name: str = "", auth_header: str =
     from backend.chat.account_memory import get_account_username
 
     account_name = get_account_username(str(authenticated_uid))
-    clean = (provided_name or "").strip() or account_name
+    clean = (account_name or "").strip()
     name = clean.strip()
 
     return str(authenticated_uid), name
@@ -117,6 +117,7 @@ async def _process_turn(
     language: str,
     include_audio: bool,
     auth_header: str = "",
+    transcript_hint: str = "",
 ) -> dict:
     clean_in = (raw_text or "").strip()
     if not clean_in or is_whisper_hallucination(clean_in):
@@ -134,6 +135,14 @@ async def _process_turn(
         }
 
     user_id, resolved_name = await asyncio.to_thread(_resolve_user_name, user_id, user_name, auth_header)
+
+    from backend.chat.account_memory import get_authenticated_patient_profile
+
+    patient_profile = await asyncio.to_thread(
+        get_authenticated_patient_profile, user_id
+    )
+    resolved_name = patient_profile["name"]
+    resolved_age = patient_profile["age"]
     import hashlib
     import json
 
@@ -149,51 +158,59 @@ async def _process_turn(
         json.dumps([user_id, client_session_id]).encode("utf-8")
     ).hexdigest()
 
+    if transcript_hint and not is_whisper_hallucination(transcript_hint):
+        from backend.chat.transcript_safety import assess_transcript_conflict
+
+        conflict = assess_transcript_conflict(clean_in, transcript_hint)
+        if conflict.needs_clarification:
+            reply = conflict.reply_text
+            if conflict.is_emergency:
+                from backend.chat.safety_state import SAFETY_STATE_REGISTRY
+                SAFETY_STATE_REGISTRY.get_or_create(session_id).record_medical_emergency(None)
+            audio = await synthesize_cloud_mp3_base64(reply, language=language) if include_audio else ""
+            return dict(session_id=client_session_id, transcript=clean_in, reply_text=reply,
+                        spoken_text=reply, audio_base64=audio, audio_mime="audio/mpeg" if audio else "",
+                        next_action="emergency" if conflict.is_emergency else "ask",
+                        topic=None, is_emergency=conflict.is_emergency, ignored_silence=False)
+
     hist = _HISTORIES.setdefault(session_id, [])
-    memory = await asyncio.to_thread(_load_memory_summary, user_id)
+    # The shared engine owns patient history and recovery context.
 
     LAST_USAGE["prompt_tokens"] = 0
     LAST_USAGE["completion_tokens"] = 0
     LAST_USAGE["total_tokens"] = 0
     from backend.chat.account_memory import get_recovery_preference
+
     from backend.chat.recovery_memory import (
-        build_previous_consultation_reply,
-        is_recovery_greeting,
+        load_shared_recovery_session,
     )
 
-    last_sess = None
-    recovery_reply = None
-
-    if not hist and is_recovery_greeting(clean_in):
-        token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
-
-        if await asyncio.to_thread(get_recovery_preference, token):
-            last_sess = await asyncio.to_thread(
-                get_recent_chat_session,
-                user_id,
-                session_id,
-            )
-
-            recovery_reply = build_previous_consultation_reply(
-                last_sess, resolved_name
-            )
+    token = (
+        auth_header[7:].strip()
+        if auth_header.lower().startswith("bearer ")
+        else ""
+    )
 
     try:
-        if recovery_reply:
-            clean_text = clean_in
-            reply = recovery_reply
-            topic = None
-            is_emergency = False
-        else:
-            clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
-                raw_text=clean_in,
-                session_id=session_id,
-                history=hist,
-                user_name=resolved_name,
-                memory="",
-                language=language,
-                last_session=last_sess,
-            )
+        last_sess = await asyncio.to_thread(
+            load_shared_recovery_session,
+            token,
+            user_id,
+            session_id,
+            clean_in,
+            hist,
+        )
+
+        clean_text, reply, topic, is_emergency = await generate_voice_turn_reply(
+            raw_text=clean_in,
+            session_id=session_id,
+            history=hist,
+            user_name=resolved_name,
+            memory="",
+            language=language,
+            last_session=last_sess,
+            user_age=resolved_age,
+        )
     except Exception as exc:
         import logging
         logging.getLogger(__name__).error(
@@ -206,8 +223,14 @@ async def _process_turn(
             "Please try again. If symptoms are severe or worsening, "
             "seek medical attention."
         )
-        topic = None
-        is_emergency = False
+        from backend.chat.unified_safety import evaluate_unified_safety
+        from backend.chat.consultation_history import get_consultation_history
+        fallback = evaluate_unified_safety(clean_in, check_scope=False,
+                                           history=get_consultation_history(session_id))
+        is_emergency = fallback.is_emergency
+        if fallback.reply_text:
+            reply = fallback.reply_text
+        topic = fallback.category
 
     if clean_text:
         hist.append({"role": "user", "text": clean_text})
@@ -215,7 +238,9 @@ async def _process_turn(
     hist.append({"role": "assistant", "text": reply})
     del hist[:-40]
 
-    st = get_state(f"fv:{session_id}")
+    from backend.chat.patient_memory import get_active_patient_state
+    from backend.chat.dialog_state import DialogState
+    st = get_active_patient_state(session_id) or DialogState()
     from backend.chat.patient_memory import get_patient_session_snapshot
 
     snapshot = get_patient_session_snapshot(session_id)
@@ -256,13 +281,13 @@ async def _process_turn(
 
     return {
         "session_id": client_session_id,
-        "transcript": clean_text or clean_in,
+        "transcript": clean_in,
         "reply_text": reply,
         "spoken_text": reply,
         "audio_base64": audio_b64,
         "audio_mime": "audio/mpeg" if audio_b64 else "",
         "next_action": "emergency" if is_emergency else ("ask" if st.next_question else "continue"),
-        "user_name": resolved_name or st.name or "",
+        "user_name": resolved_name or "",
         "usage": {
             "turn": turn_usage,
             "session_tokens": session_tokens,
@@ -308,6 +333,10 @@ async def voice_turn(
     transcript_hint: str = Form(""),
     authorization: str = Header(default=""),
 ):
+    user_id, user_name = _resolve_user_name(
+        user_id, user_name, authorization
+    )
+    language = 'simple English'
     audio_bytes = await audio.read()
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Empty audio upload.")
@@ -334,10 +363,11 @@ async def voice_turn(
         len(audio_bytes), len(transcript)
     )
     hint = (transcript_hint or "").strip()
-    if hint and not is_whisper_hallucination(hint) and len(hint) > len(transcript.strip()):
+    if not transcript.strip() and hint and not is_whisper_hallucination(hint):
         transcript = hint
-    from backend.chat.intent_understanding import normalize_spoken_health_text
-    transcript = normalize_spoken_health_text(transcript)
+    # Safety must see raw speech before any spelling or unit normalization.
+    if is_whisper_hallucination(transcript) and hint and not is_whisper_hallucination(hint):
+        transcript = hint
     return await _process_turn(
         raw_text=transcript,
         user_id=user_id,
@@ -346,6 +376,7 @@ async def voice_turn(
         language=language,
         include_audio=True,
         auth_header=authorization,
+        transcript_hint=hint,
     )
 
 
@@ -374,8 +405,9 @@ async def forget(
     import hashlib
     import json
 
-    from backend.chat.patient_memory import clear_patient_memory
-    from backend.chat.patient_history import clear_patient_history
+    from backend.chat.consultation_reset import (
+        reset_consultation_context,
+    )
 
     uid, _ = await asyncio.to_thread(
         _resolve_user_name, req.user_id, "", authorization
@@ -394,17 +426,8 @@ async def forget(
     ).hexdigest()
 
     _HISTORIES.pop(scoped_id, None)
-    _STATES.pop(scoped_id, None)
-    _STATES.pop(f"fv:{scoped_id}", None)
 
-    from backend.chat.safety_state import SAFETY_STATE_REGISTRY
-    SAFETY_STATE_REGISTRY.delete(scoped_id)
-
-    clear_patient_memory(scoped_id)
-    clear_patient_history(scoped_id)
-
-    clear_patient_memory(f"fv:{scoped_id}")
-    clear_patient_history(f"fv:{scoped_id}")
+    reset_consultation_context(scoped_id)
 
     return {
         "ok": True,

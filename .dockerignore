@@ -5,3 +5,20 @@ __pycache__
 .env
 web/node_modules
 web/.angular
+
+# Privacy and deployment exclusions
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+**/*.bak
+**/*.code-workspace
+backend/logs/*.xlsx
+backend/logs/json_backups/
+data/chroma_db_backup*/
+data/chroma_db_exp*/
+data/chroma_db_test*/
+data/proposed_medical_docs/
+data/ingestion_package/approved_docs/
+carepulse_local_test_auth.json
+carepulse_test_auth.json

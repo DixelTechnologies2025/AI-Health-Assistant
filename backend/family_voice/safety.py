@@ -1161,6 +1161,10 @@ def classify_infant_age(text: str) -> str:
     if not t:
         return "unknown"
 
+    # Spoken ages use the same classifier and boundaries as numeric ages.
+    months = "zero one two three four five six seven eight nine ten eleven twelve".split()
+    t = re.sub(r"\b(" + "|".join(months) + r")(?=[ -]+months?[ -]+old\b)",
+               lambda match: str(months.index(match[1])), t)
     age_pattern = re.compile(
         r"\b(\d{1,3}(?:\.\d+)?)"
         r"[\s-]*(days?|weeks?|months?|years?|yrs?)"
@@ -1422,6 +1426,11 @@ def infant_fever_safety_decision(text: str) -> SafetyAdvice | None:
             "high_fever",
             "very_high_temperature",
         ):
+            if age == "under_3_months":
+                return SafetyAdvice(
+                    urgency="urgent",
+                    reply_text="A fever in a baby under three months needs immediate medical assessment. Please go to the nearest emergency department now, even if the baby looks well.",
+                )
             return SafetyAdvice(
                 urgency='urgent',
                 reply_text='A fever in a baby younger than three months requires immediate medical assessment, even if the baby appears well. Please arrange urgent medical assessment now. How old is your baby exactly, and what is the latest temperature and measurement method? Do not delay medical care while answering.',

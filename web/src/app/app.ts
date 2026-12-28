@@ -17,6 +17,13 @@ import {
   StepEvent,
 } from './chat.models';
 import { formatMarkdown } from './markdown';
+import {
+  MEAL_SLOTS,
+  MEAL_PLANS,
+  FEVER_MEAL_PLANS,
+  MEAL_PLAN_NOTES,
+} from './meal-plan.data';
+
 
 export type ComfortLanguage =
   | 'Simple English'
@@ -119,6 +126,7 @@ export class App {
   protected readonly activeSection = signal('Chat');
 
   protected selectSection(section: string): void {
+    this.mealPickerOpen.set(false);
     this.activeSection.set(section);
   }
 
@@ -132,6 +140,141 @@ export class App {
   protected readonly mode = signal<ChatMode>('pipeline');
   protected readonly busy = signal(false);
   protected readonly mealPickerOpen = signal(false);
+  protected readonly selectedMealCondition = signal('');
+  protected readonly selectedMealCategory = signal('All meals');
+  protected readonly selectedFeverRange = signal('unknown');
+  protected readonly mealDietaryRisk = signal('unknown');
+  protected readonly mealEmergencyRisk = signal('unknown');
+
+  protected mealDietarySafetyMessage(): string {
+    if (this.mealEmergencyRisk() === 'yes') {
+      return 'Seek emergency medical help now. Call 112 or 108 in India.';
+    }
+
+    if (this.mealEmergencyRisk() !== 'no') {
+      return 'Confirm whether emergency symptoms are present before viewing meals.';
+    }
+
+    if (this.mealDietaryRisk() === 'yes') {
+      return 'A general meal plan may not suit your dietary needs. Follow your clinician or dietitian guidance.';
+    }
+
+    if (this.mealDietaryRisk() !== 'none') {
+      return 'Please confirm dietary restrictions before viewing meal suggestions.';
+    }
+
+    return '';
+  }
+
+
+  protected readonly mealCategories = [
+    'All meals', 'Breakfast', 'Lunch', 'Snacks', 'Dinner'
+  ];
+
+  protected readonly feverRanges = [
+    { key: 'unknown', label: 'Temperature unknown' },
+    { key: '99-100.3', label: '99-100.3 F' },
+    { key: '100.4-101.9', label: '100.4-101.9 F' },
+    { key: '102-102.9', label: '102-102.9 F' },
+    { key: '103-103.9', label: '103-103.9 F' },
+    { key: '104+', label: '104 F or above' },
+  ];
+
+
+  protected openMobileMealPlan(): void {
+    this.selectSection('Chat');
+    this.selectMealCondition('');
+    this.mealPickerOpen.set(true);
+
+    requestAnimationFrame(() => {
+      this.messagesContainer?.nativeElement.scrollTo({
+        top: 0,
+        behavior: 'auto',
+      });
+    });
+  }
+
+  protected selectMealCondition(key: string): void {
+    this.selectedMealCondition.set(key);
+    this.selectedMealCategory.set('All meals');
+    this.selectedFeverRange.set('unknown');
+    this.mealDietaryRisk.set('unknown');
+    this.mealEmergencyRisk.set('unknown');
+
+  }
+
+  protected mealSafetyMessage(): string {
+    if (this.selectedMealCondition() !== 'fever') return '';
+
+    const range = this.selectedFeverRange();
+
+    if (range === '104+') {
+      return 'Seek urgent medical assessment. If breathing difficulty, confusion or seizures occur, call emergency services.';
+    }
+
+    if (range === '103-103.9') {
+      return 'Contact a doctor promptly today. Do not delay medical assessment for a meal plan.';
+    }
+
+    return '';
+  }
+
+  protected mealPlanNote(): string {
+    const key = this.selectedMealCondition() as keyof typeof MEAL_PLAN_NOTES;
+    return MEAL_PLAN_NOTES[key] || '';
+  }
+
+
+  protected currentMealSlot(): string {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date());
+
+    const hour = Number(parts.find(p => p.type === 'hour')?.value);
+    const minute = Number(parts.find(p => p.type === 'minute')?.value);
+    const now = hour * 60 + minute;
+
+    if (now >= 300 && now < 480) return 'early_morning';
+    if (now >= 480 && now < 600) return 'breakfast';
+    if (now >= 600 && now < 720) return 'mid_morning';
+    if (now >= 720 && now < 900) return 'lunch';
+    if (now >= 900 && now < 1110) return 'snack';
+    if (now >= 1110 && now < 1260) return 'dinner';
+    if (now >= 1260 && now < 1380) return 'bedtime';
+
+    return '';
+  }
+
+  protected visibleMealPlan() {
+    const condition = this.selectedMealCondition() as keyof typeof MEAL_PLANS;
+    const category = this.selectedMealCategory();
+
+    if (!condition || this.mealSafetyMessage() ||
+        this.mealDietarySafetyMessage()) return [];
+
+    let foods = MEAL_PLANS[condition];
+
+    if (condition === 'fever') {
+      const range = this.selectedFeverRange() as keyof typeof FEVER_MEAL_PLANS;
+      foods = FEVER_MEAL_PLANS[range] || MEAL_PLANS.fever;
+    }
+
+    if (!foods) return [];
+
+    return MEAL_SLOTS.map((slot, index) => ({
+      key: slot[0],
+      time: slot[1],
+      title: slot[2],
+      category: slot[3],
+      food: foods[index],
+    })).filter(meal =>
+      category === 'All meals' || meal.category === category
+    );
+  }
+
   protected readonly symptomPickerOpen = signal(false);
   protected readonly mobileTopicsOpen = signal(false);
   protected readonly mobileGuidanceOpen = signal(false);
@@ -162,7 +305,7 @@ export class App {
   protected readonly medicineError = signal('');
   protected readonly activeCategories = signal<CategoryChip[]>([
     { key: 'fever', label: 'Fever', samplePrompt: 'I have a fever since yesterday' },
-    { key: 'diabetes', label: 'Diabetes', samplePrompt: 'My fasting blood sugar is 160 mg/dL' },
+
     { key: 'gastric', label: 'Gastric Problems', samplePrompt: 'I have gastric problem' },
     { key: 'cough_cold', label: 'Cough & Cold', samplePrompt: 'I have cough and cold' },
     { key: 'headache', label: 'Headache', samplePrompt: 'I have a headache since morning' },
@@ -211,6 +354,9 @@ export class App {
 
     this.restoreFromStorage();
     this.restoreAuthSession();
+    this.voiceMode.setConversationIdProvider(
+      () => String(this.activeChatId())
+    );
     if (typeof window !== 'undefined') {
       this.voiceMode.onWakeActivated = () => this.voicePageOpen.set(true);
       this.voiceMode.onAutoClosed = () => {
@@ -991,12 +1137,35 @@ export class App {
     this.useSuggestion(`What Indian food and fluids should I eat right now for ${conditionLabel}?`);
   }
 
+  private restoreVoiceStandbyAfterConversationSwitch(): void {
+    if (this.voiceMode.active() || this.voicePageOpen()) return;
+
+    this.voiceMode.startWakeWordStandby(
+      () => {},
+      (turn) => this.handleWakeWordTurn(turn),
+    );
+  }
+
+  private stopVoiceBeforeConversationSwitch(): void {
+    this.liveActive = false;
+    this.voiceLive.stop();
+    this.voiceMode.stopWakeWordStandby();
+    this.voiceMode.exit();
+    this.stopSpeaking();
+
+    this.voicePageOpen.set(false);
+    this.liveUserDraft = '';
+    this.liveAiDraft = '';
+    this.lastInputWasVoice = false;
+  }
+
   // Start new chat and clear backend assessment state
   protected newChat(): void {
     if (this.busy()) {
       return;
     }
 
+    this.stopVoiceBeforeConversationSwitch();
     this.autoSaveCurrentChat();
 
     const oldId = String(this.activeChatId());
@@ -1012,6 +1181,7 @@ export class App {
 
     this.stopSpeaking();
     this.activeChatId.set(nextId);
+    this.restoreVoiceStandbyAfterConversationSwitch();
     this.messages.set([]);
     this.responseTimes.set([]);
     this.busy.set(false);
@@ -1036,7 +1206,9 @@ export class App {
     if (this.busy()) {
       return;
     }
+    this.stopVoiceBeforeConversationSwitch();
     this.activeChatId.set(item.id);
+    this.restoreVoiceStandbyAfterConversationSwitch();
     this.messages.set([...item.messages]);
     this.responseTimes.set([]);
     this.activeSection.set('Chat');

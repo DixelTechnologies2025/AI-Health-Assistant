@@ -80,6 +80,80 @@ def _summarize_session(history: Optional[List[dict]], state: Any = None) -> str:
     return "We just started chatting, so we haven't covered any health details yet. What's on your mind?"
 
 
+def match_safe_social_turn(text: str, history=None, state=None):
+    """Only complete social utterances; never consume clinical or slot answers."""
+    low = _strip_punct(_clean(text)).replace(chr(8217), "'")
+    low = re.sub(r"\s+", " ", low)
+    prefix = r"(?:hi+|hlo+|hello+|hey+|good morning|good afternoon|good evening|namaste|namaskaram|namaskar)"
+    low = re.sub(r"^" + prefix + r"[!?,.;:]+\s*", "", low) if re.match(r"^" + prefix + r"[!?,.;:]+\s*\S", low) else low
+    # Match complete social intents, not substrings of clinical messages.
+    low = re.sub(r"\bwhat is up\b", "what's up", low)
+    low = re.sub(r"\bit has been a while\b", "it's been a while", low)
+    low = re.sub(r"\bhow is everything\b", "how's everything", low)
+    if re.fullmatch(r"(?:how are you(?: doing)?(?: today)?|how is it going|how's it going)", low):
+        return "I'm here and ready to chat. How are you?", False
+    if re.fullmatch(r"(?:what's up|are you busy|are you available|can you help me)", low):
+        return "I'm here to help. What's on your mind?", False
+    if low == "what are your limitations":
+        return "I can offer health guidance, but I cannot diagnose conditions or prescribe medicines.", False
+    if re.fullmatch(r"(?:that helped|that was helpful|thanks for your help)", low):
+        return "I'm glad it helped! Take care.", False
+    if re.fullmatch(r"(?:talk later|talk to you later|catch you later)", low):
+        return "Sure, take care!", False
+    if re.fullmatch(r"(?:i feel|i am|i'm) (?:feeling )?overwhelmed", low):
+        return "That sounds difficult. What's weighing on you right now?", False
+    if re.fullmatch(r"(?:i need someone to listen|i just need to talk)", low):
+        return "I'm here to listen. Share whatever you're comfortable with.", False
+    for emotion, reply in (
+        ("lonely", "I'm sorry you're feeling lonely. Would you like to talk?"),
+        ("stressed(?: out)?", "That sounds stressful. What's been weighing on you?"),
+        ("sad", "I'm sorry you're feeling sad. What's been happening?"),
+        ("worried", "That sounds unsettling. What's worrying you?"),
+    ):
+        if re.fullmatch(r"(?:i feel|i am|i'm) (?:feeling )?" + emotion, low):
+            return reply, False
+    name = str(getattr(state, "name", "") or "").strip().title()
+    if re.fullmatch(r"(?:can you tell me my profile name|what is my profile name|please use my profile name|can you greet me by my name)", low):
+        if state is not None:
+            state.preferred_name = ""
+        return (f"Your profile name is {name}." if name else "I don't have a verified profile name."), False
+    alias = re.fullmatch(r"please call me ([a-z][a-z -]{0,29})(?: in this conversation)?", low)
+    if alias and state is not None and not _SYMPTOM_OR_URGENT_RE.search(alias[1]):
+        preferred = alias[1].removesuffix(" in this conversation").strip().title()
+        state.preferred_name = preferred
+        return f"Of course, I'll call you {preferred} in this conversation.", False
+    confirm = re.fullmatch(r"is my name ([a-z][a-z -]{0,29})", low)
+    if confirm:
+        return (f"Your profile name is {name}." if name else "I don't have a verified profile name."), False
+    if re.fullmatch(r"(?:do you remember me|do you know my medical history)", low):
+        return "I can use details you've shared in this consultation, but I won't assume your medical history.", False
+    if re.fullmatch(r"(?:what's going on|how's your day going|how have you been|it's been a while|how's everything|how are things)", low):
+        return "I'm here and ready to chat. How are things with you?", False
+    if re.fullmatch(r"(?:can we talk|i need help|can you help me understand my symptoms|what can i help you with|what can i do for you|what seems to be the problem)", low):
+        return "Of course. What's on your mind?", False
+    if re.fullmatch(r"(?:i had a busy day|i feel stressed today|i am worried about my health|i'm worried about my health)", low):
+        return "That sounds like a lot to handle. Would you like to talk about it?", False
+    if low in ("నమస్తే", "నమస్కారం", "నమస్తే ఎలా ఉన్నావు?", "నమస్తే ఎలా ఉన్నావు", "నువ్వు ఎలా ఉన్నావు", "ela unnaru", "ela unnav"):
+        return "Namaste! Meeru ela unnaru?", False
+    if low in ("नमस्ते", "आप कैसे हैं"):
+        return "Hello! How are you doing?", False
+    if re.fullmatch(r"(?:are you (?:a doctor|a real person|human|real)|are you an ai|who are you|what(?:'s| is) your name|what can you do|how can you help(?: me)?)", low):
+        return "I'm CarePulse AI, not a doctor or a human. I can help you understand health concerns and safe next steps.", False
+    if re.fullmatch(r"(?:hi |hello |hey )?doctor", low):
+        return "Hi! I'm CarePulse AI, your AI health assistant, not a doctor.", False
+    if re.fullmatch(r"(?:thanks|thank you) for helping(?: me)?", low):
+        return "You're welcome! Take care.", False
+    if re.fullmatch(r"(?:long time no see|nice to meet you)", low):
+        return "It's nice to chat with you! How have you been?", False
+    if re.fullmatch(r"(?:i feel|i am|i'm) (?:feeling )?(?:stressed(?: out)?|lonely|sad|worried)|(?:i had a bad day|today was a bad day)", low):
+        return "I'm sorry things are difficult right now. Would you like to talk about it?", False
+    if re.fullmatch(r"(?:namaste|namaskaram|namaskar|ela unnaru|ela unnav|bagunnara|bagunnava|kaise ho|kaise hain)", low):
+        return "Hello! How are you feeling today?", False
+    if re.fullmatch(r"(?:greetings|morning|afternoon|evening|helo|helloo|hey assistant|hello carepulse|hey asha|hey there|hi :\)|hi :|\U0001F44B|hi+|hello+|hey+|hlo+|good morning|good afternoon|good evening|good night|how are you(?: doing)?(?: today)?|what are you (?:doing(?: now)?|up to)|what's up|how's it going|how(?: was| is|'s) your day|are you there|can you hear me|thank you(?: so much)?|thanks(?: a lot)?|bye|goodbye|see you later)", low):
+        return match_conversational_greeting(low, history, state)
+    return None
+
+
 def match_conversational_greeting(
     text: str,
     history: Optional[List[dict]] = None,
@@ -97,6 +171,33 @@ def match_conversational_greeting(
 
     low = low.replace(chr(8217), "'")
     low = re.sub(r"\s+", " ", low)
+
+    # Normalize separators only after a greeting.
+    # Keep the original medical input unchanged.
+    low = re.sub(
+        r"^(hi+|hlo+|hello+|hey+|good morning|good afternoon|good evening)[!?,.;:]+\s*",
+        r"\1, ",
+        low,
+    ).strip()
+
+    # Normalize complete greeting aliases only.
+    greeting_aliases = {
+        "greetings": "hello",
+        "morning": "good morning",
+        "afternoon": "good afternoon",
+        "evening": "good evening",
+        "helo": "hello",
+        "helloo": "hello",
+        "hey assistant": "hey",
+        "hello carepulse": "hello",
+        "hey asha": "hey",
+        "hey there": "hey",
+        "hi :)": "hi",
+        "hi :": "hi",
+        "\U0001F44B": "hi",
+    }
+
+    low = greeting_aliases.get(low, low)
 
     low = re.sub(
         r"^(?:and|okay|ok|well)[,\s]+(?=good night$|good morning$|good evening$|good afternoon$|bye$)",
@@ -125,7 +226,7 @@ def match_conversational_greeting(
             name = ""
 
         name = name.capitalize() if name.islower() else name
-        name_bit = f", {name}" if name else ""
+        name_bit = f", {name}" if name and not prior_chat else ""
         kind = basic.group(1)
 
         if kind == "good night":
@@ -149,7 +250,7 @@ def match_conversational_greeting(
             return "Hi again! It's nice to hear from you.", False
 
         if kind.startswith("hello"):
-            return f"Hello{name_bit}! It's nice to hear from you. How are you today?", False
+            return f"Hello{name_bit}! How are you today?", False
 
         if kind.startswith("hey"):
             return f"Hey{name_bit}! How are things going?", False
@@ -352,6 +453,21 @@ def match_conversational_greeting(
         if prior_chat:
             return "Good morning! I'm doing well — how are you feeling right now?", False
         return "Good morning! I'm doing well, thank you. How are you feeling today?", False
+
+    # Combined afternoon and evening greetings.
+    combined = re.fullmatch(
+        r"(good afternoon|good evening)[, ]+"
+        r"how are you(?: doing)?(?: today)?",
+        low,
+    )
+
+    if combined:
+        greeting = combined.group(1).capitalize()
+        return (
+            f"{greeting}! I'm here and ready to help. "
+            "How are you feeling today?",
+            False,
+        )
 
     # Repeated greeting ("Hello, hello, hello!") -> single warm greeting
     if re.match(r"^(?:hello|hi|hey)(?:[,\s]+(?:hello|hi|hey)){1,4}$", low):

@@ -284,7 +284,7 @@ def run_agent(
     def semantic_search(query: str) -> str:
         """Search uploaded health reports by meaning.
 
-        Use for questions about fever, diabetes, headaches,
+        Use for questions about fever, headaches, skin, gastric, eye, cough and cold,
         food, symptoms, hydration, lab values, and health advice.
         Rewrite follow-up questions into standalone queries.
         """

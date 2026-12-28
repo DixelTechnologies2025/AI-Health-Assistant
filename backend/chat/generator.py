@@ -82,14 +82,14 @@ _DISEASE_ONE_REMEDY = {
 }
 
 
-def _disease_specific_fallback(q_text: str, low_blob: str) -> str:
+def _disease_specific_fallback(q_text: str, low_blob: str, state=None) -> str:
     """Return a single time-based food or a single properly explained home remedy tailored to the active disease."""
     topic = "fever"
     for key, kws in (
         ("headache", ("headache", "migraine", "head pain")),
         ("cough", ("cough", "cold", "sore throat")),
         ("gastric", ("gastric", "acidity", "stomach", "diarr", "vomit")),
-        ("diabetes", ("diabetes", "blood sugar", "glucose")),
+
         ("skin", ("skin", "rash", "allergy", "itch")),
         ("fever", ("fever", "temperature")),
     ):
@@ -131,7 +131,7 @@ def _detect_topic_key(low_blob: str) -> str:
             ("fever", ("fever",)),
             ("cough", ("cough", "cold", "throat")),
             ("gastric", ("gastric", "acidity", "stomach")),
-            ("diabetes", ("diabetes", "sugar")),
+
             ("skin", ("skin", "rash", "allergy")),
         ):
             if any(k in at for k in kws):
@@ -141,7 +141,7 @@ def _detect_topic_key(low_blob: str) -> str:
         ("fever", ("fever", "temperature")),
         ("cough", ("cough", "common cold", "sore throat")),
         ("gastric", ("gastric", "acidity", "stomach", "diarr", "vomit")),
-        ("diabetes", ("diabetes", "blood sugar", "glucose")),
+
         ("skin", ("skin", "rash", "allergy", "itch")),
     ):
         if any(k in low_blob for k in kws):
@@ -151,7 +151,7 @@ def _detect_topic_key(low_blob: str) -> str:
 
 _DISEASE_ASSESSMENT_SUMMARY = {
     "headache": "Headaches often stem from stress or dehydration. See a doctor if worsening or sudden.",
-    "fever": "Fever alone has no clear cause yet. Rest, hydrate, and see a doctor if worsening.",
+    "fever": "Fever alone has no clear cause. I suggest rest, fluids, and seeing a doctor.",
     "cough": "Often from throat irritation. Seek urgent care for breathing trouble or persistent cough.",
     "gastric": "Often from acidity or spicy food. See a doctor for severe stomach pain.",
     "diabetes": "Often from meal timing or stress. Consult your doctor for unstable blood sugar.",
@@ -277,11 +277,11 @@ NOT_FOUND = (
 
 
 ALLOWED_7_DISEASES = (
-    "Fever, Diabetes, Headaches, Skin Allergies, Gastric Problems, Skin Diseases, and Cough & Cold"
+    "Fever, Headaches, Skin Problems, Gastric Problems, Eye Problems, and Cough & Cold"
 )
 
 HUMAN_CARE_PRINCIPLES = """
-- STRICT 7-DISEASE SCOPE: Only answer health questions related to these 7 conditions: Fever, Diabetes, Headaches, Skin Allergies, Gastric Problems, Skin Diseases, and Cough & Cold. If the user asks about any unrelated condition, warmly say you focus on those 7 health topics and ask how you can help with them.
+- STRICT 6-DISEASE SCOPE: Only answer health questions related to these 6 conditions: Fever, Headaches, Skin Problems, Gastric Problems, Eye Problems, and Cough & Cold. If the user asks about any unrelated condition, warmly say you focus on those 6 health topics and ask how you can help with them.
 - PERSONAL WARMTH & NAME: If the patient's name is present in `CONSULTATION STATE` or history, address them warmly by their first name naturally with genuine human care and empathy.
 - ZERO REPETITION: Never repeat a question or tip already asked or answered in `history` or `CONSULTATION STATE`.
 ONE-LINE EVERYDAY LANGUAGE STYLE (always follow):
@@ -766,7 +766,7 @@ def _safe_api_fallback(stage: str, conv_context: str, language_instruction: str 
                 _rag_fb = _extract_rag_fallback_bullets(_ctx_blob)
                 if _rag_fb:
                     return _rag_fb
-            return "Rest, drink fluids, and monitor your temperature. Would you like home care tips?"
+            return "I suggest you rest, drink fluids, and monitor your temperature. Need home care tips?"
         if "cough" in ctx:
             return "A cough often comes from mild throat irritation. Take rest and drink warm fluids. Would you like home care tips?"
         if "gastric" in ctx or "acidity" in ctx:

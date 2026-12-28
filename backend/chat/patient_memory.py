@@ -183,3 +183,17 @@ def remember_emergency_fever(
         )
 
     return True
+
+
+def get_active_patient_state(session_id: str):
+    """Read the active patient state without creating or switching patients."""
+    from copy import deepcopy
+
+    with _MEMORY_LOCK:
+        memory = _SESSION_PATIENT_MEMORY.get(session_id)
+
+        if memory is None:
+            return None
+
+        state = memory.patients.get(memory.active_patient)
+        return deepcopy(state) if state is not None else None

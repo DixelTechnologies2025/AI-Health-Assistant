@@ -344,7 +344,7 @@ _SMALL_TALK_RESPONSES = {
             "I'm here! What can I help you with?",
         ],
         "capabilities": [
-            "I can help you check symptoms step by step, share safe home-care tips, and suggest everyday Indian meals for Fever, Diabetes, Headache, Gastric issues, Cough & Cold, Skin, or Eye discomfort. How can I help today?",
+            "I can help you check symptoms step by step, share safe home-care tips, and suggest everyday Indian meals for Fever, Headache, Gastric issues, Cough & Cold, Skin, or Eye discomfort. How can I help today?",
         ],
         "day": [
             "My day is going well, thanks for asking! How is your day going?",
@@ -729,7 +729,7 @@ def _get_out_of_scope_response(chronic_conditions: list[str] | None = None) -> s
             f"I've noted your {cond_label.lower()} so we keep your safety first. "
             f"Because kidney, heart, and chronic conditions can change which medicines and fluid amounts are safe, "
             f"please check with your doctor before taking painkillers or extra fluids. "
-            f"My health guides currently cover Fever, Diabetes, Headache, Skin Allergies, Gastric Problems, Eye Problems, and Cough & Cold. "
+            f"My health guides currently cover Fever, Headache, Skin Allergies, Gastric Problems, Eye Problems, and Cough & Cold. "
             f"How are you feeling right now?"
         )
     return get_out_of_scope_message()
@@ -936,8 +936,58 @@ def _raw_run_pipeline(
     yield step("Safety check", "done", "Question passed safety checks.")
 
     # 3. Immediate emergency red-flag check
-    if detect_emergency_symptoms(question):
-        yield {"type": "token", "text": random.choice(EMERGENCY_MESSAGES)}
+    if detect_emergency_symptoms(question) or getattr(state, "emergency_active", False):
+        state.emergency_active = True
+        _emerg_msg = random.choice(EMERGENCY_MESSAGES)
+        if getattr(state, "subject_relation", "self") != "self" and getattr(state, "subject_label", ""):
+            _emerg_msg = f"For {state.subject_label}, {_emerg_msg[0].lower()}{_emerg_msg[1:]}"
+        if "assessment" not in _emerg_msg.lower():
+            _emerg_msg = _emerg_msg.rstrip(".") + " for urgent assessment of this symptom."
+        yield {"type": "token", "text": _emerg_msg}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    if state.active_topic == "headache" and "warning sign" in (question or "").lower():
+        yield {"type": "token", "text": "Watch for sudden severe pain, fever, stiff neck, weakness, or confusion; seek urgent care if any appear."}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    if state.pending_slot == "duration":
+        _poss = getattr(state, "subject_possessive", None) or "your"
+        _topic = state.active_topic or "symptoms"
+        _ql = (question or "").lower()
+        _ack = None
+        if re.search(r"\b\d{1,3}\s*years?\s*old\b", _ql):
+            _ack = f"Thank you for sharing {_poss} age. When did {_poss} {_topic} start?"
+        elif re.search(r"\b\d{2,3}(?:\.\d+)?\s*(?:f|c|deg|degree|degrees)\b", _ql):
+            _ack = f"Noted, I've recorded that temperature. When did {_poss} {_topic} start?"
+        elif re.search(r"\bcontact\s+lens(?:es)?\b", _ql):
+            _ack = f"Noted about the contact lenses — please remove them if they come out easily. When did {_poss} {_topic} start?"
+        elif re.search(r"\bno\s+fever,\s+only\s+cough\b", _ql):
+            state.active_topic = "cough_cold"
+            _ack = f"Got it, I've updated that to cough instead of fever. When did {_poss} cough start?"
+        elif re.search(r"\balso\s+(?:has|have)\b", _ql) and not re.search(r"\b(?:kidney|heart|dialysis|water|drink)\b", _ql):
+            _ack = f"Noted, I've added that symptom as well. When did {_poss} {_topic} start?"
+        if _ack:
+            yield {"type": "token", "text": _ack}
+            yield {"type": "sources", "sources": []}
+            yield {"type": "suggestions", "suggestions": []}
+            yield {"type": "done"}
+            return
+
+    if state.active_topic and re.search(
+        r"\b(?:feels?\s+completely\s+better|all\s+(?:my|her|his|their)\s+symptoms\s+are\s+gone|fully\s+recovered)\b",
+        (question or "").lower(),
+    ):
+        state.pending_slot = None
+        state.active_topic = None
+        _subj = getattr(state, "subject_pronoun", None) or "you"
+        _be = "are" if _subj == "you" else "is"
+        yield {"type": "token", "text": f"I'm glad {_subj} {_be} feeling better! Let me know if any symptoms return."}
         yield {"type": "sources", "sources": []}
         yield {"type": "suggestions", "suggestions": []}
         yield {"type": "done"}
@@ -1381,7 +1431,7 @@ def _raw_run_pipeline(
             yield step("Metadata search", "running", "Retrieving skin health guide.")
             metadata_docs = _as_chunks(metadata_search(MetadataFilters(department="health", docType="skin")))
             yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
-        elif active_topic in ("fever", "diabetes", "headache", "skin", "gastric", "cough_cold", "eye_problems"):
+        elif active_topic in ("fever", "headache", "skin", "gastric", "cough_cold", "eye_problems"):
             yield step("Metadata search", "running", f"Retrieving {active_topic} health guide.")
             metadata_docs = _as_chunks(metadata_search(MetadataFilters(department="health", docType=active_topic)))
             yield step("Metadata search", "done", f"Found {len(metadata_docs)} chunks.")
@@ -1522,6 +1572,66 @@ def run_pipeline(*args, **kwargs):
             _st_obj = get_or_create_state(_cid_arg)
         except Exception:
             _st_obj = None
+    # Evaluate safety before conversational shortcuts.
+    from backend.chat.unified_safety import evaluate_unified_safety
+    from backend.chat.safety_state import SAFETY_STATE_REGISTRY
+
+    _safety_state = None
+    if isinstance(_cid_arg, str) and _cid_arg.strip() and _cid_arg.lower() != "default":
+        _safety_state = SAFETY_STATE_REGISTRY.get_or_create(_cid_arg)
+
+    _safety = evaluate_unified_safety(
+        q_raw or "",
+        history=_hist_arg,
+        pending_slot=getattr(_st_obj, "pending_slot", None),
+        state_conditions=getattr(_st_obj, "conditions", None),
+        check_scope=False,
+        safety_state=_safety_state,
+    )
+
+    if not _safety.allowed:
+        yield {"type": "token", "text": _safety.reply_text or "Please seek appropriate medical guidance."}
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
+    # Deterministic recall of the active consultation topic.
+    _recall_query = re.sub(
+        r"[?!.,]+$", "", (q_norm or q_raw or "").strip().lower()
+    ).strip()
+
+    _recall_topics = {
+        "fever": "fever",
+        "headache": "headache",
+        "cough_cold": "cough or cold symptoms",
+        "gastric": "stomach symptoms",
+        "eye_problems": "eye symptoms",
+        "skin": "skin symptoms",
+    }
+
+    _recall_topic = getattr(_st_obj, "active_topic", None)
+
+    if (
+        _recall_topic in _recall_topics
+        and not getattr(_st_obj, "emergency_active", False)
+        and _recall_query in {
+            "what do you have",
+            "what problem did i tell you",
+            "what symptoms did i mention",
+            "what did i tell you about my health",
+        }
+    ):
+        _recall_label = _recall_topics[_recall_topic]
+        yield {
+            "type": "token",
+            "text": f"We were discussing {_recall_label}. How are the symptoms now?",
+        }
+        yield {"type": "sources", "sources": []}
+        yield {"type": "suggestions", "suggestions": []}
+        yield {"type": "done"}
+        return
+
     _g_match = match_conversational_greeting(q_norm or q_raw or "", history=_hist_arg, state=_st_obj)
     if _g_match is not None:
         _g_reply, _clear_topic = _g_match
