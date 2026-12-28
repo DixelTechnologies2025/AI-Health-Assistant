@@ -574,7 +574,7 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
         _sym_list = []
         if topic:
             _sym_list.append("cough" if topic == "cold_cough" else ("stomach pain" if topic == "stomach" else topic.replace("_", " ")))
-        for _extra_sym in ("body pain", "chills", "headache", "cough", "sore throat", "stomach pain", "rash", "eye redness"):
+        for _extra_sym in ("body pain", "chills", "headache", "cough", "sore throat", "stomach pain", "rash", "eye redness", "red", "watering", "itching", "burning"):
             if _extra_sym in context and _extra_sym not in _sym_list:
                 _sym_list.append(_extra_sym)
         if _sym_list:
@@ -590,7 +590,7 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
             return _msg + "."
         return "I don't have any symptoms recorded in this consultation yet."
 
-    if re.search(r"\b(?:what could be the reason|possible causes|why do i have)\b", q):
+    if re.search(r"\b(?:what (?:could be|is) the reason|possible causes|why do i have)\b", q):
         if topic == "fever":
             return "Fever with body pain and chills is commonly linked to viral infections like the flu or a cold, though other infections are possible. Rest, hydrate within limits, and see a doctor if symptoms worsen."
     if re.search(r"\b(?:bath|shower|sponge)\b", q):
@@ -609,12 +609,23 @@ def _focused_health_reply(text, topic, patient_history, *, fallback=False):
         if "ice cream" in q:
             return "Small amounts may feel soothing, but avoid very cold foods if they worsen chills or throat irritation."
         if topic == "diabetes" or "diabetes" in context:
-            return "Choose balanced meals with vegetables, protein such as dal, and measured portions of grains or whole fruit. Follow your individual diabetes meal plan."
+            return "Choose a measured portion of vegetables with dal. Follow your individual diabetes meal plan."
         if topic == "cold_cough":
-            return "Try warm soups, warm water, and soft, easy-to-swallow meals such as rice and dal. Follow any existing dietary or fluid restrictions."
-        if topic in ("fever", "headache", "stomach"):
-            return "Try small, balanced meals you tolerate, such as rice and dal. Follow any existing dietary or fluid restrictions."
-    if re.search(r"\b(?:what should i do|what can i do|relief|home remedies|how can i reduce|how should i rest|stop asking questions)\b", q):
+            return "Try warm dal soup. Follow any existing dietary or fluid restrictions."
+        if topic in ("fever", "headache", "stomach", "eye_problem", "skin"):
+            if topic in ("eye_problem", "skin"):
+                return "Eat your usual balanced meals with plenty of water, and follow any existing dietary restrictions."
+            return "Try a small portion of plain khichdi. Follow any existing dietary or fluid restrictions."
+    if re.search(r"\b(?:what should i do|what can i do|relief|home remed(?:y|ies)|how can i reduce|how should i rest|stop asking questions)\b", q):
+        if "remed" in q:
+            return {
+                "fever": "Place a cool, damp cloth on your forehead for comfort, and rest with fluids.",
+                "headache": "Rest in a quiet, dim room with a cool, damp cloth on your forehead.",
+                "cold_cough": "Try warm salt-water gargling for throat comfort, and sip warm fluids.",
+                "stomach": "Eat small, bland meals like plain khichdi and avoid spicy or oily foods.",
+                "eye_problem": "Gently wipe closed eyelids with a clean, damp cloth and avoid rubbing your eyes.",
+                "skin": "Apply a cool, damp compress to soothe the skin and avoid scratching.",
+            }.get(topic, "Rest and follow safe, gentle home care, and see a doctor if symptoms worsen.")
         if topic == "headache" and "dizz" in context:
             return "Headache with dizziness can stem from dehydration, strain, or other causes. Rest in a quiet place, hydrate within any fluid limits, and seek urgent care if severe or sudden."
         return {
